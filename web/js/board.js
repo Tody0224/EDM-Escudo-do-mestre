@@ -10,6 +10,8 @@ let boardCropSourceImage = null;
 let boardLastDragAt = 0;
 let boardMapGridScale = 1;
 const boardTokenBaseSize = 60;
+const BOARD_MAX_IMAGE_MB = 32;
+const BOARD_MAX_IMAGE_BYTES = BOARD_MAX_IMAGE_MB * 1024 * 1024;
 const boardTokenKeyboardQueues = new Map();
 const boardTokenPersistedPositions = new Map();
 const boardPresentationRequests = new Map();
@@ -578,7 +580,6 @@ function renderSceneBoard(scene) {
               </section>
             </section>
             ${renderBoardMediaPanel(scene.id, "video", sceneMedia)}
-            ${renderBoardMediaPanel(scene.id, "image", sceneMedia)}
             ` : ""}
             ${renderBoardSoundPanel()}
             ${!playerView ? `
@@ -646,7 +647,7 @@ function renderSceneBoard(scene) {
                   <div class="board-map-placeholder">
                     <span>◇</span>
                     <strong>Mapa ainda não definido</strong>
-                    <small>Escolha um mapa em PNG, JPEG ou WebP (até 4 MB).</small>
+                    <small>Escolha um mapa em PNG, JPEG ou WebP (até ${BOARD_MAX_IMAGE_MB} MB).</small>
                   </div>
                 `}
                 ${tokens.map((token) => renderBoardToken(token, tokens)).join("")}
@@ -684,8 +685,10 @@ function renderSceneBoard(scene) {
               </button>
             ` : ""}
           </div>
+          ${!playerView && !state.boardGameMode ? renderBoardAssetDock(scene.id, sceneMedia) : ""}
         </div>
 
+        ${!playerView ? renderBoardMediaPanel(scene.id, "image", sceneMedia) : ""}
         ${renderBoardContextMenu()}
         ${renderBoardCropModal(scene.id)}
       </div>
@@ -861,6 +864,250 @@ function getBoardSceneMediaFolders(sceneId) {
   return Array.from(names).sort((a, b) => a.localeCompare(b, "pt-BR"));
 }
 
+function guessBoardFolderIconKind(name) {
+  const clean = String(name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (/mapa|cenario|terreno|sala|casa|fazenda|exterior|interior/.test(clean)) return "map";
+  if (/chao|piso|tapete|tabua/.test(clean)) return "floor";
+  if (/cozinha|mesa|fogao|comida/.test(clean)) return "kitchen";
+  if (/quarto|cama|dorm/.test(clean)) return "bed";
+  if (/banheiro|banho|pia|vaso|agua/.test(clean)) return "bath";
+  if (/arvore|flora|mato|natureza|floresta|planta/.test(clean)) return "tree";
+  if (/npc|personag|agente|criatura|monstro|inimigo|aliado/.test(clean)) return "character";
+  if (/mobilia|movel|objeto|prop|decor|cadeira|porta/.test(clean)) return "prop";
+  if (/pista|nota|doc|livro|item/.test(clean)) return "note";
+  return "folder";
+}
+
+function getBoardSvgIcon(kind) {
+  const icons = {
+    search: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
+    all: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>`,
+    unassigned: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/></svg>`,
+    folder: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+    folderPlus: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v4"/><path d="M10 13h4"/></svg>`,
+    map: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15"/><path d="M15 6v15"/></svg>`,
+    floor: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg>`,
+    kitchen: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h16"/><path d="M6 10v8"/><path d="M18 10v8"/><path d="M9 10v4"/><path d="M15 10v4"/><path d="M5 7h14"/></svg>`,
+    bed: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v11"/><path d="M21 11v7"/><path d="M3 15h18"/><path d="M7 11h11a3 3 0 0 1 3 3"/><circle cx="7" cy="10" r="1.5"/></svg>`,
+    bath: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c2.5 3.4 5 6.3 5 9.2A5 5 0 1 1 7 12.2C7 9.3 9.5 6.4 12 3z"/></svg>`,
+    tree: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-5 7h3l-4 6h12l-4-6h3z"/><path d="M12 16v5"/></svg>`,
+    character: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6"/><path d="m16 16 4 4"/></svg>`,
+    prop: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M12 12 4 7.5"/><path d="M12 12v9"/><path d="m12 12 8-4.5"/></svg>`,
+    note: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6"/><path d="M9 17h4"/></svg>`,
+    gridPlus: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7"/><path d="M14 17.5h7"/></svg>`,
+    tag: `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h9.2a2 2 0 0 1 1.5.68l4.8 5.52a1.2 1.2 0 0 1 0 1.6l-4.8 5.52a2 2 0 0 1-1.5.68H5a2 2 0 0 1-2-2z"/></svg>`
+  };
+  return icons[kind] || icons.folder;
+}
+
+function getBoardImageFolderContext(sceneId, sceneMedia) {
+  const mediaItems = (sceneMedia || []).filter((media) => media.kind === "image");
+  const folderNames = getBoardSceneMediaFolders(sceneId);
+  const folderRecords = (state.media_folders || []).filter((folder) => folder.scene_id === sceneId);
+  let activeFolder = state.boardImageFolder || "__all__";
+  if (activeFolder !== "__all__" && activeFolder !== "__none__" && !folderNames.includes(activeFolder)) {
+    activeFolder = "__all__";
+    state.boardImageFolder = "__all__";
+  }
+  const counts = typeof getMediaFolderCounts === "function"
+    ? getMediaFolderCounts(folderNames, mediaItems)
+    : (() => {
+        const byFolder = {};
+        folderNames.forEach((name) => { byFolder[name] = 0; });
+        let unassigned = 0;
+        mediaItems.forEach((item) => {
+          const f = String(item.folder || "").trim();
+          if (!f) unassigned += 1;
+          else byFolder[f] = (byFolder[f] || 0) + 1;
+        });
+        return { total: mediaItems.length, unassigned, byFolder };
+      })();
+  const visibleImages = typeof filterSceneImageMedia === "function"
+    ? filterSceneImageMedia(mediaItems, activeFolder, state.boardImageSearch || "")
+    : mediaItems.filter((media) => {
+        const f = media.folder || "";
+        if (activeFolder === "__none__" && f) return false;
+        if (activeFolder !== "__all__" && activeFolder !== "__none__" && f !== activeFolder) return false;
+        const q = String(state.boardImageSearch || "").trim().toLowerCase();
+        return !q || String(media.title || "").toLowerCase().includes(q);
+      });
+  const activeFolderLabel = activeFolder === "__all__"
+    ? "Todas"
+    : activeFolder === "__none__"
+      ? "Sem pasta"
+      : activeFolder;
+  return {
+    mediaItems,
+    folderNames,
+    folderRecords,
+    activeFolder,
+    activeFolderLabel,
+    counts,
+    visibleImages,
+    mediaImages: state.boardSceneAssets?.[sceneId]?.media_images || {},
+    hasUnassigned: counts.unassigned > 0
+  };
+}
+
+function renderBoardDockThumbsHtml(sceneId, visibleImages, mediaImages) {
+  if (!visibleImages.length) {
+    return `<span class="board-dock-empty">Nenhuma imagem aqui</span>`;
+  }
+  return visibleImages.map((media) => {
+    const thumb = mediaImages[String(media.id)] || "";
+    const shortTitle = String(media.title || "Imagem").replace(/\.[^.]+$/, "");
+    return `
+      <button
+        type="button"
+        class="board-dock-thumb"
+        onclick="placeMediaAsBoardProp(${sceneId}, ${media.id})"
+        title="Colocar “${esc(shortTitle)}” em pé no mapa"
+        aria-label="Colocar ${esc(shortTitle)} no mapa"
+      >
+        ${thumb ? `<img src="${esc(thumb)}" alt="${esc(shortTitle)}" loading="lazy" />` : `<span>IMG</span>`}
+        <span class="board-dock-thumb-tip">${esc(shortTitle)}</span>
+      </button>
+    `;
+  }).join("");
+}
+
+function renderBoardAssetsGridHtml(sceneId, visibleImages, mediaImages, folderNames) {
+  if (!visibleImages.length) {
+    return `
+      <div class="board-assets-empty">
+        <strong>Nenhuma imagem encontrada</strong>
+        <p>Adicione arquivos PNG, JPEG ou WebP (até ${BOARD_MAX_IMAGE_MB} MB) ou altere o filtro acima.</p>
+      </div>
+    `;
+  }
+  return visibleImages.map((media) => {
+    const thumb = mediaImages[String(media.id)] || "";
+    const currentFolder = media.folder || "";
+    const displayTitle = String(media.title || "Imagem").replace(/\.[^.]+$/, "");
+    return `
+      <article class="board-asset-card">
+        <div class="board-asset-thumb">
+          ${thumb ? `<img src="${esc(thumb)}" alt="${esc(media.title)}" loading="lazy" />` : `<span class="board-asset-fallback">IMG</span>`}
+          <label class="board-asset-folder-pill" title="Mover para pasta">
+            <span aria-hidden="true">${getBoardSvgIcon("tag")}</span>
+            <select aria-label="Pasta de ${esc(media.title)}" onchange="moveSceneMediaToFolder(${media.id}, this.value)">
+              <option value="" ${!currentFolder ? "selected" : ""}>Sem pasta</option>
+              ${folderNames.map((name) => `<option value="${esc(name)}" ${currentFolder === name ? "selected" : ""}>${esc(name)}</option>`).join("")}
+            </select>
+          </label>
+          <div class="board-asset-card-tools">
+            <button type="button" onclick="renameSceneMediaTitle(${media.id})" aria-label="Renomear ${esc(displayTitle)}" title="Renomear">✎</button>
+            <button type="button" onclick="openBoardImageCropperForMedia(${sceneId}, ${media.id})" aria-label="Cortar ${esc(displayTitle)}" title="Cortar para Maquete">✂</button>
+            <button type="button" onclick="presentSceneMedia(${media.id})" aria-label="Exibir ${esc(displayTitle)} aos jogadores" title="Exibir na tela de jogo">👁</button>
+            <button type="button" onclick="downloadSceneMedia(${media.id})" aria-label="Baixar ${esc(displayTitle)}" title="Baixar imagem">↓</button>
+            <button type="button" class="danger" onclick="deleteSceneMedia(${media.id})" aria-label="Excluir ${esc(displayTitle)}" title="Excluir imagem">×</button>
+          </div>
+          <div class="board-asset-overlay">
+            <strong title="${esc(media.title)}">${esc(displayTitle)}</strong>
+            <button type="button" class="board-asset-place-btn" onclick="placeMediaAsBoardProp(${sceneId}, ${media.id})" title="Colocar em pé no tabuleiro">+ Mapa</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
+function renderBoardAssetDock(sceneId, sceneMedia) {
+  const ctx = getBoardImageFolderContext(sceneId, sceneMedia);
+  const showShelf = Boolean(state.boardDockExpanded || state.boardDockSearchOpen);
+  return `
+    <aside class="board-owlbear-dock ${showShelf ? "is-expanded" : ""}" aria-label="Atalho de pastas e imagens">
+      ${showShelf ? `
+        <div class="board-dock-shelf">
+          <div class="board-dock-shelf-head">
+            <span class="board-dock-shelf-title">${esc(ctx.activeFolderLabel)} · ${ctx.visibleImages.length}</span>
+            ${state.boardDockSearchOpen ? `
+              <input
+                id="boardDockSearchInput"
+                type="search"
+                class="board-dock-search-input"
+                placeholder="Pesquisar imagem..."
+                value="${esc(state.boardImageSearch || "")}"
+                oninput="setBoardImageSearch(this.value, 'dock')"
+              />
+            ` : ""}
+          </div>
+          <div class="board-dock-thumbs" id="boardDockThumbs">
+            ${renderBoardDockThumbsHtml(sceneId, ctx.visibleImages, ctx.mediaImages)}
+          </div>
+        </div>
+      ` : ""}
+      <div class="board-dock-bar">
+        <button
+          type="button"
+          class="board-dock-collection ${state.boardDockExpanded ? "active" : ""}"
+          onclick="toggleBoardDockExpanded()"
+          title="Expandir ou recolher miniaturas (${esc(ctx.activeFolderLabel)})"
+        >
+          <span class="board-dock-star" aria-hidden="true">✦</span>
+          <span>${esc(ctx.activeFolderLabel)}</span>
+        </button>
+        <button
+          type="button"
+          class="board-dock-icon-btn ${state.boardDockSearchOpen ? "active" : ""}"
+          onclick="toggleBoardDockSearch()"
+          aria-label="Filtrar imagens no atalho"
+          title="Filtrar imagens"
+        >
+          ${getBoardSvgIcon("search")}
+        </button>
+        <span class="board-dock-divider" aria-hidden="true"></span>
+        <div class="board-dock-folders" role="tablist" aria-label="Pastas de imagens">
+          <button
+            type="button"
+            class="board-dock-folder-btn ${ctx.activeFolder === "__all__" ? "active" : ""}"
+            onclick="selectBoardDockFolder('__all__')"
+            title="Todas (${ctx.counts.total})"
+            aria-label="Todas (${ctx.counts.total})"
+          >
+            ${getBoardSvgIcon("all")}
+          </button>
+          ${ctx.hasUnassigned ? `
+            <button
+              type="button"
+              class="board-dock-folder-btn ${ctx.activeFolder === "__none__" ? "active" : ""}"
+              onclick="selectBoardDockFolder('__none__')"
+              title="Sem pasta (${ctx.counts.unassigned})"
+              aria-label="Sem pasta (${ctx.counts.unassigned})"
+            >
+              ${getBoardSvgIcon("unassigned")}
+            </button>
+          ` : ""}
+          ${ctx.folderNames.map((name) => `
+            <button
+              type="button"
+              class="board-dock-folder-btn ${ctx.activeFolder === name ? "active" : ""}"
+              onclick="selectBoardDockFolder(${JSON.stringify(name).replace(/"/g, "&quot;")})"
+              title="${esc(name)} (${ctx.counts.byFolder[name] || 0})"
+              aria-label="${esc(name)} (${ctx.counts.byFolder[name] || 0})"
+            >
+              ${getBoardSvgIcon(guessBoardFolderIconKind(name))}
+            </button>
+          `).join("")}
+        </div>
+        <span class="board-dock-divider" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="board-dock-icon-btn board-dock-expand-btn"
+          onclick="openBoardAssetsModal()"
+          aria-label="Abrir biblioteca completa de pastas e imagens"
+          title="Abrir biblioteca completa"
+        >
+          ${getBoardSvgIcon("gridPlus")}
+        </button>
+      </div>
+    </aside>
+  `;
+}
+
 function renderBoardMediaPanel(sceneId, kind, sceneMedia) {
   const isVideo = kind === "video";
   const mediaItems = sceneMedia.filter((media) => media.kind === kind);
@@ -891,98 +1138,108 @@ function renderBoardMediaPanel(sceneId, kind, sceneMedia) {
       </section>`;
   }
 
-  const folderNames = getBoardSceneMediaFolders(sceneId);
-  const folderRecords = (state.media_folders || []).filter((folder) => folder.scene_id === sceneId);
-  let activeFolder = state.boardImageFolder || "__all__";
-  if (activeFolder !== "__all__" && activeFolder !== "__none__" && !folderNames.includes(activeFolder)) {
-    activeFolder = "__all__";
-    state.boardImageFolder = "__all__";
-  }
-  const activeFolderRecord = activeFolder !== "__all__" && activeFolder !== "__none__"
-    ? folderRecords.find((folder) => folder.name === activeFolder)
-    : null;
-  const visibleImages = mediaItems.filter((media) => {
-    const f = media.folder || "";
-    if (activeFolder === "__all__") return true;
-    if (activeFolder === "__none__") return !f;
-    return f === activeFolder;
-  });
-  const mediaImages = state.boardSceneAssets?.[sceneId]?.media_images || {};
-  const hasUnassigned = mediaItems.some((media) => !(media.folder || ""));
-
+  const ctx = getBoardImageFolderContext(sceneId, sceneMedia);
   return `
-    <section class="board-floating-card board-toolbar-popover board-image-library-panel" data-board-toolbar-panel="image" ${state.boardToolbarTab !== "image" ? "hidden" : ""}>
-      <section class="board-tool-section">
-        <div class="board-library-head">
-          <h3>Imagens e pastas</h3>
-          <span class="board-library-count">${mediaItems.length}</span>
-        </div>
+    <div class="board-assets-backdrop" data-board-toolbar-panel="image" ${state.boardToolbarTab !== "image" ? "hidden" : ""} onclick="if(event.target===this) closeBoardAssetsModal()">
+      <section class="board-assets-modal" role="dialog" aria-modal="true" aria-label="Imagens e pastas">
+        <aside class="board-assets-sidebar" aria-label="Pastas de imagens">
+          <div class="board-assets-sidebar-head">
+            <span>Pastas</span>
+            <button type="button" class="board-assets-icon-btn" onclick="focusBoardNewFolderInput()" aria-label="Nova pasta" title="Nova pasta">+</button>
+          </div>
 
-        <div class="board-folder-bar" role="tablist" aria-label="Pastas de imagens">
-          <button type="button" class="board-folder-chip ${activeFolder === "__all__" ? "active" : ""}" onclick="setBoardImageFolder('__all__')">Todas</button>
-          ${hasUnassigned ? `<button type="button" class="board-folder-chip ${activeFolder === "__none__" ? "active" : ""}" onclick="setBoardImageFolder('__none__')">Sem pasta</button>` : ""}
-          ${folderNames.map((name) => `
-            <button type="button" class="board-folder-chip ${activeFolder === name ? "active" : ""}" onclick="setBoardImageFolder(${JSON.stringify(name).replace(/"/g, "&quot;")})">📁 ${esc(name)}</button>
-          `).join("")}
-        </div>
+          <div class="board-assets-folder-list" role="tablist" aria-label="Coleções e pastas">
+            <button type="button" class="board-assets-folder-item ${ctx.activeFolder === "__all__" ? "active" : ""}" onclick="setBoardImageFolder('__all__')">
+              <span class="board-assets-folder-name"><span aria-hidden="true">✦</span> Todas as imagens</span>
+              <span class="board-assets-folder-count">${ctx.counts.total}</span>
+            </button>
+            <button type="button" class="board-assets-folder-item ${ctx.activeFolder === "__none__" ? "active" : ""}" onclick="setBoardImageFolder('__none__')">
+              <span class="board-assets-folder-name">${getBoardSvgIcon("unassigned")} Sem pasta</span>
+              <span class="board-assets-folder-count">${ctx.counts.unassigned}</span>
+            </button>
+            ${ctx.folderNames.length ? `<div class="board-assets-sidebar-divider">Pastas da cena</div>` : ""}
+            ${ctx.folderNames.map((name) => {
+              const record = ctx.folderRecords.find((entry) => entry.name === name);
+              return `
+                <div class="board-assets-folder-row ${ctx.activeFolder === name ? "active" : ""}">
+                  <button type="button" class="board-assets-folder-item ${ctx.activeFolder === name ? "active" : ""}" onclick="setBoardImageFolder(${JSON.stringify(name).replace(/"/g, "&quot;")})">
+                    <span class="board-assets-folder-name">${getBoardSvgIcon(guessBoardFolderIconKind(name))} ${esc(name)}</span>
+                    <span class="board-assets-folder-count">${ctx.counts.byFolder[name] || 0}</span>
+                  </button>
+                  ${record ? `
+                    <div class="board-assets-folder-row-actions">
+                      <button type="button" onclick="renameBoardMediaFolder(${record.id})" aria-label="Renomear pasta ${esc(name)}" title="Renomear pasta">✎</button>
+                      <button type="button" class="danger" onclick="deleteBoardMediaFolder(${record.id})" aria-label="Excluir pasta ${esc(name)}" title="Excluir pasta">×</button>
+                    </div>
+                  ` : ""}
+                </div>
+              `;
+            }).join("")}
+          </div>
 
-        ${activeFolderRecord ? `
-          <div class="board-folder-manage">
-            <span>Pasta: <strong>${esc(activeFolderRecord.name)}</strong></span>
-            <div>
-              <button type="button" onclick="renameBoardMediaFolder(${activeFolderRecord.id})" title="Renomear pasta">Renomear</button>
-              <button type="button" class="danger" onclick="deleteBoardMediaFolder(${activeFolderRecord.id})" title="Excluir pasta">Excluir</button>
+          <div class="board-assets-folder-create">
+            <input id="boardNewFolderName" type="text" maxlength="60" placeholder="Nova pasta (ex: Mobília)" onkeydown="if(event.key==='Enter'){event.preventDefault();createBoardMediaFolder(${sceneId});}" />
+            <button type="button" onclick="createBoardMediaFolder(${sceneId})">+ Pasta</button>
+          </div>
+        </aside>
+
+        <div class="board-assets-main">
+          <header class="board-assets-header">
+            <div class="board-assets-title">
+              <h3>Imagens</h3>
+              <span class="board-assets-subtitle" id="boardAssetsSubtitle">${esc(ctx.activeFolderLabel)} · ${ctx.visibleImages.length} de ${ctx.mediaItems.length}</span>
+            </div>
+            <div class="board-assets-toolbar">
+              <div class="board-assets-search">
+                <span aria-hidden="true">${getBoardSvgIcon("search")}</span>
+                <input
+                  id="boardAssetsSearchInput"
+                  type="search"
+                  placeholder="Pesquisar..."
+                  aria-label="Pesquisar imagens"
+                  value="${esc(state.boardImageSearch || "")}"
+                  oninput="setBoardImageSearch(this.value, 'modal')"
+                />
+              </div>
+              <button type="button" class="board-assets-icon-btn" onclick="focusBoardNewFolderInput()" aria-label="Criar nova pasta" title="Criar nova pasta">${getBoardSvgIcon("folderPlus")}</button>
+              <button type="button" class="board-assets-secondary-btn" onclick="importAndCropBoardImage(${sceneId})" title="Recortar nova imagem em pé">✂ Importar e cortar</button>
+              <label class="board-assets-add-btn" for="${inputId}" title="Enviar imagens PNG, JPEG ou WebP (até ${BOARD_MAX_IMAGE_MB} MB)">+ Adicionar</label>
+              <input id="${inputId}" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onchange="addSceneMedia(${sceneId}, 'image')" />
+              <input id="boardCropFile" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+              <button type="button" class="board-assets-close-btn" onclick="closeBoardAssetsModal()" aria-label="Fechar biblioteca de imagens" title="Fechar">×</button>
+            </div>
+          </header>
+
+          <div class="board-assets-tabs" role="tablist" aria-label="Pastas rápidas">
+            <button type="button" class="board-assets-tab ${ctx.activeFolder === "__all__" ? "active" : ""}" onclick="setBoardImageFolder('__all__')">
+              ${getBoardSvgIcon("all")} <span>Todas</span>
+            </button>
+            ${ctx.hasUnassigned ? `
+              <button type="button" class="board-assets-tab ${ctx.activeFolder === "__none__" ? "active" : ""}" onclick="setBoardImageFolder('__none__')">
+                ${getBoardSvgIcon("unassigned")} <span>Sem pasta</span>
+              </button>
+            ` : ""}
+            ${ctx.folderNames.map((name) => `
+              <button type="button" class="board-assets-tab ${ctx.activeFolder === name ? "active" : ""}" onclick="setBoardImageFolder(${JSON.stringify(name).replace(/"/g, "&quot;")})">
+                ${getBoardSvgIcon(guessBoardFolderIconKind(name))} <span>${esc(name)}</span>
+              </button>
+            `).join("")}
+          </div>
+
+          <div class="board-assets-grid-wrap">
+            <div class="board-assets-grid" id="boardAssetsGrid">
+              ${renderBoardAssetsGridHtml(sceneId, ctx.visibleImages, ctx.mediaImages, ctx.folderNames)}
             </div>
           </div>
-        ` : ""}
 
-        <div class="board-folder-create">
-          <input id="boardNewFolderName" type="text" maxlength="60" placeholder="Nova pasta (ex: Árvores, Personagens)" onkeydown="if(event.key==='Enter'){event.preventDefault();createBoardMediaFolder(${sceneId});}" />
-          <button type="button" onclick="createBoardMediaFolder(${sceneId})">+ Pasta</button>
+          <footer class="board-assets-footer">
+            <small>PNG, JPEG ou WebP até ${BOARD_MAX_IMAGE_MB} MB${ctx.activeFolder !== "__all__" && ctx.activeFolder !== "__none__" ? ` · Enviando para “${esc(ctx.activeFolder)}”` : ""}.</small>
+            <span id="${statusId}" class="board-presentation-status" role="status">${esc(state.boardPresentationStatus)}</span>
+            <button type="button" class="board-assets-secondary-btn" onclick="stopBoardPresentation()">Voltar ao mapa</button>
+          </footer>
         </div>
-
-        <div class="board-image-upload-box">
-          <label for="${inputId}">Adicionar imagem (PNG, JPEG ou WebP)${activeFolder !== "__all__" && activeFolder !== "__none__" ? ` em “${esc(activeFolder)}”` : ""}</label>
-          <input id="${inputId}" type="file" accept="image/png,image/jpeg,image/webp" />
-          <div class="board-image-upload-actions">
-            <button type="button" class="primary" onclick="addSceneMedia(${sceneId}, 'image')">+ Salvar</button>
-            <button type="button" onclick="importAndCropBoardImage(${sceneId})">✂ Importar e cortar</button>
-          </div>
-        </div>
-
-        <div class="board-image-grid">
-          ${visibleImages.map((media) => {
-            const thumb = mediaImages[String(media.id)] || "";
-            const currentFolder = media.folder || "";
-            return `
-              <article class="board-image-card">
-                <div class="board-image-thumb">
-                  ${thumb ? `<img src="${esc(thumb)}" alt="${esc(media.title)}" loading="lazy" />` : `<span>IMG</span>`}
-                </div>
-                <div class="board-image-meta">
-                  <strong title="${esc(media.title)}">${esc(media.title)}</strong>
-                  <select aria-label="Pasta de ${esc(media.title)}" onchange="moveSceneMediaToFolder(${media.id}, this.value)">
-                    <option value="" ${!currentFolder ? "selected" : ""}>Sem pasta</option>
-                    ${folderNames.map((name) => `<option value="${esc(name)}" ${currentFolder === name ? "selected" : ""}>${esc(name)}</option>`).join("")}
-                  </select>
-                </div>
-                <div class="board-image-actions">
-                  <button type="button" class="primary" onclick="placeMediaAsBoardProp(${sceneId}, ${media.id})" title="Colocar em pé no tabuleiro">Em pé</button>
-                  <button type="button" onclick="openBoardImageCropperForMedia(${sceneId}, ${media.id})" title="Cortar imagem para ficar em pé">✂</button>
-                  <button type="button" onclick="presentSceneMedia(${media.id})" title="Exibir para os jogadores">Exibir</button>
-                  <button type="button" onclick="downloadSceneMedia(${media.id})" aria-label="Baixar ${esc(media.title)}" title="Baixar imagem">↓</button>
-                  <button type="button" class="danger" onclick="deleteSceneMedia(${media.id})" aria-label="Excluir ${esc(media.title)}" title="Excluir imagem">×</button>
-                </div>
-              </article>
-            `;
-          }).join("")}
-          ${visibleImages.length ? "" : `<p class="board-muted">Nenhuma imagem nesta pasta ainda.</p>`}
-        </div>
-
-        <span id="${statusId}" class="board-presentation-status" role="status">${esc(state.boardPresentationStatus)}</span>
-        <button class="board-wide-button" onclick="stopBoardPresentation()">Voltar ao mapa</button>
       </section>
-    </section>`;
+    </div>`;
 }
 
 function renderBoardDieOptions(selected) {
@@ -1272,14 +1529,14 @@ function startBoardMapPan(event) {
   if (
     event.button === 0 &&
     state.boardRulerActive &&
-    !event.target.closest(".board-map-controls, .board-map-toolbar, input, label, select")
+    !event.target.closest(".board-map-controls, .board-map-toolbar, .board-owlbear-dock, .board-assets-backdrop, input, label, select")
   ) {
     startBoardRuler(event);
     return;
   }
   if (
     event.button !== 0 ||
-    event.target.closest(".board-map-controls, button, input, label, select")
+    event.target.closest(".board-map-controls, .board-owlbear-dock, .board-assets-backdrop, button, input, label, select")
   ) {
     return;
   }
@@ -1560,43 +1817,59 @@ async function addSceneMedia(sceneId, kind) {
     alert("Tipo de mídia inválido.");
     return;
   }
-  const file = $(kind === "video" ? "boardVideoFile" : "boardImageFile").files[0];
-  if (!file) {
+  const input = $(kind === "video" ? "boardVideoFile" : "boardImageFile");
+  const files = Array.from(input?.files || []);
+  if (!files.length) {
     alert("Selecione uma imagem ou vídeo.");
     return;
   }
-  const title = file.name.trim();
-  if (!title || Array.from(title).length > 200) {
-    alert("O nome do arquivo deve ter de 1 a 200 caracteres. Renomeie o arquivo e tente novamente.");
-    return;
-  }
-  const isImage = ["image/png", "image/jpeg", "image/webp"].includes(file.type);
-  const isVideo = ["video/mp4", "video/webm"].includes(file.type);
-  if (!isImage && !isVideo) {
-    alert("Selecione uma imagem PNG, JPEG ou WebP, ou um vídeo MP4 ou WebM.");
-    return;
-  }
-  if ((kind === "video" && !isVideo) || (kind === "image" && !isImage)) {
-    alert(kind === "video"
-      ? "Selecione um vídeo MP4 ou WebM."
-      : "Selecione uma imagem PNG, JPEG ou WebP.");
-    return;
-  }
-  const maxSizeMb = isImage ? 4 : 4096;
-  const maxBytes = maxSizeMb * 1024 * 1024;
-  if (file.size > maxBytes || !file.size) {
-    alert(`O arquivo deve ter no máximo ${maxSizeMb} MB e não pode estar vazio.`);
-    return;
-  }
-  try {
-    if (isVideo) {
+  if (kind === "video") {
+    const file = files[0];
+    const title = file.name.trim();
+    if (!title || Array.from(title).length > 200) {
+      alert("O nome do arquivo deve ter de 1 a 200 caracteres. Renomeie o arquivo e tente novamente.");
+      return;
+    }
+    if (["image/png", "image/jpeg", "image/webp"].includes(file.type) || !["video/mp4", "video/webm"].includes(file.type)) {
+      alert("Selecione um vídeo MP4 ou WebM.");
+      return;
+    }
+    const maxSizeMb = 4096;
+    const maxBytes = maxSizeMb * 1024 * 1024;
+    if (file.size > maxBytes || !file.size) {
+      alert(`O arquivo deve ter no máximo ${maxSizeMb} MB e não pode estar vazio.`);
+      return;
+    }
+    try {
       const params = new URLSearchParams({ scene_id: String(sceneId), title });
       await api(`/api/scene_media/video?${params}`, "POST", file, file.type);
-    } else {
+      await loadAllData();
+    } catch (error) {
+      alert(`Não foi possível adicionar a mídia: ${error.message}`);
+    }
+    return;
+  }
+
+  const targetFolder = state.boardImageFolder && !["__all__", "__none__"].includes(state.boardImageFolder)
+    ? state.boardImageFolder
+    : "";
+  let uploadedAny = false;
+  try {
+    for (const file of files) {
+      const title = file.name.trim();
+      if (!title || Array.from(title).length > 200) {
+        alert("O nome do arquivo deve ter de 1 a 200 caracteres. Renomeie o arquivo e tente novamente.");
+        return;
+      }
+      if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+        alert("Selecione uma imagem PNG, JPEG ou WebP.");
+        return;
+      }
+      if (file.size > BOARD_MAX_IMAGE_BYTES || !file.size) {
+        alert(`O arquivo deve ter no máximo ${BOARD_MAX_IMAGE_MB} MB e não pode estar vazio.`);
+        return;
+      }
       const dataUrl = await readBoardImage(file);
-      const targetFolder = state.boardImageFolder && !["__all__", "__none__"].includes(state.boardImageFolder)
-        ? state.boardImageFolder
-        : "";
       const created = await api("/api/scene_media", "POST", {
         scene_id: sceneId, title, kind: "image", folder: targetFolder, data_url: dataUrl
       });
@@ -1612,11 +1885,16 @@ async function addSceneMedia(sceneId, kind) {
         const assets = state.boardSceneAssets[sceneId] || { map_image_data: "", token_images: {}, prop_images: {}, media_images: {} };
         assets.media_images = { ...(assets.media_images || {}), [String(created.id)]: dataUrl };
         state.boardSceneAssets[sceneId] = assets;
-        if (state.viewMode === "board") renderBoardWorkspace();
+        uploadedAny = true;
+      } else {
+        await loadAllData();
         return;
       }
     }
-    await loadAllData();
+    if (uploadedAny) {
+      try { input.value = ""; } catch {}
+      if (state.viewMode === "board") renderBoardWorkspace();
+    }
   } catch (error) {
     alert(`Não foi possível adicionar a mídia: ${error.message}`);
   }
@@ -1963,8 +2241,8 @@ async function uploadBoardMap(event, sceneId) {
     event.target.value = "";
     return;
   }
-  if (file.size > 4 * 1024 * 1024) {
-    alert("O mapa deve ter no máximo 4 MB.");
+  if (file.size > BOARD_MAX_IMAGE_BYTES) {
+    alert(`O mapa deve ter no máximo ${BOARD_MAX_IMAGE_MB} MB.`);
     event.target.value = "";
     return;
   }
@@ -2006,8 +2284,8 @@ async function uploadBoardTokenImage(event, tokenId) {
     event.target.value = "";
     return;
   }
-  if (file.size > 4 * 1024 * 1024) {
-    alert("A imagem do token deve ter no máximo 4 MB.");
+  if (file.size > BOARD_MAX_IMAGE_BYTES) {
+    alert(`A imagem do token deve ter no máximo ${BOARD_MAX_IMAGE_MB} MB.`);
     event.target.value = "";
     return;
   }
@@ -2212,11 +2490,11 @@ function toggleBoardToolbar() {
 function setBoardToolbarTab(tab) {
   if (!["map", "tools", "video", "image", "sound", "grid", "dice"].includes(tab)) return;
   state.boardToolbarTab = state.boardToolbarTab === tab ? null : tab;
-  const toolbar = document.querySelector(".board-map-toolbar");
-  toolbar.querySelectorAll("[data-board-toolbar-tab]").forEach((button) => {
+  const scope = document.querySelector(".board-scene-workspace") || document.querySelector(".board-map-toolbar");
+  scope?.querySelectorAll("[data-board-toolbar-tab]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.boardToolbarTab === state.boardToolbarTab));
   });
-  toolbar.querySelectorAll("[data-board-toolbar-panel]").forEach((panel) => {
+  scope?.querySelectorAll("[data-board-toolbar-panel]").forEach((panel) => {
     panel.hidden = panel.dataset.boardToolbarPanel !== state.boardToolbarTab;
   });
   if (state.boardToolbarTab === "video") requestBoardVideoState();
@@ -2431,6 +2709,14 @@ window.addEventListener("resize", () => {
 });
 
 window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && state.boardCropModal) {
+    closeBoardCropModal();
+    return;
+  }
+  if (event.key === "Escape" && state.viewMode === "board" && state.boardToolbarTab === "image") {
+    closeBoardAssetsModal();
+    return;
+  }
   if (event.key === "Escape" && state.boardContextMenu) {
     closeBoardContextMenu();
     return;
@@ -2765,6 +3051,100 @@ function setBoardImageFolder(folderName) {
   if (state.viewMode === "board") renderBoardWorkspace();
 }
 
+function selectBoardDockFolder(folderName) {
+  const nextFolder = folderName || "__all__";
+  if (state.boardImageFolder === nextFolder) {
+    state.boardDockExpanded = !state.boardDockExpanded;
+  } else {
+    state.boardImageFolder = nextFolder;
+    state.boardDockExpanded = true;
+  }
+  if (state.viewMode === "board") renderBoardWorkspace();
+}
+
+function toggleBoardDockExpanded() {
+  state.boardDockExpanded = !state.boardDockExpanded;
+  if (state.viewMode === "board") renderBoardWorkspace();
+}
+
+function toggleBoardDockSearch() {
+  state.boardDockSearchOpen = !state.boardDockSearchOpen;
+  if (state.boardDockSearchOpen) state.boardDockExpanded = true;
+  if (state.viewMode === "board") {
+    renderBoardWorkspace();
+    if (state.boardDockSearchOpen) {
+      window.setTimeout(() => $("boardDockSearchInput")?.focus(), 0);
+    }
+  }
+}
+
+function openBoardAssetsModal() {
+  if (state.boardToolbarTab !== "image") {
+    setBoardToolbarTab("image");
+  }
+}
+
+function closeBoardAssetsModal() {
+  if (state.boardToolbarTab === "image") {
+    setBoardToolbarTab("image");
+  }
+}
+
+function focusBoardNewFolderInput() {
+  const input = $("boardNewFolderName");
+  if (input) {
+    input.focus();
+    input.select?.();
+  }
+}
+
+function setBoardImageSearch(query, source) {
+  state.boardImageSearch = String(query || "");
+  const sceneId = state.boardSceneId;
+  if (!sceneId) return;
+  const sceneMedia = (state.scene_media || []).filter((media) => media.scene_id === sceneId);
+  const ctx = getBoardImageFolderContext(sceneId, sceneMedia);
+  const grid = $("boardAssetsGrid");
+  if (grid) {
+    grid.innerHTML = renderBoardAssetsGridHtml(sceneId, ctx.visibleImages, ctx.mediaImages, ctx.folderNames);
+  }
+  const subtitle = $("boardAssetsSubtitle");
+  if (subtitle) {
+    subtitle.textContent = `${ctx.activeFolderLabel} · ${ctx.visibleImages.length} de ${ctx.mediaItems.length}`;
+  }
+  const thumbs = $("boardDockThumbs");
+  if (thumbs) {
+    thumbs.innerHTML = renderBoardDockThumbsHtml(sceneId, ctx.visibleImages, ctx.mediaImages);
+  }
+  const dockTitle = document.querySelector(".board-dock-shelf-title");
+  if (dockTitle) {
+    dockTitle.textContent = `${ctx.activeFolderLabel} · ${ctx.visibleImages.length}`;
+  }
+  const modalInput = $("boardAssetsSearchInput");
+  if (source !== "modal" && modalInput) modalInput.value = state.boardImageSearch;
+  const dockInput = $("boardDockSearchInput");
+  if (source !== "dock" && dockInput) dockInput.value = state.boardImageSearch;
+}
+
+async function renameSceneMediaTitle(mediaId) {
+  const item = (state.scene_media || []).find((entry) => entry.id === mediaId);
+  if (!item) return;
+  const currentBase = String(item.title || "").replace(/\.[^.]+$/, "");
+  const extMatch = String(item.title || "").match(/(\.[^.]+)$/);
+  const ext = extMatch ? extMatch[1] : "";
+  const nextName = prompt("Novo nome da imagem:", currentBase);
+  if (!nextName || !nextName.trim()) return;
+  const nextTitle = `${nextName.trim()}${ext}`.slice(0, 200);
+  if (nextTitle === item.title) return;
+  try {
+    await api(`/api/scene_media/${mediaId}`, "PUT", { title: nextTitle });
+    item.title = nextTitle;
+    if (state.viewMode === "board") renderBoardWorkspace();
+  } catch (error) {
+    alert(error.message || "Não foi possível renomear a imagem.");
+  }
+}
+
 async function createBoardMediaFolder(sceneId) {
   const input = $("boardNewFolderName");
   const name = String(input?.value || "").trim();
@@ -2856,6 +3236,7 @@ async function placeMediaAsBoardProp(sceneId, mediaId) {
       await loadBoardSceneAssets(sceneId);
     }
     state.boardSelection = { type: "prop", id: created.id };
+    if (state.boardToolbarTab === "image") state.boardToolbarTab = null;
     if (state.viewMode === "board") renderBoardWorkspace();
   } catch (error) {
     alert(error.message || "Não foi possível colocar a imagem no tabuleiro.");
@@ -2884,7 +3265,7 @@ function getCropPresetSize(preset) {
 }
 
 async function importAndCropBoardImage(sceneId) {
-  const input = $("boardImageFile");
+  const input = $("boardCropFile") || $("boardImageFile");
   const file = input?.files?.[0];
   if (!file) {
     if (input) {
@@ -2902,11 +3283,12 @@ async function importAndCropBoardImage(sceneId) {
     setBoardPresentationStatus("Selecione uma imagem PNG, JPEG ou WebP.");
     return;
   }
-  if (!file.size || file.size > 4 * 1024 * 1024) {
-    setBoardPresentationStatus("A imagem deve ter no máximo 4 MB.");
+  if (!file.size || file.size > BOARD_MAX_IMAGE_BYTES) {
+    setBoardPresentationStatus(`A imagem deve ter no máximo ${BOARD_MAX_IMAGE_MB} MB.`);
     return;
   }
   const dataUrl = await readBoardImage(file);
+  try { input.value = ""; } catch {}
   openBoardImageCropper({
     sceneId,
     sourceDataUrl: dataUrl,

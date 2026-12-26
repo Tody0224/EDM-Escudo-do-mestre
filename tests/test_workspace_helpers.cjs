@@ -27,6 +27,8 @@ const {
   computeBoardDioramaDepth,
   computeStandeeFacingTowardAgents,
   collectMediaFolderNames,
+  filterSceneImageMedia,
+  getMediaFolderCounts,
   computeCropDrawRect,
   getCampaignSystemLabel,
   normalizeClientCampaignSystem,
@@ -275,6 +277,39 @@ test("collectMediaFolderNames and computeCropDrawRect handle folders and image f
   assert.equal(Math.round(rect.h), 420);
   assert.equal(Math.round(rect.x), -60);
   assert.equal(Math.round(rect.y), -20);
+});
+
+test("filterSceneImageMedia and getMediaFolderCounts filter by folder, search query, and count items accurately", () => {
+  const mediaItems = [
+    { id: 1, kind: "image", title: "Árvore Retorcida", folder: "Cenário" },
+    { id: 2, kind: "image", title: "Mesa de Madeira", folder: "Objetos" },
+    { id: 3, kind: "image", title: "Pista Oculta", folder: "" },
+    { id: 4, kind: "video", title: "Abertura.mp4", folder: "Cenário" }
+  ];
+  assert.deepEqual(
+    Array.from(filterSceneImageMedia(mediaItems, "__all__", ""), (item) => item.id),
+    [1, 2, 3]
+  );
+  assert.deepEqual(
+    Array.from(filterSceneImageMedia(mediaItems, "__none__", ""), (item) => item.id),
+    [3]
+  );
+  assert.deepEqual(
+    Array.from(filterSceneImageMedia(mediaItems, "Cenário", ""), (item) => item.id),
+    [1]
+  );
+  assert.deepEqual(
+    Array.from(filterSceneImageMedia(mediaItems, "__all__", "arvore"), (item) => item.id),
+    [1]
+  );
+  const counts = getMediaFolderCounts(["Cenário", "Objetos", "Vazia"], mediaItems);
+  assert.equal(counts.total, 3);
+  assert.equal(counts.unassigned, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(counts.byFolder)), {
+    Cenário: 1,
+    Objetos: 1,
+    Vazia: 0
+  });
 });
 
 test("campaign system helpers normalize and label Ordem II and D&D 2024", () => {

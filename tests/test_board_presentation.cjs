@@ -197,10 +197,21 @@ test("media upload derives the image title from its file name and rejects oversi
   );
   await context.addSceneMedia(1, "image");
   assert.equal(uploads[0][2].title, "Pista.jpeg");
+
+  nodes.boardImageFile.files[0].size = 10 * 1024 * 1024;
+  await context.addSceneMedia(1, "image");
+  assert.equal(uploads.length, 2);
+
+  nodes.boardImageFile.files[0].size = 32 * 1024 * 1024 + 1;
+  await context.addSceneMedia(1, "image");
+  assert.equal(uploads.length, 2);
+  assert.match(alerts[0], /32 MB/);
+
+  nodes.boardImageFile.files[0].size = 10;
   nodes.boardImageFile.files[0].name = "a".repeat(201);
   await context.addSceneMedia(1, "image");
-  assert.equal(uploads.length, 1);
-  assert.match(alerts[0], /nome do arquivo/);
+  assert.equal(uploads.length, 2);
+  assert.match(alerts[1], /nome do arquivo/);
 });
 
 test("media tabs reject files of the other kind", async () => {

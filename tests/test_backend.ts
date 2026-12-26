@@ -16,6 +16,7 @@ import type { ApiDependencies } from '../src/routes.ts';
 import type { DbUser, PortalRole, UserWithPassword } from '../src/db/users.ts';
 import {
   HttpError,
+  MAX_IMAGE_BYTES,
   normalizeBoardOffset,
   normalizeBoolean,
   normalizeCoordinate,
@@ -600,6 +601,17 @@ test('static handler serves only web/ assets and hides server source, config, an
 test('validation helpers verify media magic bytes and numeric bounds', () => {
   assert.equal(normalizeImageData(''), '');
   assert.equal(normalizeImageData(PNG_DATA_URL), PNG_DATA_URL);
+  assert.equal(MAX_IMAGE_BYTES, 32 * 1024 * 1024);
+  const largeValidPng = Buffer.alloc(5 * 1024 * 1024);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(largeValidPng, 0);
+  const largePngDataUrl = `data:image/png;base64,${largeValidPng.toString('base64')}`;
+  assert.equal(normalizeImageData(largePngDataUrl), largePngDataUrl);
+  const oversizedPng = Buffer.alloc(MAX_IMAGE_BYTES + 32);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(oversizedPng, 0);
+  assert.throws(
+    () => normalizeImageData(`data:image/png;base64,${oversizedPng.toString('base64')}`),
+    /32 MB/,
+  );
   assert.throws(() => normalizeImageData('data:image/png;base64,ZmFrZQ=='), HttpError);
   assert.throws(() => normalizeImageData('data:image/gif;base64,R0lGODlh'), HttpError);
 

@@ -193,6 +193,49 @@ function collectMediaFolderNames(folders, mediaItems) {
   return Array.from(names).sort((a, b) => a.localeCompare(b, "pt-BR"));
 }
 
+function filterSceneImageMedia(mediaItems, activeFolder = "__all__", searchQuery = "") {
+  const norm = (value) =>
+    String(value || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+  const q = norm(searchQuery);
+  return (Array.isArray(mediaItems) ? mediaItems : []).filter((item) => {
+    if (!item || item.kind !== "image") return false;
+    const folder = String(item.folder || "").trim();
+    if (activeFolder === "__none__" && folder) return false;
+    if (activeFolder && activeFolder !== "__all__" && activeFolder !== "__none__" && folder !== activeFolder) {
+      return false;
+    }
+    if (q) {
+      const hay = norm(`${item.title || ""} ${folder}`);
+      if (!q.split(/\s+/).every((token) => hay.includes(token))) return false;
+    }
+    return true;
+  });
+}
+
+function getMediaFolderCounts(folderNames, mediaItems) {
+  const byFolder = {};
+  for (const name of Array.isArray(folderNames) ? folderNames : []) {
+    if (name) byFolder[name] = 0;
+  }
+  let total = 0;
+  let unassigned = 0;
+  for (const item of Array.isArray(mediaItems) ? mediaItems : []) {
+    if (!item || item.kind !== "image") continue;
+    total += 1;
+    const folder = String(item.folder || "").trim();
+    if (!folder) {
+      unassigned += 1;
+    } else {
+      byFolder[folder] = (byFolder[folder] || 0) + 1;
+    }
+  }
+  return { total, unassigned, byFolder };
+}
+
 function computeCropDrawRect(imgW, imgH, boxW, boxH, zoom = 1, panX = 0, panY = 0) {
   const safeImgW = Math.max(1, Number(imgW) || 1);
   const safeImgH = Math.max(1, Number(imgH) || 1);
@@ -379,6 +422,8 @@ if (typeof module !== "undefined" && module.exports) {
     computeBoardDioramaDepth,
     computeStandeeFacingTowardAgents,
     collectMediaFolderNames,
+    filterSceneImageMedia,
+    getMediaFolderCounts,
     computeCropDrawRect,
     getCampaignSystemLabel,
     normalizeClientCampaignSystem,

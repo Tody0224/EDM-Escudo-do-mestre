@@ -1,4 +1,4 @@
-export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 256 * 1024 * 1024;
 export const MAX_STREAMED_VIDEO_BYTES = 256 * 1024 * 1024;
 export const VIDEO_CHUNK_BYTES = 1024 * 1024;
@@ -150,7 +150,7 @@ export function normalizeImageData(value: unknown, label = 'Imagem'): string {
     throw new HttpError(400, `${label} inválida.`);
   }
   if (value.length > Math.floor((MAX_IMAGE_BYTES * 4) / 3) + 256) {
-    throw new HttpError(400, `${label} excede o limite de 4 MB.`);
+    throw new HttpError(400, `${label} excede o limite de 32 MB.`);
   }
   const match = IMAGE_DATA_URL_RE.exec(value);
   if (!match) {
@@ -159,7 +159,7 @@ export function normalizeImageData(value: unknown, label = 'Imagem'): string {
   const [, imageType, encoded] = match;
   const imageBytes = decodeStrictBase64(encoded, `${label} está codificada incorretamente.`);
   if (!imageBytes.length || imageBytes.length > MAX_IMAGE_BYTES) {
-    throw new HttpError(400, `${label} deve ter no máximo 4 MB.`);
+    throw new HttpError(400, `${label} deve ter no máximo 32 MB.`);
   }
   if (!validImageSignature(imageType, imageBytes)) {
     throw new HttpError(400, `O conteúdo não corresponde ao formato de ${label.toLowerCase()}.`);
