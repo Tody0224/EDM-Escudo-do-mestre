@@ -84,12 +84,39 @@ function computeDioramaTokenDepth(yPct, isSelected = false, isMarker = false) {
   return isSelected ? baseDepth + 300 : baseDepth;
 }
 
+function isMobileDrawerViewport(width) {
+  const w = Number(width);
+  return Number.isFinite(w) && w > 0 && w <= 900;
+}
+
+function clampBoardContextMenuPosition(
+  clientX,
+  clientY,
+  viewportWidth,
+  viewportHeight,
+  menuWidth = 204,
+  menuHeight = 320
+) {
+  const vw = Number.isFinite(Number(viewportWidth)) && viewportWidth > 0 ? Number(viewportWidth) : 1280;
+  const vh = Number.isFinite(Number(viewportHeight)) && viewportHeight > 0 ? Number(viewportHeight) : 720;
+  const maxX = Math.max(8, vw - menuWidth - 8);
+  const maxY = Math.max(8, vh - menuHeight - 8);
+  const rawX = Number.isFinite(Number(clientX)) ? Number(clientX) : 8;
+  const rawY = Number.isFinite(Number(clientY)) ? Number(clientY) : 8;
+  return {
+    x: Math.round(Math.max(8, Math.min(rawX, maxX))),
+    y: Math.round(Math.max(8, Math.min(rawY, maxY)))
+  };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     computeBoardRulerMetrics,
     formatTestMetaText,
     formatNpcMetaText,
     formatPoiStatusParts,
-    computeDioramaTokenDepth
+    computeDioramaTokenDepth,
+    isMobileDrawerViewport,
+    clampBoardContextMenuPosition
   };
 }

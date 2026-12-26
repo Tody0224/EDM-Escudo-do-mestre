@@ -1,26 +1,42 @@
 # Escudo do Mestre
 
-Aplicação web em Node.js + TypeScript + Express + PostgreSQL (Drizzle ORM) com autenticação por **usuário e senha** (Mestre e Jogador) para gerenciar campanhas de RPG de mesa, cenas, etapas, pontos de interesse, fichas, combate e tabuleiro interativo.
+Aplicação web em **Node.js + TypeScript + Express + PostgreSQL (Drizzle ORM)** para Mestres e Jogadores conduzirem campanhas de RPG de mesa com foco em investigação, mapas interativos e agilidade na mesa — no computador e no celular.
 
-## Perfis de acesso (Mestre e Jogador)
+## Conta única e papéis por campanha
 
-- **Mestre**: cria e gerencia campanhas, gera/rotaciona códigos de convite, edita cenas, etapas, anotações secretas, testes (DTs e resultados), itens, NPCs, rastreador de combate e tabuleiro completo. Também pode alternar para **Visão Jogador** sem perder a conta.
-- **Jogador**: cria conta ou entra com usuário e senha, ingressa em campanhas usando o código de convite compartilhado pelo Mestre, visualiza apenas conteúdo revelado, edita somente sua própria ficha de agente (atribuída pelo nome de usuário) e movimenta apenas o token do seu agente quando destravado.
+O acesso é feito por **usuário e senha** em uma conta única:
+
+- **Mestre**: em toda campanha que você criar, você tem controle completo de cenas, etapas, pontos de interesse, testes (DTs e resultados), pistas/itens, NPCs, combate, notas secretas, código de convite e tabuleiro (incluindo o **Modo jogo**).
+- **Jogador**: ao entrar em uma campanha usando o **código de convite** (`+ Código`) compartilhado pelo Mestre, você participa daquela mesa visualizando apenas o que foi revelado, editando a ficha do agente atribuída ao seu usuário e, quando o Mestre ativar o **Modo jogo**, posicionando e movendo exclusivamente o token do seu próprio agente no tabuleiro.
+
+## Recursos principais
+
+- **Investigação**: organização em árvore `Campanha → Cena → Etapa → Ponto de Interesse → Testes → Itens/pistas`, suporte a achados diretos, múltiplos testes por pista, painel lateral contextual e catálogo de NPCs da cena/etapa com rolagem rápida.
+- **Tabuleiro**:
+  - **Visão Geral**: quadro investigativo da campanha com nós, ligações e **Mesa de som** com trilhas de ambiente.
+  - **Mapa da Cena**: modos **2D** e **Maquete 2.5D**, grade configurável, controle de opacidade/visibilidade (itens ocultos para jogadores), travamento de tokens, ajuste de enquadramento de retrato (`image_position`), marcadores de pontos/cenas, **Régua** de distância e **Modo jogo** em tempo real para jogadores.
+- **Combate**: rastreador de iniciativa por cena com edição rápida de PV, PE, SAN, condições e ordem de turnos.
+- **Regras**: guia pesquisável de perícias, ações, condições e mecânicas do sistema.
+- **Notas do Caso**: caderno limpo para resumo, segredos, hipóteses e anotações de sessão.
+- **Agentes**: fichas completas de personagens com impressão em formato A4 e atribuição para jogadores.
+- **Central de Dados e Temas**: gaveta de rolagem dupla/única com modificadores e 5 paletas visuais (*Morte*, *Sangue*, *Conhecimento*, *Energia* e *Medo*).
+- **Interface responsiva (Desktop e Mobile)**: no celular, o arquivo lateral de cenas e a central de dados funcionam como gavetas sobrepostas retráteis, as barras de abas rolam horizontalmente sem cortes e as fichas se ajustam automaticamente à largura da tela.
 
 ## Requisitos
 
 - Node.js 20 ou superior
-- Banco de dados PostgreSQL (Neon Console em produção/Render ou Cloud SQL no ambiente AI Studio)
+- Banco de dados PostgreSQL (local, Neon Console ou Cloud SQL)
 
-## Configuração de ambiente (Render + Neon Console)
+## Variáveis de ambiente
 
-No Neon Console, copie a string de conexão PostgreSQL do seu projeto e configure a variável de ambiente no Render (ou em `.env` localmente):
+Configure `.env` localmente (use `.env.example` como referência) ou as variáveis no provedor de hospedagem:
 
-- `DATABASE_URL`: string completa do Neon (ex.: `postgresql://usuario:senha@ep-xxxxxx.us-east-2.aws.neon.tech/neondb?sslmode=require`)
-- `SESSION_SECRET`: segredo aleatório para assinatura dos tokens de sessão em produção *(recomendado no Render)*
-- `PORT`: `3000` *(opcional; o Render define automaticamente)*
+- `DATABASE_URL`: string de conexão PostgreSQL (ex.: `postgresql://usuario:senha@host:5432/banco?sslmode=require`)
+- `SESSION_SECRET`: chave aleatória forte para assinatura das sessões *(recomendado em produção)*
+- `PORT`: porta HTTP do servidor (padrão `3000`)
+- `HOST`: endereço de escuta (padrão `0.0.0.0`)
 
-## Publicação do schema e execução
+## Instalação, build e execução
 
 1. Instale as dependências:
 
@@ -28,7 +44,7 @@ No Neon Console, copie a string de conexão PostgreSQL do seu projeto e configur
    npm install
    ```
 
-2. Aplique o schema no banco Neon:
+2. Aplique o schema no PostgreSQL:
 
    ```bash
    npm run db:push
@@ -46,28 +62,35 @@ No Neon Console, copie a string de conexão PostgreSQL do seu projeto e configur
    npm start
    ```
 
-Para publicar no **Render** (Web Service):
-- **Build Command**: `npm install && npm run build && npm run db:push` *(ou `npm install && npm run build` após criar o schema pela primeira vez)*
-- **Start Command**: `npm start`
-- **Environment Variables**: `DATABASE_URL` (string do Neon) e `SESSION_SECRET` (chave aleatória forte)
+Para desenvolvimento local, você também pode executar `npm run dev`.
 
-## Testes
+### Publicação no Render + Neon
+
+- **Build Command**: `npm install && npm run build && npm run db:push` *(ou `npm install && npm run build` após aplicar o schema pela primeira vez)*
+- **Start Command**: `npm start`
+- **Environment Variables**: `DATABASE_URL` e `SESSION_SECRET`
+
+## Testes e validação
 
 ```bash
-npm test
+npm test && node --test tests/test_workspace_helpers.cjs
+npm run lint
 ```
 
 ## Estrutura do projeto
 
 ```text
-├── server.ts                  # Servidor Express e entrega estática segura (web/)
+├── server.ts                    # Servidor Express e entrega estática segura de web/
 ├── src/
-│   ├── client/auth.ts         # Cliente de autenticação usuário/senha empacotado para web/js/auth.js
-│   ├── db/                    # Conexão PostgreSQL, schema Drizzle e repositório
-│   ├── lib/password-auth.ts   # Hashing de senha (scrypt) e assinatura de sessão (HMAC-SHA256)
-│   ├── middleware/auth.ts     # Autenticação obrigatória nas rotas /api/*
-│   ├── routes.ts              # Rotas de login/cadastro, streaming de mídia e despacho CRUD
-│   └── validation.ts          # Validação estrita de payloads, coordenadas e mídias
-├── web/                       # Interface HTML, CSS e JavaScript
-└── tests/                     # Testes automatizados do backend e do tabuleiro
+│   ├── client/auth.ts           # Cliente de autenticação empacotado para web/js/auth.js
+│   ├── db/                      # Conexão PostgreSQL, schema Drizzle e repositório
+│   ├── lib/password-auth.ts     # Hashing scrypt e assinatura HMAC-SHA256 de sessão
+│   ├── middleware/auth.ts       # Proteção das rotas /api/*
+│   ├── routes.ts                # Endpoints de auth, convite, streaming e CRUD
+│   └── validation.ts            # Validação de payloads, coordenadas, grade e mídias
+├── web/
+│   ├── index.html               # Shell principal, gavetas laterais e portal de acesso
+│   ├── css/                     # Folhas de estilo temáticas, responsivas e A4 (@media print)
+│   └── js/                      # Módulos de UI, estado, tabuleiro e helpers puros
+└── tests/                       # Testes automatizados do backend, tabuleiro e helpers
 ```

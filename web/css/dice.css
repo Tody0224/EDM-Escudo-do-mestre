@@ -22,6 +22,32 @@ aside.dice-sidebar {
   }
 }
 
+@media (max-width: 900px) {
+  aside.dice-sidebar {
+    position: fixed;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 65;
+    width: min(340px, 92vw);
+    max-width: 100%;
+    box-shadow: -12px 0 36px rgba(0, 0, 0, 0.55);
+  }
+
+  .dice-header {
+    padding: 10px 14px;
+  }
+
+  .dice-header .icon-btn {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .quick-dice-grid button {
+    min-height: 38px;
+  }
+}
+
 aside.dice-sidebar.collapsed {
   display: none;
 }

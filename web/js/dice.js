@@ -9,7 +9,14 @@ function setDiceMode(mode) {
 }
 
 function toggleDiceSidebar() {
-  $("diceSidebar").classList.toggle("collapsed");
+  const dice = $("diceSidebar");
+  if (!dice) return;
+  const isCollapsed = dice.classList.toggle("collapsed");
+  if (!isCollapsed && typeof isCompactViewport === "function" && isCompactViewport()) {
+    $("leftSidebar")?.classList.add("collapsed");
+    if (typeof updateLeftSidebarToggleButton === "function") updateLeftSidebarToggleButton();
+  }
+  if (typeof syncMobileDrawerBackdrop === "function") syncMobileDrawerBackdrop();
 }
 
 function rollDie(sides) {
@@ -125,6 +132,11 @@ function rollNpcSkillById(npcId, skillName, attrVal, skillVal) {
   const npc = state.npcs.find((n) => n.id === npcId);
   const npcName = npc ? npc.name : "NPC";
   $("diceSidebar").classList.remove("collapsed");
+  if (typeof isCompactViewport === "function" && isCompactViewport()) {
+    $("leftSidebar")?.classList.add("collapsed");
+    if (typeof updateLeftSidebarToggleButton === "function") updateLeftSidebarToggleButton();
+  }
+  if (typeof syncMobileDrawerBackdrop === "function") syncMobileDrawerBackdrop();
   state.diceMode = "dual";
   state.dualAttrDie = attrVal;
   state.dualSkillDie = skillVal;

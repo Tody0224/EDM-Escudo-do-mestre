@@ -221,6 +221,8 @@
     </footer>
   </aside>
 
+  <div id="mobileDrawerBackdrop" class="mobile-drawer-backdrop hidden" onclick="closeMobileDrawers()" aria-hidden="true"></div>
+
   <!-- =======================================================================
        WORKSPACE CENTRAL — MESA DO MESTRE
        ======================================================================= -->
@@ -239,6 +241,8 @@
         <button id="navRulesBtn" class="icon-btn" onclick="setMainView('rules')">Regras</button>
         <button id="navMechanicsBtn" class="icon-btn" onclick="setMainView('mechanics')">Notas do Caso</button>
         <button id="navSheetsBtn" class="icon-btn" onclick="setMainView('sheets')">Agentes</button>
+      </div>
+      <div class="topbar-utility">
         <span class="topbar-divider" aria-hidden="true"></span>
         <button id="toggleDiceBtn" class="icon-btn">Dados</button>
       </div>

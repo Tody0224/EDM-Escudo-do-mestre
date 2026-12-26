@@ -18,7 +18,9 @@ const {
   formatTestMetaText,
   formatNpcMetaText,
   formatPoiStatusParts,
-  computeDioramaTokenDepth
+  computeDioramaTokenDepth,
+  isMobileDrawerViewport,
+  clampBoardContextMenuPosition
 } = loadWorkspaceHelpers();
 
 test("computeBoardRulerMetrics calculates grid squares, meters, midpoint, and pt-BR label", () => {
@@ -185,4 +187,19 @@ test("computeDioramaTokenDepth orders standees back-to-front by Y position and e
   assert.ok(computeDioramaTokenDepth(70) > computeDioramaTokenDepth(25));
   assert.equal(computeDioramaTokenDepth(50, false, true), 111);
   assert.ok(computeDioramaTokenDepth(10, true, false) > computeDioramaTokenDepth(95, false, true));
+});
+
+test("isMobileDrawerViewport and clampBoardContextMenuPosition keep mobile drawers and menus inside bounds", () => {
+  assert.equal(isMobileDrawerViewport(390), true);
+  assert.equal(isMobileDrawerViewport(900), true);
+  assert.equal(isMobileDrawerViewport(1440), false);
+  assert.equal(isMobileDrawerViewport(0), false);
+
+  const clamped = clampBoardContextMenuPosition(360, 780, 390, 844, 204, 320);
+  assert.equal(clamped.x, 178);
+  assert.equal(clamped.y, 516);
+
+  const topLeft = clampBoardContextMenuPosition(-10, -20, 390, 844);
+  assert.equal(topLeft.x, 8);
+  assert.equal(topLeft.y, 8);
 });

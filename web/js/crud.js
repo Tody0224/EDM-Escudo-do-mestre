@@ -697,29 +697,29 @@ function showCampaignJsonModal(mode, initialText) {
     position: fixed; inset: 0; z-index: 9999;
     background: rgba(0, 0, 0, 0.72);
     display: flex; align-items: center; justify-content: center;
-    padding: 20px;
+    padding: 12px;
   `;
 
   modal.innerHTML = `
     <div style="
       background: var(--surface); border: 1.5px solid var(--border-accent);
-      border-radius: 12px; width: 100%; max-width: 780px; max-height: 90vh;
+      border-radius: 12px; width: 100%; max-width: 780px; max-height: 92dvh;
       display: flex; flex-direction: column; overflow: hidden;
       box-shadow: 0 20px 50px rgba(0,0,0,0.5);
     ">
       <div style="
-        padding: 14px 18px; background: var(--surface-elevated);
+        padding: 12px 14px; background: var(--surface-elevated);
         border-bottom: 1px solid var(--border);
         display: flex; justify-content: space-between; align-items: center; gap: 10px;
       ">
-        <strong style="font-size: 16.5px;">
+        <strong style="font-size: 15.5px;">
           ${isExport ? `Exportar Campanha (${kbLabel} KB)` : "Importar Campanha"}
         </strong>
         <button class="icon-btn" onclick="$('campaignJsonModal').remove()" aria-label="Fechar janela">✕</button>
       </div>
 
-      <div style="padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;">
-        <p style="font-size: 13.5px; color: var(--text-muted); line-height: 1.5;">
+      <div style="padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;">
+        <p style="font-size: 13px; color: var(--text-muted); line-height: 1.45;">
           ${isExport
             ? "O arquivo de texto da campanha já foi baixado. Se quiser incluir também os mapas e retratos dos personagens, use o botão abaixo."
             : "Selecione um arquivo de campanha salvo no seu computador ou cole o conteúdo abaixo para criar a campanha na sua mesa."}
@@ -727,13 +727,13 @@ function showCampaignJsonModal(mode, initialText) {
 
         ${!isExport ? `
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <input type="file" id="campaignJsonFileInput" accept=".json,application/json" style="width:auto; flex:1;" onchange="handleCampaignJsonFileSelect(event)" />
+            <input type="file" id="campaignJsonFileInput" accept=".json,application/json" style="width:100%; flex:1; min-width:0;" onchange="handleCampaignJsonFileSelect(event)" />
           </div>
         ` : ""}
 
         <textarea
           id="campaignJsonTextarea"
-          rows="16"
+          rows="10"
           class="mono"
           style="font-size: 12.5px; line-height: 1.45; resize: vertical;"
           placeholder="Cole aqui o conteúdo do arquivo da campanha para importar..."

@@ -106,7 +106,51 @@
 
 @container workbench (max-width: 660px) {
   .sheet-wrapper {
-    zoom: 0.64;
+    zoom: 0.56;
+  }
+}
+
+@container workbench (max-width: 500px) {
+  .sheet-wrapper {
+    zoom: 0.44;
+  }
+}
+
+@media (max-width: 760px) {
+  .fichas-toolbar {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .fichas-toolbar-group {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .fichas-toolbar .control-group {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    justify-content: space-between;
+  }
+
+  .fichas-toolbar select {
+    min-width: 0;
+    flex: 1;
+    max-width: 100%;
+  }
+
+  .fichas-toolbar button.print-btn {
+    width: 100%;
+    min-height: 36px;
+  }
+
+  .fichas-scroll-area {
+    padding: 10px 8px 28px;
+  }
+
+  .sheet-page-controls {
+    padding: 8px 10px;
   }
 }
 
@@ -791,6 +835,7 @@
   }
 
   .sheet-wrapper {
+    zoom: 1 !important;
     margin: 0 !important;
     width: 210mm !important;
   }

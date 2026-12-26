@@ -494,7 +494,7 @@ function renderCombatWorkspace() {
         <div class="scene-title-row" style="flex-wrap:wrap; justify-content:space-between;">
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <span class="dossier-tag mono">COMBATE</span>
-            <strong style="font-size:20px; font-weight:800;">Rastreador de Iniciativa &amp; Turnos</strong>
+            <strong class="combat-title">Rastreador de Iniciativa &amp; Turnos</strong>
 
             ${campScenes.length > 0 ? `
               <div class="combat-scene-selector-wrap">

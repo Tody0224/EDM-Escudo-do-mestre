@@ -1018,11 +1018,24 @@ function openBoardContextMenu(event, kind, id) {
   event.preventDefault();
   event.stopPropagation();
   state.boardSelection = { type: kind, id };
+  const clamped = typeof clampBoardContextMenuPosition === "function"
+    ? clampBoardContextMenuPosition(
+      event.clientX,
+      event.clientY,
+      window.innerWidth,
+      window.innerHeight,
+      204,
+      kind === "token" ? 320 : 160
+    )
+    : {
+      x: Math.max(8, Math.min(event.clientX, (window.innerWidth || 1280) - 208)),
+      y: Math.max(8, Math.min(event.clientY, (window.innerHeight || 720) - 260))
+    };
   state.boardContextMenu = {
     kind,
     id,
-    x: Math.max(8, Math.min(event.clientX, window.innerWidth - 200)),
-    y: Math.max(8, Math.min(event.clientY, window.innerHeight - 92))
+    x: clamped.x,
+    y: clamped.y
   };
   renderBoardWorkspace();
 }

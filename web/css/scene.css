@@ -1226,3 +1226,233 @@ label {
     min-height: 28px;
   }
 }
+
+/* =========================================================================
+   COMPÊNDIO DE REGRAS
+   ========================================================================= */
+.rules-topbar {
+  flex-shrink: 0;
+}
+
+.rules-title-row {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.rules-title {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.rules-search-group {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.rules-search-input {
+  width: 270px;
+}
+
+.rules-tabs-bar {
+  margin-top: 8px;
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.rules-card {
+  overflow: visible;
+  margin-bottom: 18px;
+}
+
+.rules-card-body {
+  padding: 12px 16px;
+  overflow: visible;
+}
+
+.rules-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+@container workbench (max-width: 640px) {
+  .grid-2,
+  .grid-3,
+  .grid-poi-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  main .grid-2,
+  main .grid-3,
+  main .grid-poi-form {
+    grid-template-columns: 1fr;
+  }
+
+  .scene-topbar {
+    padding: 6px 10px 0;
+    gap: 4px;
+  }
+
+  .scene-title-row {
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+
+  .scene-title-input {
+    font-size: 15px;
+    min-height: 34px;
+  }
+
+  .scene-view-pills {
+    width: 100%;
+    gap: 4px;
+  }
+
+  .pill-btn {
+    min-height: 32px;
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+
+  .scene-scroll-body {
+    padding: 10px 10px 24px;
+  }
+
+  .step-tabs-bar,
+  .poi-tabs-bar,
+  .poi-sub-tabs-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .step-tabs-bar::-webkit-scrollbar,
+  .poi-tabs-bar::-webkit-scrollbar,
+  .poi-sub-tabs-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .step-tab-btn,
+  .poi-tab-btn,
+  .poi-sub-tab-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 34px;
+    padding: 5px 11px;
+  }
+
+  .step-tab-label,
+  .poi-tab-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 210px;
+  }
+
+  .step-tab-add-btn,
+  .poi-tab-add-btn,
+  .poi-sub-tab-add-btn {
+    min-height: 32px;
+    padding: 5px 10px;
+  }
+
+  .step-card-header,
+  .poi-card-header,
+  .npc-dossier-header {
+    padding: 9px 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .step-card-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 15px;
+  }
+
+  .step-card-actions,
+  .poi-header-actions {
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .step-card-actions .icon-btn,
+  .poi-card-header .icon-btn {
+    min-height: 32px;
+    padding: 5px 9px;
+  }
+
+  .narration-script-card,
+  .poi-card-body,
+  .npc-dossier-body,
+  .rules-card-body {
+    padding: 10px 12px;
+  }
+
+  .test-card-header {
+    gap: 8px;
+  }
+
+  .test-roll-strip select {
+    flex: 1 1 110px;
+    min-width: 0;
+  }
+
+  .item-ticket-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .npc-vital-meter .icon-btn {
+    min-height: 32px;
+    padding: 4px 8px;
+  }
+
+  .campaign-notes-workspace {
+    gap: 10px;
+  }
+
+  .campaign-note-pane {
+    min-height: 240px;
+  }
+
+  .campaign-note-pane-header {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+  }
+
+  .campaign-note-pane-body {
+    padding: 10px 12px;
+  }
+
+  .campaign-note-textarea {
+    min-height: 185px;
+    font-size: 16px;
+  }
+
+  .rules-title {
+    font-size: 16px;
+    line-height: 1.25;
+  }
+
+  .rules-search-group {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .rules-search-input {
+    width: 100%;
+    flex: 1 1 160px;
+    min-width: 0;
+    font-size: 16px;
+  }
+}

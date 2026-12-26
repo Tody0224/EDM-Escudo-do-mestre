@@ -435,6 +435,11 @@
   align-items: flex-end;
 }
 
+.combat-title {
+  font-size: 20px;
+  font-weight: 800;
+}
+
 @media (max-width: 1040px) {
   .combat-split-grid {
     grid-template-columns: 1fr;
@@ -443,6 +448,77 @@
 
 @container workbench (max-width: 900px) {
   .combat-split-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .combat-title {
+    font-size: 16.5px;
+  }
+
+  .combat-scene-selector-wrap {
+    width: 100%;
+    padding: 5px 9px;
+  }
+
+  .combat-scene-select {
+    min-width: 0;
+    max-width: none;
+    flex: 1;
+  }
+
+  .combat-round-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .combat-round-controls button {
+    min-height: 36px;
+  }
+
+  .combat-action-bar {
+    padding: 8px 0 10px;
+  }
+
+  .combat-action-bar .icon-btn {
+    min-height: 34px;
+  }
+
+  .combat-side-column {
+    padding: 10px;
+  }
+}
+
+@media (max-width: 520px) {
+  .combat-row {
+    grid-template-columns: 68px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 9px;
+  }
+
+  .combat-init-input {
+    width: 50px;
+    font-size: 15px;
+  }
+
+  .combat-name {
+    font-size: 14.5px;
+  }
+
+  .combat-cond-menu {
+    width: min(245px, calc(100vw - 48px));
+  }
+
+  .combat-vital-btns .icon-btn {
+    min-height: 32px;
+    padding: 4px 2px;
+    font-size: 11.5px;
+  }
+}
+
+@media (max-width: 440px) {
+  .combat-vitals-col {
     grid-template-columns: 1fr;
   }
 }

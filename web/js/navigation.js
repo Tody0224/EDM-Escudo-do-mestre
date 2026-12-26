@@ -1,6 +1,43 @@
 // =========================================================================
 // RENDERIZAÇÃO PRINCIPAL E NAVEGAÇÃO ENTRE ABAS
 // =========================================================================
+function isCompactViewport() {
+  if (typeof window === "undefined") return false;
+  if (typeof isMobileDrawerViewport === "function") {
+    return isMobileDrawerViewport(window.innerWidth);
+  }
+  return window.innerWidth <= 900;
+}
+
+function updateLeftSidebarToggleButton() {
+  const sb = $("leftSidebar");
+  const btn = $("toggleLeftSidebarBtn");
+  if (!sb || !btn) return;
+  const isCollapsed = sb.classList.contains("collapsed");
+  btn.innerHTML = isCollapsed ? "&raquo; Arquivo" : "&laquo; Arquivo";
+}
+
+function syncMobileDrawerBackdrop() {
+  const backdrop = $("mobileDrawerBackdrop");
+  if (!backdrop) return;
+  if (!isCompactViewport()) {
+    backdrop.classList.add("hidden");
+    return;
+  }
+  const leftOpen = Boolean($("leftSidebar") && !$("leftSidebar").classList.contains("collapsed"));
+  const diceOpen = Boolean($("diceSidebar") && !$("diceSidebar").classList.contains("collapsed"));
+  backdrop.classList.toggle("hidden", !(leftOpen || diceOpen));
+}
+
+function closeMobileDrawers() {
+  const sb = $("leftSidebar");
+  const dice = $("diceSidebar");
+  if (sb && isCompactViewport()) sb.classList.add("collapsed");
+  if (dice && isCompactViewport()) dice.classList.add("collapsed");
+  updateLeftSidebarToggleButton();
+  syncMobileDrawerBackdrop();
+}
+
 function setMainView(mode) {
   if (isPlayerView() && (mode === "combat" || mode === "mechanics")) {
     mode = "scene";
@@ -10,7 +47,12 @@ function setMainView(mode) {
     state.boardSelection = null;
   }
   state.viewMode = mode;
+  if (isCompactViewport()) {
+    $("leftSidebar")?.classList.add("collapsed");
+    updateLeftSidebarToggleButton();
+  }
   renderAll();
+  syncMobileDrawerBackdrop();
 }
 
 function renderAccountStrip() {
@@ -280,7 +322,12 @@ function renderSidebar() {
         state.activeStepId = null;
         state.viewMode = "scene";
         cancelAllInlineForms(true);
+        if (isCompactViewport()) {
+          $("leftSidebar")?.classList.add("collapsed");
+          updateLeftSidebarToggleButton();
+        }
         renderAll();
+        syncMobileDrawerBackdrop();
       };
       list.appendChild(div);
     });
@@ -291,8 +338,21 @@ function toggleLeftSidebar() {
   const sb = $("leftSidebar");
   if (!sb) return;
   const isCollapsed = sb.classList.toggle("collapsed");
-  const btn = $("toggleLeftSidebarBtn");
-  if (btn) {
-    btn.innerHTML = isCollapsed ? "&raquo; Arquivo" : "&laquo; Arquivo";
+  if (!isCollapsed && isCompactViewport()) {
+    $("diceSidebar")?.classList.add("collapsed");
   }
+  updateLeftSidebarToggleButton();
+  syncMobileDrawerBackdrop();
+}
+
+if (typeof window !== "undefined") {
+  if (isCompactViewport()) {
+    $("leftSidebar")?.classList.add("collapsed");
+  }
+  updateLeftSidebarToggleButton();
+  syncMobileDrawerBackdrop();
+  window.addEventListener("resize", () => {
+    syncMobileDrawerBackdrop();
+    updateLeftSidebarToggleButton();
+  });
 }

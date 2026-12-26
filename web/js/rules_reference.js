@@ -205,15 +205,15 @@ function renderRulesReferenceWorkspace() {
   const entries = getFilteredRuleEntries();
 
   main.innerHTML = `
-    <div class="scene-topbar" style="flex-shrink: 0;">
-      <div class="scene-title-row" style="flex-wrap: wrap;">
+    <div class="scene-topbar rules-topbar">
+      <div class="scene-title-row rules-title-row">
         <span class="dossier-tag mono">SISTEMA</span>
-        <strong style="font-size: 20px; font-weight: 800;">Regras de Ordem Paranormal II (Playtest Beta 1.2)</strong>
-        <div style="margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+        <strong class="rules-title">Regras de Ordem Paranormal II (Playtest Beta 1.2)</strong>
+        <div class="rules-search-group">
           <span id="rulesMatchCounter" class="badge mono">${entries.length} ${entries.length === 1 ? "tópico" : "tópicos"}</span>
           <input
             id="rulesSearchInput"
-            style="width: 270px;"
+            class="rules-search-input"
             placeholder="Buscar regra, perícia, lesão, pavor..."
             value="${esc(state.rulesSearchQuery)}"
             oninput="updateRulesSearch(this.value)"
@@ -227,7 +227,7 @@ function renderRulesReferenceWorkspace() {
         </div>
       </div>
 
-      <div class="step-tabs-bar" style="margin-top: 12px; margin-bottom: 0; padding-bottom: 0; border-bottom: none;">
+      <div class="step-tabs-bar rules-tabs-bar">
         ${categories.map((cat) => `
           <button
             class="step-tab-btn ${state.rulesCategoryFilter === cat ? "active" : ""}"
@@ -300,7 +300,7 @@ function renderRuleSectionCard(entry, tokens) {
   const hl = (txt) => highlightRuleText(txt, tokens);
 
   return `
-    <div class="step-card" id="rule_${esc(sec.id)}" style="overflow: visible; margin-bottom: 20px;">
+    <div class="step-card rules-card" id="rule_${esc(sec.id)}">
       <div class="step-card-header">
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           <span class="badge primary mono">${hl(sec.category)}</span>
@@ -320,11 +320,11 @@ function renderRuleSectionCard(entry, tokens) {
         </div>
       </div>
 
-      <div class="step-card-body">
+      <div class="step-card-body rules-card-body">
         ${blocks.length > 0 ? `
           <div class="${blocks.length > 1 ? "grid-2" : ""}" style="gap: 14px;">
             ${blocks.map((blk) => `
-              <div class="mechanic-book-box" style="margin-bottom: 0; background: var(--surface-alt); border-color: var(--border-accent); border-left-color: var(--primary);">
+              <div class="mechanic-book-box" style="margin-bottom: 0; background: var(--surface-alt); border-color: var(--border-accent); border-left-color: var(--primary); padding: 10px 12px; border-radius: var(--radius); border-left-width: 3px; border-style: solid;">
                 <span class="mechanic-book-title" style="color: var(--primary);">${hl(blk.subtitle)}</span>
                 <ul style="margin: 6px 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 6px; line-height: 1.55;">
                   ${blk.items.map((it) => `<li>${hl(it)}</li>`).join("")}
@@ -335,7 +335,7 @@ function renderRuleSectionCard(entry, tokens) {
         ` : ""}
 
         ${table ? `
-          <div style="${blocks.length > 0 ? "margin-top: 14px;" : ""} overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius);">
+          <div class="rules-table-wrap" style="${blocks.length > 0 ? "margin-top: 14px;" : ""}">
             <table style="width: 100%; border-collapse: collapse; font-size: 13.5px; text-align: left;">
               <thead>
                 <tr style="background: var(--surface-alt); border-bottom: 1.5px solid var(--border);">
