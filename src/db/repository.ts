@@ -4,13 +4,16 @@ import { db } from './index.ts';
 import {
   agents,
   boardMarkers,
+  boardProps,
   boardTokens,
   campaignMembers,
+  campaignNoteItems,
   campaignSoundChunks,
   campaignSounds,
   campaigns,
   items,
   itemTests,
+  mediaFolders,
   npcs,
   npcStepAppearances,
   pois,
@@ -28,12 +31,18 @@ import {
   MAX_STREAMED_VIDEO_BYTES,
   normalizeBoardOffset,
   normalizeBoolean,
+  normalizeCampaignSystem,
   normalizeCoordinate,
+  normalizeFacingMode,
+  normalizeFolderName,
   normalizeGridSize,
   normalizeId,
   normalizeImageData,
   normalizeInt,
+  normalizeNoteCategory,
+  normalizeNoteStatus,
   normalizeOptionalId,
+  normalizePropScale,
   normalizeSceneMedia,
   validSoundSignature,
   validVideoSignature,
@@ -52,10 +61,15 @@ export const ALLOWED_TABLES = new Set([
   'agents',
   'board_tokens',
   'board_markers',
+  'board_props',
+  'media_folders',
+  'scene_media',
+  'campaign_note_items',
 ]);
 
 const TABLE_COLUMNS: Record<string, Set<string>> = {
-  campaigns: new Set(['name', 'season_mechanics', 'general_notes']),
+  campaigns: new Set(['name', 'system', 'season_mechanics', 'general_notes']),
+  campaign_note_items: new Set(['category', 'title', 'body', 'status', 'meta_label', 'sort_order']),
   scenes: new Set([
     'position',
     'title',
@@ -117,6 +131,9 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
   ]),
   board_tokens: new Set(['scene_id', 'entity_type', 'entity_id', 'x', 'y', 'image_data', 'locked', 'is_hidden', 'image_position']),
   board_markers: new Set(['scene_id', 'target_type', 'target_id', 'x', 'y', 'label', 'locked', 'is_hidden']),
+  board_props: new Set(['scene_id', 'media_id', 'label', 'x', 'y', 'image_data', 'scale', 'facing_mode', 'locked', 'is_hidden']),
+  media_folders: new Set(['scene_id', 'name']),
+  scene_media: new Set(['title', 'folder', 'data_url']),
 };
 
 function generateInviteCode(): string {
@@ -429,6 +446,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
         scenes: [],
         scene_links: [],
         scene_media: [],
+        media_folders: [],
         campaign_sounds: [],
         scene_steps: [],
         pois: [],
@@ -440,6 +458,8 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
         agents: [],
         board_tokens: [],
         board_markers: [],
+        board_props: [],
+        campaign_note_items: [],
       };
     }
 
@@ -456,17 +476,20 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
       linkRows,
       soundRows,
       agentRows,
+      noteItemRows,
     ] = await Promise.all([
       db.select().from(scenes).where(inArray(scenes.campaignId, campaignIds)).orderBy(asc(scenes.position), asc(scenes.id)),
       db.select().from(sceneLinks).where(inArray(sceneLinks.campaignId, campaignIds)).orderBy(asc(sceneLinks.id)),
       db.select({ id: campaignSounds.id, campaignId: campaignSounds.campaignId, title: campaignSounds.title }).from(campaignSounds).where(inArray(campaignSounds.campaignId, campaignIds)).orderBy(asc(campaignSounds.id)),
       db.select().from(agents).where(inArray(agents.campaignId, campaignIds)).orderBy(asc(agents.id)),
+      db.select().from(campaignNoteItems).where(inArray(campaignNoteItems.campaignId, campaignIds)).orderBy(asc(campaignNoteItems.sortOrder), asc(campaignNoteItems.id)),
     ]);
 
     const sceneIds = sceneRows.map((s) => s.id);
     const sceneToCampaign = new Map(sceneRows.map((s) => [s.id, s.campaignId]));
 
-    let mediaRows: Array<{ id: number; sceneId: number; title: string; kind: string }> = [];
+    let mediaRows: Array<{ id: number; sceneId: number; title: string; kind: string; folder: string }> = [];
+    let folderRows: Array<typeof mediaFolders.$inferSelect> = [];
     let stepRows: Array<typeof sceneSteps.$inferSelect> = [];
     let poiRows: Array<typeof pois.$inferSelect> = [];
     let testRows: Array<typeof tests.$inferSelect> = [];
@@ -485,11 +508,35 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
       imagePosition: string;
     }> = [];
     let markerRows: Array<typeof boardMarkers.$inferSelect> = [];
+    let propRows: Array<{
+      id: number;
+      sceneId: number;
+      mediaId: number | null;
+      label: string;
+      x: number;
+      y: number;
+      hasImage: number;
+      scale: number;
+      facingMode: string;
+      locked: number;
+      isHidden: number;
+    }> = [];
 
     if (sceneIds.length > 0) {
-      [mediaRows, stepRows, poiRows, testRows, npcRows, itemRows, tokenRows, markerRows] =
+      [mediaRows, folderRows, stepRows, poiRows, testRows, npcRows, itemRows, tokenRows, markerRows, propRows] =
         await Promise.all([
-          db.select({ id: sceneMedia.id, sceneId: sceneMedia.sceneId, title: sceneMedia.title, kind: sceneMedia.kind }).from(sceneMedia).where(inArray(sceneMedia.sceneId, sceneIds)).orderBy(asc(sceneMedia.id)),
+          db
+            .select({
+              id: sceneMedia.id,
+              sceneId: sceneMedia.sceneId,
+              title: sceneMedia.title,
+              kind: sceneMedia.kind,
+              folder: sceneMedia.folder,
+            })
+            .from(sceneMedia)
+            .where(inArray(sceneMedia.sceneId, sceneIds))
+            .orderBy(asc(sceneMedia.id)),
+          db.select().from(mediaFolders).where(inArray(mediaFolders.sceneId, sceneIds)).orderBy(asc(mediaFolders.name), asc(mediaFolders.id)),
           db.select().from(sceneSteps).where(inArray(sceneSteps.sceneId, sceneIds)).orderBy(asc(sceneSteps.position), asc(sceneSteps.id)),
           db.select().from(pois).where(inArray(pois.sceneId, sceneIds)).orderBy(asc(pois.id)),
           db.select().from(tests).where(inArray(tests.sceneId, sceneIds)).orderBy(asc(tests.id)),
@@ -512,6 +559,23 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
             .where(inArray(boardTokens.sceneId, sceneIds))
             .orderBy(asc(boardTokens.id)),
           db.select().from(boardMarkers).where(inArray(boardMarkers.sceneId, sceneIds)).orderBy(asc(boardMarkers.id)),
+          db
+            .select({
+              id: boardProps.id,
+              sceneId: boardProps.sceneId,
+              mediaId: boardProps.mediaId,
+              label: boardProps.label,
+              x: boardProps.x,
+              y: boardProps.y,
+              hasImage: sql<number>`CASE WHEN ${boardProps.imageData} <> '' THEN 1 ELSE 0 END`,
+              scale: boardProps.scale,
+              facingMode: boardProps.facingMode,
+              locked: boardProps.locked,
+              isHidden: boardProps.isHidden,
+            })
+            .from(boardProps)
+            .where(inArray(boardProps.sceneId, sceneIds))
+            .orderBy(asc(boardProps.id)),
         ]);
     }
 
@@ -565,6 +629,13 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
       return true;
     });
 
+    const visibleProps = propRows.filter((p) => {
+      const campId = sceneToCampaign.get(p.sceneId)!;
+      const isGm = ownerCampaignIdSet.has(campId);
+      if (!isGm && p.isHidden === 1) return false;
+      return true;
+    });
+
     return {
       campaigns: allAccessibleCampaigns.map((c) => {
         const isGm = ownerCampaignIdSet.has(c.id);
@@ -575,6 +646,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
           owner_user_id: c.ownerUserId,
           is_owner: ownedIds.has(c.id),
           member_role: isGm ? 'mestre' : 'player',
+          system: c.system === 'dnd_2024' ? 'dnd_2024' : 'ordem_v2',
           season_mechanics: c.seasonMechanics,
           general_notes: isGm ? c.generalNotes : '',
           created_at: c.createdAt.toISOString(),
@@ -609,6 +681,12 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
         scene_id: m.sceneId,
         title: m.title,
         kind: m.kind,
+        folder: m.folder || '',
+      })),
+      media_folders: folderRows.map((f) => ({
+        id: f.id,
+        scene_id: f.sceneId,
+        name: f.name,
       })),
       campaign_sounds: soundRows.map((s) => ({
         id: s.id,
@@ -751,6 +829,37 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
           is_hidden: isGm ? m.isHidden : 0,
         };
       }),
+      board_props: visibleProps.map((p) => {
+        const campId = sceneToCampaign.get(p.sceneId)!;
+        const isGm = ownerCampaignIdSet.has(campId);
+        return {
+          id: p.id,
+          scene_id: p.sceneId,
+          media_id: p.mediaId,
+          label: p.label,
+          x: p.x,
+          y: p.y,
+          has_image: Number(p.hasImage) || 0,
+          scale: Number(p.scale) || 1,
+          facing_mode: p.facingMode || 'auto',
+          locked: p.locked,
+          is_hidden: isGm ? p.isHidden : 0,
+        };
+      }),
+      campaign_note_items: noteItemRows
+        .filter((n) => ownerCampaignIdSet.has(n.campaignId))
+        .map((n) => ({
+          id: n.id,
+          campaign_id: n.campaignId,
+          category: n.category,
+          title: n.title,
+          body: n.body,
+          status: n.status,
+          meta_label: n.metaLabel,
+          sort_order: n.sortOrder,
+          created_at: n.createdAt.toISOString(),
+          updated_at: n.updatedAt.toISOString(),
+        })),
     };
   } catch (error) {
     wrapDbError('fetchAllDataForUser', error);
@@ -843,6 +952,7 @@ export async function fetchSceneMedia(rawMediaId: string, user: DbUser) {
       scene_id: media.sceneId,
       title: media.title,
       kind: media.kind,
+      folder: media.folder || '',
       data_url: media.dataUrl,
       video_mime: media.videoMime || '',
     };
@@ -862,10 +972,20 @@ export async function fetchBoardSceneAssets(rawSceneId: string, user: DbUser) {
       return { data: { error: 'ID de cena inválido.' }, status: 400 };
     }
     const scene = await getSceneWithAccess(sceneId, user, false);
-    const tokens = await db
-      .select({ id: boardTokens.id, imageData: boardTokens.imageData })
-      .from(boardTokens)
-      .where(eq(boardTokens.sceneId, sceneId));
+    const [tokens, props, images] = await Promise.all([
+      db
+        .select({ id: boardTokens.id, imageData: boardTokens.imageData })
+        .from(boardTokens)
+        .where(eq(boardTokens.sceneId, sceneId)),
+      db
+        .select({ id: boardProps.id, imageData: boardProps.imageData })
+        .from(boardProps)
+        .where(eq(boardProps.sceneId, sceneId)),
+      db
+        .select({ id: sceneMedia.id, dataUrl: sceneMedia.dataUrl })
+        .from(sceneMedia)
+        .where(and(eq(sceneMedia.sceneId, sceneId), eq(sceneMedia.kind, 'image'))),
+    ]);
 
     const tokenImages: Record<string, string> = {};
     for (const token of tokens) {
@@ -873,10 +993,24 @@ export async function fetchBoardSceneAssets(rawSceneId: string, user: DbUser) {
         tokenImages[String(token.id)] = token.imageData;
       }
     }
+    const propImages: Record<string, string> = {};
+    for (const prop of props) {
+      if (prop.imageData) {
+        propImages[String(prop.id)] = prop.imageData;
+      }
+    }
+    const mediaImages: Record<string, string> = {};
+    for (const img of images) {
+      if (img.dataUrl) {
+        mediaImages[String(img.id)] = img.dataUrl;
+      }
+    }
     return {
       data: {
         map_image_data: scene.mapImageData || '',
         token_images: tokenImages,
+        prop_images: propImages,
+        media_images: mediaImages,
       },
       status: 200,
     };
@@ -902,33 +1036,47 @@ export async function fetchCampaignBoardAssets(rawCampaignId: string, user: DbUs
       }
     }
     const tokenImages: Record<string, string> = {};
+    const propImages: Record<string, string> = {};
     let mediaRows: Array<{
       id: number;
       scene_id: number;
       title: string;
       kind: string;
+      folder: string;
       data_url: string;
     }> = [];
     if (sceneIds.length > 0) {
-      const tokens = await db
-        .select({ id: boardTokens.id, imageData: boardTokens.imageData })
-        .from(boardTokens)
-        .where(inArray(boardTokens.sceneId, sceneIds));
+      const [tokens, props, images] = await Promise.all([
+        db
+          .select({ id: boardTokens.id, imageData: boardTokens.imageData })
+          .from(boardTokens)
+          .where(inArray(boardTokens.sceneId, sceneIds)),
+        db
+          .select({ id: boardProps.id, imageData: boardProps.imageData })
+          .from(boardProps)
+          .where(inArray(boardProps.sceneId, sceneIds)),
+        db
+          .select()
+          .from(sceneMedia)
+          .where(and(inArray(sceneMedia.sceneId, sceneIds), eq(sceneMedia.kind, 'image')))
+          .orderBy(asc(sceneMedia.id)),
+      ]);
       for (const token of tokens) {
         if (token.imageData) {
           tokenImages[String(token.id)] = token.imageData;
         }
       }
-      const images = await db
-        .select()
-        .from(sceneMedia)
-        .where(and(inArray(sceneMedia.sceneId, sceneIds), eq(sceneMedia.kind, 'image')))
-        .orderBy(asc(sceneMedia.id));
+      for (const prop of props) {
+        if (prop.imageData) {
+          propImages[String(prop.id)] = prop.imageData;
+        }
+      }
       mediaRows = images.map((m) => ({
         id: m.id,
         scene_id: m.sceneId,
         title: m.title,
         kind: m.kind,
+        folder: m.folder || '',
         data_url: m.dataUrl,
       }));
     }
@@ -936,6 +1084,7 @@ export async function fetchCampaignBoardAssets(rawCampaignId: string, user: DbUs
       data: {
         scene_maps: sceneMaps,
         token_images: tokenImages,
+        prop_images: propImages,
         scene_media: mediaRows,
       },
       status: 200,
@@ -1115,18 +1264,20 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
         throw new HttpError(400, 'Informe o nome da campanha.');
       }
       const inviteCode = generateInviteCode();
+      const system = normalizeCampaignSystem(body.system);
       const [created] = await db
         .insert(campaigns)
         .values({
           ownerUserId: user.id,
           name: body.name.trim(),
           inviteCode,
+          system,
           seasonMechanics: '',
           generalNotes: '',
         })
-        .returning({ id: campaigns.id, inviteCode: campaigns.inviteCode });
+        .returning({ id: campaigns.id, inviteCode: campaigns.inviteCode, system: campaigns.system });
 
-      return { data: { id: created.id, invite_code: created.inviteCode }, status: 201 };
+      return { data: { id: created.id, invite_code: created.inviteCode, system: created.system }, status: 201 };
     }
 
     if (routePath === '/api/campaigns/join') {
@@ -1197,20 +1348,106 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
         throw new HttpError(400, 'O título da mídia deve ter de 1 a 200 caracteres.');
       }
       const kind = String(body.kind || '');
+      const folder = normalizeFolderName(body.folder, true);
       const dataUrl = normalizeSceneMedia(kind, body.data_url);
+      const [created] = await db.transaction(async (tx) => {
+        if (folder) {
+          await tx
+            .insert(mediaFolders)
+            .values({ sceneId, name: folder })
+            .onConflictDoNothing({ target: [mediaFolders.sceneId, mediaFolders.name] });
+        }
+        return tx
+          .insert(sceneMedia)
+          .values({
+            sceneId,
+            title: title.trim(),
+            kind,
+            folder,
+            dataUrl,
+            videoMime: '',
+            videoSize: 0,
+          })
+          .returning({ id: sceneMedia.id });
+      });
+
+      return { data: { id: created.id, folder }, status: 201 };
+    }
+
+    if (routePath === '/api/media_folders') {
+      const sceneId = normalizeId(body.scene_id, 'Cena');
+      await getSceneWithAccess(sceneId, user, true);
+      const name = normalizeFolderName(body.name, false);
+      const existing = await db
+        .select({ id: mediaFolders.id })
+        .from(mediaFolders)
+        .where(and(eq(mediaFolders.sceneId, sceneId), eq(mediaFolders.name, name)))
+        .limit(1);
+      if (existing.length > 0) {
+        throw new HttpError(409, 'Já existe uma pasta com este nome nesta cena.');
+      }
       const [created] = await db
-        .insert(sceneMedia)
+        .insert(mediaFolders)
+        .values({ sceneId, name })
+        .returning({ id: mediaFolders.id });
+      return { data: { id: created.id, scene_id: sceneId, name }, status: 201 };
+    }
+
+    if (routePath === '/api/board_props') {
+      const sceneId = normalizeId(body.scene_id, 'Cena');
+      await getSceneWithAccess(sceneId, user, true);
+      const rawMediaId = normalizeOptionalId(body.media_id, 'Imagem');
+      let imageData = normalizeImageData(body.image_data || '', 'Imagem do objeto');
+      let fallbackTitle = '';
+      if (rawMediaId !== null) {
+        const [media] = await db.select().from(sceneMedia).where(eq(sceneMedia.id, rawMediaId)).limit(1);
+        if (!media || media.sceneId !== sceneId || media.kind !== 'image') {
+          throw new HttpError(400, 'A imagem selecionada não pertence a esta cena.');
+        }
+        fallbackTitle = media.title;
+        if (!imageData) imageData = media.dataUrl || '';
+      }
+      if (!imageData) {
+        throw new HttpError(400, 'A imagem do objeto é obrigatória.');
+      }
+      const rawLabel = typeof body.label === 'string' && body.label.trim() ? body.label.trim() : fallbackTitle || 'Objeto';
+      const label = rawLabel.slice(0, 120);
+      const x = normalizeCoordinate(body.x ?? 50, 'Posição horizontal');
+      const y = normalizeCoordinate(body.y ?? 50, 'Posição vertical');
+      const scale = normalizePropScale(body.scale);
+      const facingMode = normalizeFacingMode(body.facing_mode);
+      const isHidden = body.is_hidden !== undefined ? normalizeBoolean(body.is_hidden, 'Ocultação do objeto') : 0;
+      const [created] = await db
+        .insert(boardProps)
         .values({
           sceneId,
-          title: title.trim(),
-          kind,
-          dataUrl,
-          videoMime: '',
-          videoSize: 0,
+          mediaId: rawMediaId,
+          label,
+          x,
+          y,
+          imageData,
+          scale,
+          facingMode,
+          locked: 0,
+          isHidden,
         })
-        .returning({ id: sceneMedia.id });
-
-      return { data: { id: created.id }, status: 201 };
+        .returning({ id: boardProps.id });
+      return {
+        data: {
+          id: created.id,
+          scene_id: sceneId,
+          media_id: rawMediaId,
+          label,
+          x,
+          y,
+          has_image: 1,
+          scale,
+          facing_mode: facingMode,
+          locked: 0,
+          is_hidden: isHidden,
+        },
+        status: 201,
+      };
     }
 
     if (routePath === '/api/scene_links') {
@@ -1529,6 +1766,34 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
       return { data: { id: created.id }, status: 201 };
     }
 
+    if (routePath === '/api/campaign_note_items') {
+      const campaignId = normalizeId(body.campaign_id, 'Campanha');
+      await requireCampaignOwner(campaignId, user);
+      const category = normalizeNoteCategory(body.category);
+      if (typeof body.title !== 'string' || !body.title.trim()) {
+        throw new HttpError(400, 'Informe o título da nota.');
+      }
+      const status = normalizeNoteStatus(body.status);
+      const existing = await db
+        .select({ sortOrder: campaignNoteItems.sortOrder })
+        .from(campaignNoteItems)
+        .where(and(eq(campaignNoteItems.campaignId, campaignId), eq(campaignNoteItems.category, category)));
+      const maxOrder = existing.reduce((acc, row) => Math.max(acc, row.sortOrder), -1);
+      const [created] = await db
+        .insert(campaignNoteItems)
+        .values({
+          campaignId,
+          category,
+          title: body.title.trim().slice(0, 160),
+          body: String(body.body || ''),
+          status,
+          metaLabel: String(body.meta_label || '').trim().slice(0, 80),
+          sortOrder: body.sort_order !== undefined ? normalizeInt(body.sort_order, maxOrder + 1) : maxOrder + 1,
+        })
+        .returning({ id: campaignNoteItems.id });
+      return { data: { id: created.id }, status: 201 };
+    }
+
     return { data: { error: 'Rota não encontrada' }, status: 404 };
   } catch (error) {
     wrapDbError(`handlePost(${routePath})`, error);
@@ -1552,6 +1817,7 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
         ownerUserId: user.id,
         name: String(payload.name || 'Campanha Importada'),
         inviteCode,
+        system: normalizeCampaignSystem(payload.system),
         seasonMechanics: String(payload.season_mechanics || ''),
         generalNotes: String(payload.general_notes || ''),
       })
@@ -1840,10 +2106,25 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
     }
 
     for (const { sc, newScId } of boardSceneRecords) {
+      const importedFolders = sc.media_folders ?? [];
+      if (Array.isArray(importedFolders)) {
+        for (const folderRow of importedFolders) {
+          if (!isPlainObject(folderRow)) continue;
+          const folderName = normalizeFolderName(folderRow.name, true);
+          if (folderName) {
+            await tx
+              .insert(mediaFolders)
+              .values({ sceneId: newScId, name: folderName })
+              .onConflictDoNothing({ target: [mediaFolders.sceneId, mediaFolders.name] });
+          }
+        }
+      }
+
       const mediaList = sc.scene_media ?? [];
       if (!Array.isArray(mediaList)) {
         throw new HttpError(400, 'As mídias da cena importada são inválidas.');
       }
+      const mediaIdMap: Record<string, number> = {};
       for (const media of mediaList) {
         if (!isPlainObject(media)) {
           throw new HttpError(400, 'Uma mídia importada é inválida.');
@@ -1853,15 +2134,54 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
           throw new HttpError(400, 'O título da mídia importada é inválido.');
         }
         const kind = String(media.kind || '');
+        const folder = normalizeFolderName(media.folder, true);
         const dataUrl = normalizeSceneMedia(kind, media.data_url);
-        await tx.insert(sceneMedia).values({
-          sceneId: newScId,
-          title: title.trim(),
-          kind,
-          dataUrl,
-          videoMime: '',
-          videoSize: 0,
-        });
+        if (folder) {
+          await tx
+            .insert(mediaFolders)
+            .values({ sceneId: newScId, name: folder })
+            .onConflictDoNothing({ target: [mediaFolders.sceneId, mediaFolders.name] });
+        }
+        const [createdMedia] = await tx
+          .insert(sceneMedia)
+          .values({
+            sceneId: newScId,
+            title: title.trim(),
+            kind,
+            folder,
+            dataUrl,
+            videoMime: '',
+            videoSize: 0,
+          })
+          .returning({ id: sceneMedia.id });
+        if (media.id !== undefined && media.id !== null) {
+          mediaIdMap[String(media.id)] = createdMedia.id;
+        }
+      }
+
+      const importedProps = sc.board_props ?? [];
+      if (Array.isArray(importedProps)) {
+        for (const prop of importedProps) {
+          if (!isPlainObject(prop)) continue;
+          const img = normalizeImageData(prop.image_data || '', 'Imagem do objeto');
+          if (!img) continue;
+          const mappedMediaId =
+            prop.media_id !== undefined && prop.media_id !== null
+              ? (mediaIdMap[String(prop.media_id)] ?? null)
+              : null;
+          await tx.insert(boardProps).values({
+            sceneId: newScId,
+            mediaId: mappedMediaId,
+            label: String(prop.label || 'Objeto').trim().slice(0, 120) || 'Objeto',
+            x: normalizeCoordinate(prop.x ?? 50, 'Posição horizontal'),
+            y: normalizeCoordinate(prop.y ?? 50, 'Posição vertical'),
+            imageData: img,
+            scale: normalizePropScale(prop.scale),
+            facingMode: normalizeFacingMode(prop.facing_mode),
+            locked: normalizeBoolean(prop.locked ?? 0, 'Estado de bloqueio do objeto'),
+            isHidden: normalizeBoolean(prop.is_hidden ?? 0, 'Ocultação do objeto'),
+          });
+        }
       }
 
       const importedTokens = sc.board_tokens ?? [];
@@ -1942,6 +2262,19 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
           label: String(lnk.label || ''),
         });
       }
+    }
+
+    for (const note of Array.isArray(payload.campaign_note_items) ? payload.campaign_note_items : []) {
+      if (!isPlainObject(note) || !String(note.title || '').trim()) continue;
+      await tx.insert(campaignNoteItems).values({
+        campaignId: newCampId,
+        category: normalizeNoteCategory(note.category),
+        title: String(note.title).trim().slice(0, 160),
+        body: String(note.body || ''),
+        status: normalizeNoteStatus(note.status),
+        metaLabel: String(note.meta_label || '').trim().slice(0, 80),
+        sortOrder: normalizeInt(note.sort_order, 0),
+      });
     }
 
     return {
@@ -2036,6 +2369,9 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
         }
         setPayload.name = updates.name.trim();
       }
+      if (updates.system !== undefined) {
+        setPayload.system = normalizeCampaignSystem(updates.system);
+      }
       if (updates.season_mechanics !== undefined) {
         setPayload.seasonMechanics = String(updates.season_mechanics || '');
       }
@@ -2043,6 +2379,28 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
         setPayload.generalNotes = String(updates.general_notes || '');
       }
       await db.update(campaigns).set(setPayload).where(eq(campaigns.id, recordId));
+      return { data: { ok: true }, status: 200 };
+    }
+
+    if (table === 'campaign_note_items') {
+      const [existing] = await db.select().from(campaignNoteItems).where(eq(campaignNoteItems.id, recordId)).limit(1);
+      if (!existing) return { data: { error: 'Nota não encontrada.' }, status: 404 };
+      await requireCampaignOwner(existing.campaignId, user);
+      const setPayload: Partial<typeof campaignNoteItems.$inferInsert> = {
+        updatedAt: new Date(),
+      };
+      if (updates.category !== undefined) setPayload.category = normalizeNoteCategory(updates.category);
+      if (updates.title !== undefined) {
+        if (typeof updates.title !== 'string' || !updates.title.trim()) {
+          throw new HttpError(400, 'Informe o título da nota.');
+        }
+        setPayload.title = updates.title.trim().slice(0, 160);
+      }
+      if (updates.body !== undefined) setPayload.body = String(updates.body || '');
+      if (updates.status !== undefined) setPayload.status = normalizeNoteStatus(updates.status);
+      if (updates.meta_label !== undefined) setPayload.metaLabel = String(updates.meta_label || '').trim().slice(0, 80);
+      if (updates.sort_order !== undefined) setPayload.sortOrder = normalizeInt(updates.sort_order, existing.sortOrder);
+      await db.update(campaignNoteItems).set(setPayload).where(eq(campaignNoteItems.id, recordId));
       return { data: { ok: true }, status: 200 };
     }
 
@@ -2423,6 +2781,118 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
       return { data: { ok: true }, status: 200 };
     }
 
+    if (table === 'scene_media') {
+      const [existing] = await db.select().from(sceneMedia).where(eq(sceneMedia.id, recordId)).limit(1);
+      if (!existing) return { data: { error: 'Mídia não encontrada.' }, status: 404 };
+      await getSceneWithAccess(existing.sceneId, user, true);
+      const nextTitle =
+        updates.title !== undefined
+          ? (typeof updates.title === 'string' && updates.title.trim() && updates.title.trim().length <= 200
+              ? updates.title.trim()
+              : (() => {
+                  throw new HttpError(400, 'O título da mídia deve ter de 1 a 200 caracteres.');
+                })())
+          : existing.title;
+      const nextFolder = updates.folder !== undefined ? normalizeFolderName(updates.folder, true) : existing.folder;
+      const nextDataUrl =
+        updates.data_url !== undefined
+          ? (existing.kind === 'image'
+              ? (() => {
+                  const validated = normalizeImageData(updates.data_url, 'Imagem');
+                  if (!validated) throw new HttpError(400, 'A imagem é obrigatória.');
+                  return validated;
+                })()
+              : (() => {
+                  throw new HttpError(400, 'Não é possível recortar um vídeo.');
+                })())
+          : existing.dataUrl;
+      await db.transaction(async (tx) => {
+        if (nextFolder) {
+          await tx
+            .insert(mediaFolders)
+            .values({ sceneId: existing.sceneId, name: nextFolder })
+            .onConflictDoNothing({ target: [mediaFolders.sceneId, mediaFolders.name] });
+        }
+        await tx
+          .update(sceneMedia)
+          .set({ title: nextTitle, folder: nextFolder, dataUrl: nextDataUrl })
+          .where(eq(sceneMedia.id, recordId));
+      });
+      return { data: { ok: true, title: nextTitle, folder: nextFolder }, status: 200 };
+    }
+
+    if (table === 'media_folders') {
+      const [existing] = await db.select().from(mediaFolders).where(eq(mediaFolders.id, recordId)).limit(1);
+      if (!existing) return { data: { error: 'Pasta não encontrada.' }, status: 404 };
+      await getSceneWithAccess(existing.sceneId, user, true);
+      const nextName = normalizeFolderName(updates.name, false);
+      if (nextName !== existing.name) {
+        const conflict = await db
+          .select({ id: mediaFolders.id })
+          .from(mediaFolders)
+          .where(and(eq(mediaFolders.sceneId, existing.sceneId), eq(mediaFolders.name, nextName)))
+          .limit(1);
+        if (conflict.length > 0) {
+          throw new HttpError(409, 'Já existe uma pasta com este nome nesta cena.');
+        }
+      }
+      await db.transaction(async (tx) => {
+        await tx.update(mediaFolders).set({ name: nextName }).where(eq(mediaFolders.id, recordId));
+        await tx
+          .update(sceneMedia)
+          .set({ folder: nextName })
+          .where(and(eq(sceneMedia.sceneId, existing.sceneId), eq(sceneMedia.folder, existing.name)));
+      });
+      return { data: { ok: true, name: nextName }, status: 200 };
+    }
+
+    if (table === 'board_props') {
+      const [existing] = await db.select().from(boardProps).where(eq(boardProps.id, recordId)).limit(1);
+      if (!existing) return { data: { error: 'Objeto não encontrado.' }, status: 404 };
+      await getSceneWithAccess(existing.sceneId, user, true);
+      const nextX = updates.x !== undefined ? normalizeCoordinate(updates.x, 'Posição horizontal') : existing.x;
+      const nextY = updates.y !== undefined ? normalizeCoordinate(updates.y, 'Posição vertical') : existing.y;
+      const nextLocked = updates.locked !== undefined ? normalizeBoolean(updates.locked, 'Estado de bloqueio do objeto') : existing.locked;
+      if (nextLocked === 1) {
+        if (
+          (updates.x !== undefined && Number(nextX) !== Number(existing.x)) ||
+          (updates.y !== undefined && Number(nextY) !== Number(existing.y))
+        ) {
+          return { data: { error: 'Destrave o elemento antes de mover sua posição.' }, status: 400 };
+        }
+      }
+      const nextHidden = updates.is_hidden !== undefined ? normalizeBoolean(updates.is_hidden, 'Ocultação do objeto') : existing.isHidden;
+      const nextScale = updates.scale !== undefined ? normalizePropScale(updates.scale) : existing.scale;
+      const nextFacing = updates.facing_mode !== undefined ? normalizeFacingMode(updates.facing_mode) : existing.facingMode;
+      const nextLabel =
+        updates.label !== undefined
+          ? String(updates.label || 'Objeto').trim().slice(0, 120) || 'Objeto'
+          : existing.label;
+      const nextImageData =
+        updates.image_data !== undefined
+          ? (() => {
+              const validated = normalizeImageData(updates.image_data, 'Imagem do objeto');
+              if (!validated) throw new HttpError(400, 'A imagem do objeto é obrigatória.');
+              return validated;
+            })()
+          : existing.imageData;
+
+      await db
+        .update(boardProps)
+        .set({
+          label: nextLabel,
+          x: nextX,
+          y: nextY,
+          imageData: nextImageData,
+          scale: nextScale,
+          facingMode: nextFacing,
+          locked: nextLocked,
+          isHidden: nextHidden,
+        })
+        .where(eq(boardProps.id, recordId));
+      return { data: { ok: true }, status: 200 };
+    }
+
     return { data: { error: 'Tabela inválida' }, status: 400 };
   } catch (error) {
     wrapDbError(`handlePut(${routePath})`, error);
@@ -2575,6 +3045,36 @@ export async function handleDelete(routePath: string, user: DbUser) {
       if (!marker) return { data: { ok: true }, status: 200 };
       await getSceneWithAccess(marker.sceneId, user, true);
       await db.delete(boardMarkers).where(eq(boardMarkers.id, recordId));
+      return { data: { ok: true }, status: 200 };
+    }
+
+    if (table === 'board_props') {
+      const [prop] = await db.select().from(boardProps).where(eq(boardProps.id, recordId)).limit(1);
+      if (!prop) return { data: { ok: true }, status: 200 };
+      await getSceneWithAccess(prop.sceneId, user, true);
+      await db.delete(boardProps).where(eq(boardProps.id, recordId));
+      return { data: { ok: true }, status: 200 };
+    }
+
+    if (table === 'media_folders') {
+      const [folder] = await db.select().from(mediaFolders).where(eq(mediaFolders.id, recordId)).limit(1);
+      if (!folder) return { data: { ok: true }, status: 200 };
+      await getSceneWithAccess(folder.sceneId, user, true);
+      await db.transaction(async (tx) => {
+        await tx
+          .update(sceneMedia)
+          .set({ folder: '' })
+          .where(and(eq(sceneMedia.sceneId, folder.sceneId), eq(sceneMedia.folder, folder.name)));
+        await tx.delete(mediaFolders).where(eq(mediaFolders.id, recordId));
+      });
+      return { data: { ok: true }, status: 200 };
+    }
+
+    if (table === 'campaign_note_items') {
+      const [existing] = await db.select().from(campaignNoteItems).where(eq(campaignNoteItems.id, recordId)).limit(1);
+      if (!existing) return { data: { ok: true }, status: 200 };
+      await requireCampaignOwner(existing.campaignId, user);
+      await db.delete(campaignNoteItems).where(eq(campaignNoteItems.id, recordId));
       return { data: { ok: true }, status: 200 };
     }
 

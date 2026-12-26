@@ -6,6 +6,7 @@ let state = {
   scenes: [],
   scene_links: [],
   scene_media: [],
+  media_folders: [],
   campaign_sounds: [],
   scene_steps: [],
   pois: [],
@@ -17,6 +18,8 @@ let state = {
   agents: [],
   board_tokens: [],
   board_markers: [],
+  board_props: [],
+  campaign_note_items: [],
   boardSceneAssets: {},
   authUser: null,
   authReady: false,
@@ -52,11 +55,28 @@ let state = {
   boardRulerStart: null,
   boardRulerCurrent: null,
   boardDioramaMode: false,
+  boardDioramaYaw: 0,
+  boardDioramaTilt: 54,
+  boardImageFolder: "__all__",
+  boardCropModal: null,
   playerDrawerOpen: true,
   combatByCampaign: {},
   rulesSearchQuery: "",
   rulesCategoryFilter: "Todas",
+  rulesSystemOverride: null, // null = segue sistema da campanha ativa
+  rulesSpellLevel: "all",
+  rulesSpellSchool: "all",
+  rulesSpellClass: "all",
+  rulesSpellConc: false,
+  rulesSpellRitual: false,
+  rulesExpandedSections: {},
+  notesSearchQuery: "",
+  notesSubTab: "panels", // "panels" | "mechanics"
+  notesAddingCategory: null,
+  notesEditingItemId: null,
   selectedSheetFilter: "all", // "all" | String(agentId)
+  sheetRoute: { mode: "list", agentId: null, step: "conceito" },
+  sheetWizardDraft: null,
   sheetCardOpacity: 78,
   showNewStepForm: false,
   editingStepId: null,
@@ -180,8 +200,51 @@ function createDefaultAgentData() {
     abilities: [
       { title: "Habilidade 1", desc: "Descreva o efeito mecânico da habilidade." }
     ],
+    system: "ordem_v2",
+    playerNotes: "",
+    history: "",
+    allies: "",
+    clues: "",
     inventoryNotes: [],
     inventoryLines: Array(18).fill("")
+  };
+}
+
+function createDefaultDndAgentData() {
+  return {
+    system: "dnd_2024",
+    level: 1,
+    classId: "guerreiro",
+    subclass: "",
+    speciesId: "humano",
+    backgroundId: "soldado",
+    originFeatId: "atacante_selvagem",
+    alignment: "Neutro",
+    abilityScores: { FOR: 15, DES: 13, CON: 14, INT: 10, SAB: 12, CAR: 8 },
+    abilityBonuses: { FOR: 2, DES: 0, CON: 1, INT: 0, SAB: 0, CAR: 0 },
+    scoreMethod: "array",
+    savingThrowProfs: ["FOR", "CON"],
+    skillProfs: ["Atletismo", "Intimidação", "Percepção", "Sobrevivência"],
+    hpCurrent: "",
+    hpMax: "12",
+    hpTemp: "",
+    hitDiceUsed: "0",
+    ac: "16",
+    speed: "9 m",
+    attacks: [
+      { name: "Espada longa", bonus: "+5", damage: "1d8 + 3 cortante" }
+    ],
+    features: [],
+    spells: [],
+    spellSlotsUsed: {},
+    equipment: [],
+    coins: { pc: 0, pp: 0, po: 10, pl: 0 },
+    languages: "Comum",
+    tools: "",
+    playerNotes: "",
+    history: "",
+    allies: "",
+    clues: ""
   };
 }
 
@@ -190,6 +253,23 @@ function parseAgentData(raw) {
   if (!raw) return base;
   try {
     const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (parsed && parsed.system === "dnd_2024") {
+      const dndBase = createDefaultDndAgentData();
+      return {
+        ...dndBase,
+        ...parsed,
+        abilityScores: { ...dndBase.abilityScores, ...(parsed.abilityScores || {}) },
+        abilityBonuses: { ...dndBase.abilityBonuses, ...(parsed.abilityBonuses || {}) },
+        savingThrowProfs: Array.isArray(parsed.savingThrowProfs) ? parsed.savingThrowProfs : dndBase.savingThrowProfs,
+        skillProfs: Array.isArray(parsed.skillProfs) ? parsed.skillProfs : dndBase.skillProfs,
+        attacks: Array.isArray(parsed.attacks) ? parsed.attacks : dndBase.attacks,
+        features: Array.isArray(parsed.features) ? parsed.features : dndBase.features,
+        spells: Array.isArray(parsed.spells) ? parsed.spells : dndBase.spells,
+        spellSlotsUsed: parsed.spellSlotsUsed && typeof parsed.spellSlotsUsed === "object" ? parsed.spellSlotsUsed : {},
+        equipment: Array.isArray(parsed.equipment) ? parsed.equipment : dndBase.equipment,
+        coins: { ...dndBase.coins, ...(parsed.coins || {}) }
+      };
+    }
     return {
       ...base,
       ...parsed,
@@ -211,6 +291,11 @@ function parseAgentData(raw) {
 // =========================================================================
 function getActiveCampaign() {
   return state.campaigns.find((c) => c.id === state.activeCampaignId) || null;
+}
+
+function getActiveCampaignSystem() {
+  const camp = getActiveCampaign();
+  return camp?.system === "dnd_2024" ? "dnd_2024" : "ordem_v2";
 }
 
 function isActiveCampaignOwner() {
@@ -313,6 +398,7 @@ async function loadAllData() {
   state.scenes = data.scenes;
   state.scene_links = data.scene_links || [];
   state.scene_media = data.scene_media || [];
+  state.media_folders = data.media_folders || [];
   state.campaign_sounds = data.campaign_sounds || [];
   state.scene_steps = data.scene_steps || [];
   state.pois = data.pois;
@@ -324,6 +410,8 @@ async function loadAllData() {
   state.agents = data.agents || [];
   state.board_tokens = data.board_tokens || [];
   state.board_markers = data.board_markers || [];
+  state.board_props = data.board_props || [];
+  state.campaign_note_items = data.campaign_note_items || [];
 
   const searchParams = new URLSearchParams(window.location.search);
   const requestedGameSceneId = Number(searchParams.get("board_game_scene"));

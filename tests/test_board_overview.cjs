@@ -219,7 +219,8 @@ test("video and image panels render only their own files and upload formats", ()
   context.renderSceneBoard(state.scenes[0]);
   assert.match(main.innerHTML, /data-board-toolbar-tab="tools"/);
   assert.match(main.innerHTML, /data-board-toolbar-tab="dice"/);
-  assert.match(main.innerHTML, /id="boardEntitySelect"/);
+  assert.doesNotMatch(main.innerHTML, /id="boardEntitySelect"/);
+  assert.doesNotMatch(main.innerHTML, /Adicionar token/);
   assert.match(main.innerHTML, /id="boardMarkerSelect"/);
   assert.match(main.innerHTML, /id="boardAttrDie"/);
   assert.doesNotMatch(main.innerHTML, /board-add-panel|board-dice-panel|board-panel-reveal/);
@@ -240,5 +241,7 @@ test("video and image panels render only their own files and upload formats", ()
   assert.match(image, /Pista\.png/);
   assert.doesNotMatch(image, /Filme\.mp4/);
   assert.match(image, /accept="image\/png,image\/jpeg,image\/webp"/);
+  assert.match(image, /id="boardNewFolderName"/);
+  assert.match(image, /Importar e cortar/);
   assert.doesNotMatch(image, /id="boardVideoControls"/);
 });

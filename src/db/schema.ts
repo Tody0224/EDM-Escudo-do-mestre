@@ -35,9 +35,25 @@ export const campaigns = pgTable('campaigns', {
     .notNull(),
   name: text('name').notNull(),
   inviteCode: text('invite_code').notNull().unique(),
+  system: text('system').notNull().default('ordem_v2'), // 'ordem_v2' | 'dnd_2024'
   seasonMechanics: text('season_mechanics').notNull().default(''),
   generalNotes: text('general_notes').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const campaignNoteItems = pgTable('campaign_note_items', {
+  id: serial('id').primaryKey(),
+  campaignId: integer('campaign_id')
+    .references(() => campaigns.id, { onDelete: 'cascade' })
+    .notNull(),
+  category: text('category').notNull().default('idea'), // 'clue' | 'npc' | 'timeline' | 'idea'
+  title: text('title').notNull(),
+  body: text('body').notNull().default(''),
+  status: text('status').notNull().default('open'), // 'open' | 'done' | 'key'
+  metaLabel: text('meta_label').notNull().default(''),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
 export const campaignMembers = pgTable(
@@ -94,10 +110,23 @@ export const sceneMedia = pgTable('scene_media', {
     .notNull(),
   title: text('title').notNull(),
   kind: text('kind').notNull(),
+  folder: text('folder').notNull().default(''),
   dataUrl: text('data_url').notNull().default(''),
   videoMime: text('video_mime').notNull().default(''),
   videoSize: integer('video_size').notNull().default(0),
 });
+
+export const mediaFolders = pgTable(
+  'media_folders',
+  {
+    id: serial('id').primaryKey(),
+    sceneId: integer('scene_id')
+      .references(() => scenes.id, { onDelete: 'cascade' })
+      .notNull(),
+    name: text('name').notNull(),
+  },
+  (table) => [uniqueIndex('idx_media_folders_unique').on(table.sceneId, table.name)],
+);
 
 export const sceneMediaChunks = pgTable(
   'scene_media_chunks',
@@ -295,6 +324,22 @@ export const boardMarkers = pgTable(
     uniqueIndex('idx_board_markers_unique').on(table.sceneId, table.targetType, table.targetId),
   ],
 );
+
+export const boardProps = pgTable('board_props', {
+  id: serial('id').primaryKey(),
+  sceneId: integer('scene_id')
+    .references(() => scenes.id, { onDelete: 'cascade' })
+    .notNull(),
+  mediaId: integer('media_id').references(() => sceneMedia.id, { onDelete: 'set null' }),
+  label: text('label').notNull().default('Objeto'),
+  x: doublePrecision('x').notNull().default(50),
+  y: doublePrecision('y').notNull().default(50),
+  imageData: text('image_data').notNull().default(''),
+  scale: doublePrecision('scale').notNull().default(1),
+  facingMode: text('facing_mode').notNull().default('auto'), // 'auto' | 'left' | 'right'
+  locked: integer('locked').notNull().default(0),
+  isHidden: integer('is_hidden').notNull().default(0),
+});
 
 export const usersRelations = relations(users, ({ many }) => ({
   ownedCampaigns: many(campaigns),

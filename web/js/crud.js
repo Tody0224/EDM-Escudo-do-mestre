@@ -85,12 +85,91 @@ function toggleEditItem(itemId) {
   renderWorkspace();
 }
 
-async function createCampaign() {
-  const name = prompt("Nome da nova campanha:");
-  if (!name || !name.trim()) return;
-  const res = await api("/api/campaigns", "POST", { name: name.trim() });
-  state.activeCampaignId = res.id;
-  await loadAllData();
+function createCampaign() {
+  const existing = document.getElementById("createCampaignModalOverlay");
+  if (existing) existing.remove();
+  const overlay = document.createElement("div");
+  overlay.id = "createCampaignModalOverlay";
+  overlay.className = "app-modal-overlay";
+  overlay.innerHTML = `
+    <div class="app-modal-card" role="dialog" aria-modal="true" aria-labelledby="newCampaignModalTitle">
+      <div class="app-modal-head">
+        <div>
+          <h3 id="newCampaignModalTitle">Nova campanha</h3>
+          <p>Escolha o nome e o sistema de regras da mesa.</p>
+        </div>
+        <button type="button" class="icon-btn" onclick="closeCreateCampaignModal()" aria-label="Fechar">×</button>
+      </div>
+      <form class="app-modal-form" onsubmit="submitCreateCampaignModal(event)">
+        <label for="newCampaignNameInput">Nome da campanha</label>
+        <input id="newCampaignNameInput" type="text" maxlength="120" placeholder="Ex: A Casa da Colina ou A Tumba dos Reis" required />
+
+        <div class="system-picker-label">Sistema de regras</div>
+        <div class="system-picker-grid" role="radiogroup" aria-label="Sistema de regras">
+          <label class="system-option-card is-selected">
+            <input type="radio" name="newCampaignSystem" value="ordem_v2" checked onchange="syncCampaignSystemCards()" />
+            <strong>Ordem Paranormal II</strong>
+            <span>Físico, Mente e Emoção · PV e PD · 20 perícias em dados · Sobrevivendo ao Horror</span>
+          </label>
+          <label class="system-option-card">
+            <input type="radio" name="newCampaignSystem" value="dnd_2024" onchange="syncCampaignSystemCards()" />
+            <strong>D&amp;D 2024 (SRD 5.2)</strong>
+            <span>12 classes · Espécies e Antecedentes com Talento de Origem · Magias e Maestrias</span>
+          </label>
+        </div>
+
+        <div id="newCampaignModalError" class="app-modal-error hidden" role="alert"></div>
+        <div class="app-modal-actions">
+          <button type="button" class="icon-btn" onclick="closeCreateCampaignModal()">Cancelar</button>
+          <button type="submit" class="primary">Criar campanha</button>
+        </div>
+      </form>
+    </div>
+  `;
+  overlay.addEventListener("click", (ev) => {
+    if (ev.target === overlay) closeCreateCampaignModal();
+  });
+  document.body.appendChild(overlay);
+  setTimeout(() => document.getElementById("newCampaignNameInput")?.focus(), 20);
+}
+
+function syncCampaignSystemCards() {
+  document.querySelectorAll("#createCampaignModalOverlay .system-option-card").forEach((card) => {
+    const radio = card.querySelector("input[type='radio']");
+    card.classList.toggle("is-selected", Boolean(radio && radio.checked));
+  });
+}
+
+function closeCreateCampaignModal() {
+  document.getElementById("createCampaignModalOverlay")?.remove();
+}
+
+async function submitCreateCampaignModal(event) {
+  event.preventDefault();
+  const nameEl = document.getElementById("newCampaignNameInput");
+  const errEl = document.getElementById("newCampaignModalError");
+  const sysEl = document.querySelector("input[name='newCampaignSystem']:checked");
+  const name = (nameEl?.value || "").trim();
+  const system = sysEl?.value === "dnd_2024" ? "dnd_2024" : "ordem_v2";
+  if (!name) {
+    if (errEl) {
+      errEl.textContent = "Informe o nome da campanha.";
+      errEl.classList.remove("hidden");
+    }
+    return;
+  }
+  try {
+    const res = await api("/api/campaigns", "POST", { name, system });
+    state.activeCampaignId = res.id;
+    state.rulesSystemOverride = null;
+    closeCreateCampaignModal();
+    await loadAllData();
+  } catch (error) {
+    if (errEl) {
+      errEl.textContent = error.message || "Não foi possível criar a campanha.";
+      errEl.classList.remove("hidden");
+    }
+  }
 }
 
 async function renameCampaign() {
@@ -561,6 +640,17 @@ function buildCampaignJsonObject(
     const scBoardMarkers = state.board_markers.filter(
       (marker) => marker.scene_id === sc.id
     );
+    const scMediaFolders = (state.media_folders || []).filter(
+      (folder) => folder.scene_id === sc.id
+    );
+    const scBoardProps = (state.board_props || [])
+      .filter((prop) => prop.scene_id === sc.id)
+      .map((prop) => ({
+        ...prop,
+        image_data: includePortraits
+          ? boardAssets.prop_images?.[String(prop.id)] || ""
+          : ""
+      }));
 
     return {
       ...sceneData,
@@ -572,11 +662,13 @@ function buildCampaignJsonObject(
       tests: scTests,
       items: scItems,
       npcs: scNpcs,
+      media_folders: scMediaFolders,
       scene_media: includePortraits
         ? (boardAssets.scene_media || []).filter((media) => media.scene_id === sc.id)
         : [],
       board_tokens: scBoardTokens,
-      board_markers: scBoardMarkers
+      board_markers: scBoardMarkers,
+      board_props: includePortraits ? scBoardProps : []
     };
   });
 
@@ -601,11 +693,13 @@ function buildCampaignJsonObject(
     schema_version: "ordem_paranormal_2_escudo_v3",
     campaign: {
       name: camp.name,
+      system: camp.system || "ordem_v2",
       season_mechanics: camp.season_mechanics || "",
       general_notes: camp.general_notes || "",
       scenes: scenesPayload,
       scene_links: campLinks,
       agents: campAgents,
+      campaign_note_items: (state.campaign_note_items || []).filter((n) => n.campaign_id === campaignId),
       combat_state: getCombatStateForCampaign(campaignId),
       termo_games: getTermoGamesForCampaign(campaignId)
     }
@@ -1086,6 +1180,7 @@ function resetClientDataOnSignOut() {
   state.scenes = [];
   state.scene_links = [];
   state.scene_media = [];
+  state.media_folders = [];
   state.campaign_sounds = [];
   state.scene_steps = [];
   state.pois = [];
@@ -1097,6 +1192,12 @@ function resetClientDataOnSignOut() {
   state.agents = [];
   state.board_tokens = [];
   state.board_markers = [];
+  state.board_props = [];
+  state.campaign_note_items = [];
+  state.rulesSystemOverride = null;
+  state.rulesCategoryFilter = "Todas";
+  state.sheetWizardDraft = null;
+  state.sheetRoute = { mode: "list", agentId: null, step: null };
   state.boardSceneAssets = {};
   state.activeCampaignId = null;
   state.activeSceneId = null;
@@ -1199,6 +1300,15 @@ $("campaignSelect").onchange = (e) => {
   state.activeSceneId = scenes.length ? scenes[0].id : null;
   state.activeStepId = null;
   state.selectedSheetFilter = "all";
+  state.rulesSystemOverride = null;
+  state.rulesCategoryFilter = "Todas";
+  state.sheetWizardDraft = null;
+  state.notesAddingCategory = null;
+  state.notesEditingItemId = null;
+  if (state.viewMode === "sheets" && state.sheetRoute?.mode !== "list") {
+    state.sheetRoute = { mode: "list", agentId: null, step: null };
+    try { window.history.replaceState(null, "", "#fichas"); } catch {}
+  }
   renderAll();
 };
 

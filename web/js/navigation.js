@@ -38,6 +38,50 @@ function closeMobileDrawers() {
   syncMobileDrawerBackdrop();
 }
 
+function navigateSheetHash(hash) {
+  const cleanHash = String(hash || "#fichas").startsWith("#") ? String(hash) : `#${hash}`;
+  const parsed = typeof parseSheetRouteHash === "function" ? parseSheetRouteHash(cleanHash) : null;
+  if (parsed) {
+    state.sheetRoute = parsed;
+    if (parsed.mode === "wizard" && !state.sheetWizardDraft) {
+      if (typeof resetSheetWizardDraft === "function") resetSheetWizardDraft();
+    }
+  }
+  state.viewMode = "sheets";
+  if (typeof window !== "undefined" && window.location.hash !== cleanHash) {
+    window.location.hash = cleanHash;
+    return;
+  }
+  if (isCompactViewport()) {
+    $("leftSidebar")?.classList.add("collapsed");
+    updateLeftSidebarToggleButton();
+  }
+  renderAll();
+  syncMobileDrawerBackdrop();
+}
+
+function syncSheetRouteFromHash(shouldRender = true) {
+  if (typeof window === "undefined" || typeof parseSheetRouteHash !== "function") return false;
+  const searchParams = new URLSearchParams(window.location.search);
+  if (searchParams.has("board_game_scene")) return false;
+  const parsed = parseSheetRouteHash(window.location.hash);
+  if (!parsed) return false;
+  state.sheetRoute = parsed;
+  if (parsed.mode === "wizard" && !state.sheetWizardDraft && typeof resetSheetWizardDraft === "function") {
+    resetSheetWizardDraft();
+  }
+  state.viewMode = "sheets";
+  if (shouldRender && state.authUser) {
+    if (isCompactViewport()) {
+      $("leftSidebar")?.classList.add("collapsed");
+      updateLeftSidebarToggleButton();
+    }
+    renderAll();
+    syncMobileDrawerBackdrop();
+  }
+  return true;
+}
+
 function setMainView(mode) {
   if (isPlayerView() && (mode === "combat" || mode === "mechanics")) {
     mode = "scene";
@@ -45,6 +89,22 @@ function setMainView(mode) {
   if (mode === "board" && state.viewMode !== "board") {
     state.boardMode = "overview";
     state.boardSelection = null;
+  }
+  if (mode === "sheets") {
+    state.sheetRoute = { mode: "list", agentId: null, step: null };
+    if (typeof window !== "undefined" && window.location.hash !== "#fichas") {
+      try {
+        window.history.replaceState(null, "", "#fichas");
+      } catch {
+        window.location.hash = "#fichas";
+      }
+    }
+  } else if (typeof window !== "undefined" && /^#fichas?(\/|$)/i.test(window.location.hash)) {
+    try {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch {
+      // ignora em contextos sem history API
+    }
   }
   state.viewMode = mode;
   if (isCompactViewport()) {
@@ -162,16 +222,31 @@ function updateTopBreadcrumb() {
     return;
   }
   if (state.viewMode === "rules") {
-    el.textContent = `Compêndio de Regras • Ordem Paranormal II (Playtest Beta 1.2)`;
+    const activeRulesSys = state.rulesSystemOverride || getActiveCampaignSystem();
+    const sysLabel = typeof getCampaignSystemLabel === "function" ? getCampaignSystemLabel(activeRulesSys) : "Ordem Paranormal II";
+    el.textContent = `Regras · ${sysLabel}`;
     return;
   }
   if (state.viewMode === "mechanics") {
-    el.textContent = `${camp.name} / Mecânicas da Temporada & Anotações Gerais`;
+    const sysLabel = typeof getCampaignSystemLabel === "function" ? getCampaignSystemLabel(getActiveCampaignSystem()) : "Ordem Paranormal II";
+    el.textContent = `${camp.name} · ${sysLabel} / Notas do Caso`;
     return;
   }
   if (state.viewMode === "sheets") {
     const count = getCampaignAgents().length;
-    el.textContent = `${camp.name} / Fichas de Agentes (${count})`;
+    const sysLabel = typeof getCampaignSystemLabel === "function" ? getCampaignSystemLabel(getActiveCampaignSystem()) : "Ordem Paranormal II";
+    const route = state.sheetRoute || { mode: "list" };
+    if (route.mode === "wizard") {
+      el.textContent = `${camp.name} · ${sysLabel} / Nova ficha assistida`;
+    } else if (route.mode === "print") {
+      const ag = state.agents.find((a) => a.id === route.agentId);
+      el.textContent = `${camp.name} / Impressão A4${ag ? ` · ${ag.name}` : ""}`;
+    } else if (route.mode === "edit") {
+      const ag = state.agents.find((a) => a.id === route.agentId);
+      el.textContent = `${camp.name} / Ficha${ag ? ` · ${ag.name}` : ""}`;
+    } else {
+      el.textContent = `${camp.name} · ${sysLabel} / Fichas (${count})`;
+    }
     return;
   }
   el.textContent = scene ? `${camp.name} / ${scene.title}` : camp.name;
@@ -234,7 +309,8 @@ function renderSidebar() {
       filteredCamps.forEach((c) => {
         const opt = document.createElement("option");
         opt.value = c.id;
-        opt.textContent = c.is_owner ? c.name : `${c.name} (Jogador)`;
+        const sysShort = c.system === "dnd_2024" ? "D&D 2024" : "Ordem II";
+        opt.textContent = `${c.name} · ${sysShort}${c.is_owner ? "" : " (Jogador)"}`;
         if (c.id === state.activeCampaignId) opt.selected = true;
         select.appendChild(opt);
       });
@@ -351,7 +427,18 @@ if (typeof window !== "undefined") {
   }
   updateLeftSidebarToggleButton();
   syncMobileDrawerBackdrop();
+  syncSheetRouteFromHash(false);
+  window.addEventListener("hashchange", () => {
+    syncSheetRouteFromHash(true);
+  });
+  let wasCompactViewport = isCompactViewport();
   window.addEventListener("resize", () => {
+    const nowCompact = isCompactViewport();
+    if (nowCompact && !wasCompactViewport) {
+      $("leftSidebar")?.classList.add("collapsed");
+      $("diceSidebar")?.classList.add("collapsed");
+    }
+    wasCompactViewport = nowCompact;
     syncMobileDrawerBackdrop();
     updateLeftSidebarToggleButton();
   });

@@ -5,6 +5,8 @@ let boardDragState = null;
 let boardPanState = null;
 let boardOverviewPanState = null;
 let boardRulerDragState = null;
+let boardCropDragState = null;
+let boardCropSourceImage = null;
 let boardLastDragAt = 0;
 let boardMapGridScale = 1;
 const boardTokenBaseSize = 60;
@@ -133,7 +135,9 @@ async function loadBoardSceneAssets(sceneId) {
     state.boardSceneAssets[sceneId] = {
       error: error.message || "Não foi possível carregar as imagens da cena.",
       map_image_data: "",
-      token_images: {}
+      token_images: {},
+      prop_images: {},
+      media_images: {}
     };
   }
   if (
@@ -464,19 +468,10 @@ function renderSceneBoard(scene) {
   const previousStageWidth = previousStage?.offsetWidth || 0;
   const previousStageHeight = previousStage?.offsetHeight || 0;
   const tokens = state.board_tokens.filter((token) => token.scene_id === scene.id);
+  const props = (state.board_props || []).filter((prop) => prop.scene_id === scene.id);
   const markers = state.board_markers.filter((marker) => marker.scene_id === scene.id);
   const assets = state.boardSceneAssets[scene.id] || {};
   const image = assets.map_image_data || "";
-  const sceneNpcs = state.npcs.filter((npc) => npc.scene_id === scene.id);
-  const sceneTokens = state.board_tokens.filter((token) => token.scene_id === scene.id);
-  const placedAgents = new Set(
-    sceneTokens.filter((token) => token.entity_type === "agent").map((token) => token.entity_id)
-  );
-  const placedNpcs = new Set(
-    sceneTokens.filter((token) => token.entity_type === "npc").map((token) => token.entity_id)
-  );
-  const agents = getCampaignAgents().filter((agent) => !placedAgents.has(agent.id));
-  const availableNpcs = sceneNpcs.filter((npc) => !placedNpcs.has(npc.id));
   const sceneMarkers = state.board_markers.filter((marker) => marker.scene_id === scene.id);
   const hasMarker = (type, id) =>
     sceneMarkers.some((marker) => marker.target_type === type && marker.target_id === id);
@@ -496,6 +491,9 @@ function renderSceneBoard(scene) {
 
   const playerView = boardIsPlayerView();
   const diorama = Boolean(state.boardDioramaMode);
+  const dioramaYaw = typeof normalizeBoardYaw === "function" ? normalizeBoardYaw(state.boardDioramaYaw) : 0;
+  const dioramaTilt = typeof clampBoardTilt === "function" ? clampBoardTilt(state.boardDioramaTilt) : 54;
+  const standeePitch = typeof computeDioramaStandeePitch === "function" ? computeDioramaStandeePitch(dioramaTilt) : -90;
   const activeTab = playerView && !["sound", "dice"].includes(state.boardToolbarTab)
     ? null
     : state.boardToolbarTab;
@@ -516,7 +514,7 @@ function renderSceneBoard(scene) {
               <div class="board-toolbar-tabs" role="group" aria-label="Controles do mapa">
                 ${!playerView ? `
                   <button type="button" data-board-toolbar-tab="map" aria-pressed="${activeTab === "map"}" onclick="setBoardToolbarTab('map')">Mapa</button>
-                  <button type="button" data-board-toolbar-tab="tools" aria-pressed="${activeTab === "tools"}" onclick="setBoardToolbarTab('tools')">Ferramentas</button>
+                  <button type="button" data-board-toolbar-tab="tools" aria-pressed="${activeTab === "tools"}" onclick="setBoardToolbarTab('tools')">Marcadores</button>
                   <button type="button" data-board-toolbar-tab="video" aria-pressed="${activeTab === "video"}" onclick="setBoardToolbarTab('video')">Vídeos</button>
                   <button type="button" data-board-toolbar-tab="image" aria-pressed="${activeTab === "image"}" onclick="setBoardToolbarTab('image')">Imagens</button>
                 ` : ""}
@@ -561,20 +559,6 @@ function renderSceneBoard(scene) {
             <span id="boardPresentationStatus" class="board-presentation-status" role="status">${esc(state.boardPresentationStatus)}</span>
             </div>
             <section class="board-floating-card board-toolbar-popover" data-board-toolbar-panel="tools" ${activeTab !== "tools" ? "hidden" : ""}>
-              <section class="board-tool-section">
-                <h3>Adicionar token</h3>
-                <label for="boardEntitySelect">Ficha</label>
-                <select id="boardEntitySelect">
-                  <option value="">Escolha um agente ou NPC</option>
-                  ${agents.map((agent) => `
-                    <option value="agent:${agent.id}">Agente · ${esc(agent.name)}</option>
-                  `).join("")}
-                  ${availableNpcs.map((npc) => `
-                    <option value="npc:${npc.id}">NPC · ${esc(npc.name)}</option>
-                  `).join("")}
-                </select>
-                <button class="primary board-wide-button" onclick="addBoardToken(${scene.id})">+ Colocar token</button>
-              </section>
               <section class="board-tool-section">
                 <h3>Adicionar marcador</h3>
                 <label for="boardMarkerSelect">Conteúdo</label>
@@ -643,7 +627,7 @@ function renderSceneBoard(scene) {
               <div
                 id="boardMapStage"
                 class="board-map-stage ${diorama ? "is-diorama" : ""} ${scene.grid_enabled ? "has-grid" : ""}"
-                style="--board-grid-size:${Number(scene.grid_size) || 48}px;--board-token-size:${boardTokenBaseSize}px;--board-marker-size:32px;"
+                style="--board-grid-size:${Number(scene.grid_size) || 48}px;--board-token-size:${boardTokenBaseSize}px;--board-marker-size:32px;--board-diorama-tilt:${dioramaTilt}deg;--board-diorama-yaw:${dioramaYaw}deg;--board-standee-pitch:${standeePitch}deg;--board-standee-yaw:${-dioramaYaw}deg;"
               >
                 ${image ? `
                   <img id="boardMapImage" class="board-map-image" src="${esc(image)}" alt="Mapa de ${esc(scene.title)}" onload="fitBoardMapImage()" />
@@ -656,7 +640,7 @@ function renderSceneBoard(scene) {
                 ` : assets.loading || scene.has_map ? `
                   <div class="board-map-placeholder">
                     <span class="board-map-loading"></span>
-                    <strong>Carregando mapa e retratos...</strong>
+                    <strong>Carregando mapa e imagens...</strong>
                   </div>
                 ` : `
                   <div class="board-map-placeholder">
@@ -665,7 +649,8 @@ function renderSceneBoard(scene) {
                     <small>Escolha um mapa em PNG, JPEG ou WebP (até 4 MB).</small>
                   </div>
                 `}
-                ${tokens.map((token) => renderBoardToken(token)).join("")}
+                ${tokens.map((token) => renderBoardToken(token, tokens)).join("")}
+                ${props.map((prop) => renderBoardProp(prop, tokens)).join("")}
                 ${markers.map((marker) => renderBoardMarker(marker)).join("")}
                 ${renderBoardRulerOverlay(scene)}
               </div>
@@ -680,6 +665,18 @@ function renderSceneBoard(scene) {
               <button type="button" class="${state.boardRulerActive ? "active" : ""}" aria-pressed="${Boolean(state.boardRulerActive)}" onclick="toggleBoardRuler()" title="Medir distâncias no mapa">Régua</button>
               <button type="button" class="${diorama ? "active-diorama" : ""}" aria-pressed="${diorama}" onclick="toggleBoardDiorama()" title="Alternar visão Maquete 2.5D">Maquete</button>
             </div>
+            ${diorama ? `
+              <div class="board-zoom-controls board-diorama-controls" role="group" aria-label="Giro e inclinação da maquete">
+                <button type="button" onclick="rotateBoardDiorama(-45)" title="Girar maquete para a esquerda">⟲</button>
+                <span id="boardDioramaYawLabel" title="Ângulo de rotação da maquete">${dioramaYaw}°</span>
+                <button type="button" onclick="rotateBoardDiorama(45)" title="Girar maquete para a direita">⟳</button>
+                <input id="boardDioramaYawSlider" type="range" min="0" max="360" step="1" value="${dioramaYaw}" aria-label="Rotação da maquete" title="Girar maquete (${dioramaYaw}°)" oninput="setBoardDioramaYaw(this.value)" />
+                <span class="board-diorama-sep" aria-hidden="true"></span>
+                <span class="board-diorama-mini-label" aria-hidden="true">Ângulo</span>
+                <input id="boardDioramaTiltSlider" type="range" min="24" max="72" step="1" value="${dioramaTilt}" aria-label="Inclinação da maquete" title="Inclinar câmera (${dioramaTilt}°)" oninput="setBoardDioramaTilt(this.value)" />
+                <button type="button" onclick="resetBoardDioramaCamera()" title="Centralizar ângulo da maquete">Resetar</button>
+              </div>
+            ` : ""}
             ${renderBoardPlayerDrawer(scene)}
             ${state.boardGameMode ? `
               <button type="button" class="board-game-exit" onclick="toggleBoardGameMode()">
@@ -690,6 +687,7 @@ function renderSceneBoard(scene) {
         </div>
 
         ${renderBoardContextMenu()}
+        ${renderBoardCropModal(scene.id)}
       </div>
     </section>
   `;
@@ -847,29 +845,140 @@ async function deleteCampaignSound(id) {
   }
 }
 
+function getBoardSceneMediaFolders(sceneId) {
+  const folders = (state.media_folders || []).filter((folder) => folder.scene_id === sceneId);
+  const mediaItems = (state.scene_media || []).filter((media) => media.scene_id === sceneId);
+  if (typeof collectMediaFolderNames === "function") {
+    return collectMediaFolderNames(folders, mediaItems);
+  }
+  const names = new Set();
+  for (const folder of folders) {
+    if (folder.name) names.add(folder.name);
+  }
+  for (const item of mediaItems) {
+    if (item.kind === "image" && item.folder) names.add(item.folder);
+  }
+  return Array.from(names).sort((a, b) => a.localeCompare(b, "pt-BR"));
+}
+
 function renderBoardMediaPanel(sceneId, kind, sceneMedia) {
   const isVideo = kind === "video";
   const mediaItems = sceneMedia.filter((media) => media.kind === kind);
   const inputId = isVideo ? "boardVideoFile" : "boardImageFile";
   const statusId = isVideo ? "boardVideoPresentationStatus" : "boardImagePresentationStatus";
+  if (isVideo) {
+    return `
+      <section class="board-floating-card board-toolbar-popover" data-board-toolbar-panel="video" ${state.boardToolbarTab !== "video" ? "hidden" : ""}>
+        <section class="board-tool-section">
+          <h3>Vídeos</h3>
+          <label for="${inputId}">Escolher vídeo MP4 ou WebM</label>
+          <input id="${inputId}" type="file" accept="video/mp4,video/webm" />
+          <p class="board-muted">O nome do arquivo será usado como título.</p>
+          <button class="board-wide-button" onclick="addSceneMedia(${sceneId}, 'video')">+ Salvar vídeo</button>
+          ${mediaItems.map((media) => `
+            <div class="board-media-row">
+              <span>${esc(media.title)} · Vídeo</span>
+              <button type="button" onclick="presentSceneMedia(${media.id})">Exibir</button>
+              <button type="button" onclick="downloadSceneMedia(${media.id})" aria-label="Baixar ${esc(media.title)}" title="Baixar mídia">↓</button>
+              <button type="button" class="danger" onclick="deleteSceneMedia(${media.id})" aria-label="Excluir ${esc(media.title)}">×</button>
+            </div>
+          `).join("")}
+          ${mediaItems.length ? "" : `<p class="board-muted">Nenhum vídeo nesta cena.</p>`}
+          <div id="boardVideoControls">${renderBoardVideoControls()}</div>
+          <span id="${statusId}" class="board-presentation-status" role="status">${esc(state.boardPresentationStatus)}</span>
+          <button class="board-wide-button" onclick="stopBoardPresentation()">Voltar ao mapa</button>
+        </section>
+      </section>`;
+  }
+
+  const folderNames = getBoardSceneMediaFolders(sceneId);
+  const folderRecords = (state.media_folders || []).filter((folder) => folder.scene_id === sceneId);
+  let activeFolder = state.boardImageFolder || "__all__";
+  if (activeFolder !== "__all__" && activeFolder !== "__none__" && !folderNames.includes(activeFolder)) {
+    activeFolder = "__all__";
+    state.boardImageFolder = "__all__";
+  }
+  const activeFolderRecord = activeFolder !== "__all__" && activeFolder !== "__none__"
+    ? folderRecords.find((folder) => folder.name === activeFolder)
+    : null;
+  const visibleImages = mediaItems.filter((media) => {
+    const f = media.folder || "";
+    if (activeFolder === "__all__") return true;
+    if (activeFolder === "__none__") return !f;
+    return f === activeFolder;
+  });
+  const mediaImages = state.boardSceneAssets?.[sceneId]?.media_images || {};
+  const hasUnassigned = mediaItems.some((media) => !(media.folder || ""));
+
   return `
-    <section class="board-floating-card board-toolbar-popover" data-board-toolbar-panel="${kind}" ${state.boardToolbarTab !== kind ? "hidden" : ""}>
+    <section class="board-floating-card board-toolbar-popover board-image-library-panel" data-board-toolbar-panel="image" ${state.boardToolbarTab !== "image" ? "hidden" : ""}>
       <section class="board-tool-section">
-        <h3>${isVideo ? "Vídeos" : "Imagens"}</h3>
-        <label for="${inputId}">${isVideo ? "Escolher vídeo MP4 ou WebM" : "Escolher imagem PNG, JPEG ou WebP"}</label>
-        <input id="${inputId}" type="file" accept="${isVideo ? "video/mp4,video/webm" : "image/png,image/jpeg,image/webp"}" />
-        <p class="board-muted">O nome do arquivo será usado como título.</p>
-        <button class="board-wide-button" onclick="addSceneMedia(${sceneId}, '${kind}')">${isVideo ? "+ Salvar vídeo" : "+ Salvar imagem"}</button>
-        ${mediaItems.map((media) => `
-          <div class="board-media-row">
-            <span>${esc(media.title)} · ${isVideo ? "Vídeo" : "Imagem"}</span>
-            <button type="button" onclick="presentSceneMedia(${media.id})">Exibir</button>
-            <button type="button" onclick="downloadSceneMedia(${media.id})" aria-label="Baixar ${esc(media.title)}" title="Baixar mídia">↓</button>
-            <button type="button" class="danger" onclick="deleteSceneMedia(${media.id})" aria-label="Excluir ${esc(media.title)}">×</button>
+        <div class="board-library-head">
+          <h3>Imagens e pastas</h3>
+          <span class="board-library-count">${mediaItems.length}</span>
+        </div>
+
+        <div class="board-folder-bar" role="tablist" aria-label="Pastas de imagens">
+          <button type="button" class="board-folder-chip ${activeFolder === "__all__" ? "active" : ""}" onclick="setBoardImageFolder('__all__')">Todas</button>
+          ${hasUnassigned ? `<button type="button" class="board-folder-chip ${activeFolder === "__none__" ? "active" : ""}" onclick="setBoardImageFolder('__none__')">Sem pasta</button>` : ""}
+          ${folderNames.map((name) => `
+            <button type="button" class="board-folder-chip ${activeFolder === name ? "active" : ""}" onclick="setBoardImageFolder(${JSON.stringify(name).replace(/"/g, "&quot;")})">📁 ${esc(name)}</button>
+          `).join("")}
+        </div>
+
+        ${activeFolderRecord ? `
+          <div class="board-folder-manage">
+            <span>Pasta: <strong>${esc(activeFolderRecord.name)}</strong></span>
+            <div>
+              <button type="button" onclick="renameBoardMediaFolder(${activeFolderRecord.id})" title="Renomear pasta">Renomear</button>
+              <button type="button" class="danger" onclick="deleteBoardMediaFolder(${activeFolderRecord.id})" title="Excluir pasta">Excluir</button>
+            </div>
           </div>
-        `).join("")}
-        ${mediaItems.length ? "" : `<p class="board-muted">Nenhum ${isVideo ? "vídeo" : "arquivo de imagem"} nesta cena.</p>`}
-        ${isVideo ? `<div id="boardVideoControls">${renderBoardVideoControls()}</div>` : ""}
+        ` : ""}
+
+        <div class="board-folder-create">
+          <input id="boardNewFolderName" type="text" maxlength="60" placeholder="Nova pasta (ex: Árvores, Personagens)" onkeydown="if(event.key==='Enter'){event.preventDefault();createBoardMediaFolder(${sceneId});}" />
+          <button type="button" onclick="createBoardMediaFolder(${sceneId})">+ Pasta</button>
+        </div>
+
+        <div class="board-image-upload-box">
+          <label for="${inputId}">Adicionar imagem (PNG, JPEG ou WebP)${activeFolder !== "__all__" && activeFolder !== "__none__" ? ` em “${esc(activeFolder)}”` : ""}</label>
+          <input id="${inputId}" type="file" accept="image/png,image/jpeg,image/webp" />
+          <div class="board-image-upload-actions">
+            <button type="button" class="primary" onclick="addSceneMedia(${sceneId}, 'image')">+ Salvar</button>
+            <button type="button" onclick="importAndCropBoardImage(${sceneId})">✂ Importar e cortar</button>
+          </div>
+        </div>
+
+        <div class="board-image-grid">
+          ${visibleImages.map((media) => {
+            const thumb = mediaImages[String(media.id)] || "";
+            const currentFolder = media.folder || "";
+            return `
+              <article class="board-image-card">
+                <div class="board-image-thumb">
+                  ${thumb ? `<img src="${esc(thumb)}" alt="${esc(media.title)}" loading="lazy" />` : `<span>IMG</span>`}
+                </div>
+                <div class="board-image-meta">
+                  <strong title="${esc(media.title)}">${esc(media.title)}</strong>
+                  <select aria-label="Pasta de ${esc(media.title)}" onchange="moveSceneMediaToFolder(${media.id}, this.value)">
+                    <option value="" ${!currentFolder ? "selected" : ""}>Sem pasta</option>
+                    ${folderNames.map((name) => `<option value="${esc(name)}" ${currentFolder === name ? "selected" : ""}>${esc(name)}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="board-image-actions">
+                  <button type="button" class="primary" onclick="placeMediaAsBoardProp(${sceneId}, ${media.id})" title="Colocar em pé no tabuleiro">Em pé</button>
+                  <button type="button" onclick="openBoardImageCropperForMedia(${sceneId}, ${media.id})" title="Cortar imagem para ficar em pé">✂</button>
+                  <button type="button" onclick="presentSceneMedia(${media.id})" title="Exibir para os jogadores">Exibir</button>
+                  <button type="button" onclick="downloadSceneMedia(${media.id})" aria-label="Baixar ${esc(media.title)}" title="Baixar imagem">↓</button>
+                  <button type="button" class="danger" onclick="deleteSceneMedia(${media.id})" aria-label="Excluir ${esc(media.title)}" title="Excluir imagem">×</button>
+                </div>
+              </article>
+            `;
+          }).join("")}
+          ${visibleImages.length ? "" : `<p class="board-muted">Nenhuma imagem nesta pasta ainda.</p>`}
+        </div>
+
         <span id="${statusId}" class="board-presentation-status" role="status">${esc(state.boardPresentationStatus)}</span>
         <button class="board-wide-button" onclick="stopBoardPresentation()">Voltar ao mapa</button>
       </section>
@@ -882,7 +991,10 @@ function renderBoardDieOptions(selected) {
     .join("");
 }
 
-function getBoardDioramaZIndex(yPct, selected = false, isMarker = false) {
+function getBoardDioramaZIndex(xPct, yPct, selected = false, isMarker = false) {
+  if (typeof computeBoardDioramaDepth === "function") {
+    return computeBoardDioramaDepth(xPct, yPct, state.boardDioramaYaw || 0, selected, isMarker);
+  }
   if (typeof computeDioramaTokenDepth === "function") {
     return computeDioramaTokenDepth(yPct, selected, isMarker);
   }
@@ -891,7 +1003,15 @@ function getBoardDioramaZIndex(yPct, selected = false, isMarker = false) {
   return selected ? baseDepth + 300 : baseDepth;
 }
 
-function renderBoardToken(token) {
+function getStandeeFacing(item, sceneTokens) {
+  const agentTokens = (sceneTokens || []).filter((token) => token.entity_type === "agent");
+  if (typeof computeStandeeFacingTowardAgents === "function") {
+    return computeStandeeFacingTowardAgents(item, agentTokens, state.boardDioramaYaw || 0);
+  }
+  return { flipX: false, angleDeg: 0, targetId: null, screenDx: 0, distance: Infinity };
+}
+
+function renderBoardToken(token, sceneTokens = []) {
   const entity = token.entity_type === "agent"
     ? state.agents.find((agent) => agent.id === token.entity_id)
     : state.npcs.find((npc) => npc.id === token.entity_id);
@@ -912,25 +1032,61 @@ function renderBoardToken(token) {
   const hidden = Number(token.is_hidden) === 1;
   const imagePos = token.image_position || "center";
   const depthStyle = state.boardDioramaMode
-    ? `z-index:${getBoardDioramaZIndex(token.y, selected, false)};`
+    ? `z-index:${getBoardDioramaZIndex(token.x, token.y, selected, false)};`
     : "";
+  const facing = token.entity_type === "npc" ? getStandeeFacing(token, sceneTokens) : { flipX: false };
   return `
     <button
-      class="board-token ${selected ? "selected" : ""} ${locked ? "is-locked" : ""} ${hidden ? "is-hidden" : ""}"
+      class="board-token ${selected ? "selected" : ""} ${locked ? "is-locked" : ""} ${hidden ? "is-hidden" : ""} ${token.entity_type === "npc" ? "is-npc" : "is-agent"} ${facing.flipX ? "is-facing-left" : ""}"
       style="left:${token.x}%;top:${token.y}%;${depthStyle}"
       data-board-kind="token"
       data-board-id="${token.id}"
+      data-entity-type="${token.entity_type}"
       onpointerdown="startBoardElementDrag(event, 'token', ${token.id})"
       onclick="selectBoardToken(event, ${token.id})"
       oncontextmenu="openBoardContextMenu(event, 'token', ${token.id})"
       title="${esc(entity.name)}${locked ? " · posição travada" : ""}${hidden ? " · oculto dos jogadores" : ""}"
     >
-      ${image
-        ? `<img src="${esc(image)}" alt="" draggable="false" style="object-position: ${esc(imagePos)};" />`
-        : `<span>${esc(initials)}</span>`}
+      <div class="board-standee-visual">
+        ${image
+          ? `<img src="${esc(image)}" alt="" draggable="false" style="object-position: ${esc(imagePos)};" />`
+          : `<span>${esc(initials)}</span>`}
+      </div>
       ${hidden ? `<span class="board-hidden-badge" aria-hidden="true">◌</span>` : ""}
       ${locked ? `<span class="board-lock-badge" aria-hidden="true">🔒</span>` : ""}
       <small>${esc(entity.name)}</small>
+    </button>
+  `;
+}
+
+function renderBoardProp(prop, sceneTokens = []) {
+  const image = state.boardSceneAssets?.[prop.scene_id]?.prop_images?.[String(prop.id)] || "";
+  const selected = state.boardSelection?.type === "prop" && state.boardSelection.id === prop.id;
+  const locked = Number(prop.locked) === 1;
+  const hidden = Number(prop.is_hidden) === 1;
+  const scale = Number.isFinite(Number(prop.scale)) && Number(prop.scale) > 0 ? Number(prop.scale) : 1;
+  const depthStyle = state.boardDioramaMode
+    ? `z-index:${getBoardDioramaZIndex(prop.x, prop.y, selected, false)};`
+    : "";
+  const facing = getStandeeFacing(prop, sceneTokens);
+  return `
+    <button
+      class="board-prop ${selected ? "selected" : ""} ${locked ? "is-locked" : ""} ${hidden ? "is-hidden" : ""} ${facing.flipX ? "is-facing-left" : ""}"
+      style="left:${prop.x}%;top:${prop.y}%;--prop-scale:${scale};${depthStyle}"
+      data-board-kind="prop"
+      data-board-id="${prop.id}"
+      data-facing-mode="${esc(prop.facing_mode || "auto")}"
+      onpointerdown="startBoardElementDrag(event, 'prop', ${prop.id})"
+      onclick="selectBoardProp(event, ${prop.id})"
+      oncontextmenu="openBoardContextMenu(event, 'prop', ${prop.id})"
+      title="${esc(prop.label || "Objeto")}${locked ? " · posição travada" : ""}${hidden ? " · oculto dos jogadores" : ""}"
+    >
+      <div class="board-standee-visual">
+        ${image ? `<img src="${esc(image)}" alt="" draggable="false" />` : `<span>IMG</span>`}
+      </div>
+      ${hidden ? `<span class="board-hidden-badge" aria-hidden="true">◌</span>` : ""}
+      ${locked ? `<span class="board-lock-badge" aria-hidden="true">🔒</span>` : ""}
+      <small>${esc(prop.label || "Objeto")}</small>
     </button>
   `;
 }
@@ -943,7 +1099,7 @@ function renderBoardMarker(marker) {
   const locked = Number(marker.locked) === 1;
   const hidden = Number(marker.is_hidden) === 1;
   const depthStyle = state.boardDioramaMode
-    ? `z-index:${getBoardDioramaZIndex(marker.y, selected, true)};`
+    ? `z-index:${getBoardDioramaZIndex(marker.x, marker.y, selected, true)};`
     : "";
   return `
     <button
@@ -982,10 +1138,14 @@ function renderBoardContextMenu() {
   if (boardIsPlayerView()) return "";
   const context = state.boardContextMenu;
   if (!context) return "";
-  const table = context.kind === "token" ? "board_tokens" : "board_markers";
-  const record = state[table].find((entry) => entry.id === context.id);
+  const table = context.kind === "token"
+    ? "board_tokens"
+    : context.kind === "prop"
+      ? "board_props"
+      : "board_markers";
+  const record = (state[table] || []).find((entry) => entry.id === context.id);
   if (!record) return "";
-  const label = context.kind === "token" ? "token" : "marcador";
+  const label = context.kind === "token" ? "token" : context.kind === "prop" ? "objeto" : "marcador";
   const isHidden = Number(record.is_hidden) === 1;
   return `
     <button class="board-context-dismiss" type="button" aria-label="Fechar menu" onclick="closeBoardContextMenu()"></button>
@@ -997,11 +1157,20 @@ function renderBoardContextMenu() {
         ${isHidden ? "Exibir no mapa" : "Ocultar no mapa"}
       </button>
       ${context.kind === "token" ? `
+        <button type="button" role="menuitem" onclick="openBoardImageCropperForToken(${record.scene_id}, ${context.id})">✂ Cortar imagem em pé</button>
         <button type="button" role="menuitem" onclick="setTokenImagePosition(${context.id}, 'center')">Enquadrar: Centro</button>
         <button type="button" role="menuitem" onclick="setTokenImagePosition(${context.id}, 'top')">Enquadrar: Topo</button>
         <button type="button" role="menuitem" onclick="setTokenImagePosition(${context.id}, 'bottom')">Enquadrar: Base</button>
-        <button type="button" role="menuitem" onclick="setTokenImagePosition(${context.id}, 'left')">Enquadrar: Esquerda</button>
-        <button type="button" role="menuitem" onclick="setTokenImagePosition(${context.id}, 'right')">Enquadrar: Direita</button>
+      ` : ""}
+      ${context.kind === "prop" ? `
+        <button type="button" role="menuitem" onclick="openBoardImageCropperForProp(${record.scene_id}, ${context.id})">✂ Recortar / Editar</button>
+        <button type="button" role="menuitem" onclick="updateBoardPropOption(${context.id}, { facing_mode: 'auto' })">${(record.facing_mode || "auto") === "auto" ? "✓ " : ""}Virar para personagens</button>
+        <button type="button" role="menuitem" onclick="updateBoardPropOption(${context.id}, { facing_mode: 'left' })">${record.facing_mode === "left" ? "✓ " : ""}Fixar olhando p/ esquerda</button>
+        <button type="button" role="menuitem" onclick="updateBoardPropOption(${context.id}, { facing_mode: 'right' })">${record.facing_mode === "right" ? "✓ " : ""}Fixar olhando p/ direita</button>
+        <button type="button" role="menuitem" onclick="updateBoardPropOption(${context.id}, { scale: 0.75 })">Tamanho: Pequeno</button>
+        <button type="button" role="menuitem" onclick="updateBoardPropOption(${context.id}, { scale: 1 })">Tamanho: Normal</button>
+        <button type="button" role="menuitem" onclick="updateBoardPropOption(${context.id}, { scale: 1.5 })">Tamanho: Grande</button>
+        <button type="button" role="menuitem" onclick="updateBoardPropOption(${context.id}, { scale: 2.2 })">Tamanho: Enorme</button>
       ` : ""}
       <button type="button" class="danger" role="menuitem" onclick="deleteBoardRecord('${table}', ${context.id})">
         Remover ${label}
@@ -1018,18 +1187,19 @@ function openBoardContextMenu(event, kind, id) {
   event.preventDefault();
   event.stopPropagation();
   state.boardSelection = { type: kind, id };
+  const menuHeight = kind === "prop" ? 390 : kind === "token" ? 300 : 160;
   const clamped = typeof clampBoardContextMenuPosition === "function"
     ? clampBoardContextMenuPosition(
       event.clientX,
       event.clientY,
       window.innerWidth,
       window.innerHeight,
-      204,
-      kind === "token" ? 320 : 160
+      224,
+      menuHeight
     )
     : {
-      x: Math.max(8, Math.min(event.clientX, (window.innerWidth || 1280) - 208)),
-      y: Math.max(8, Math.min(event.clientY, (window.innerHeight || 720) - 260))
+      x: Math.max(8, Math.min(event.clientX, (window.innerWidth || 1280) - 228)),
+      y: Math.max(8, Math.min(event.clientY, (window.innerHeight || 720) - menuHeight))
     };
   state.boardContextMenu = {
     kind,
@@ -1048,8 +1218,8 @@ function closeBoardContextMenu() {
 
 async function toggleBoardElementLock(kind, id) {
   if (boardIsPlayerView()) return;
-  const table = kind === "token" ? "board_tokens" : "board_markers";
-  const record = state[table].find((entry) => entry.id === id);
+  const table = kind === "token" ? "board_tokens" : kind === "prop" ? "board_props" : "board_markers";
+  const record = (state[table] || []).find((entry) => entry.id === id);
   if (!record) return;
   const locked = Number(record.locked) === 1 ? 0 : 1;
   await api(`/api/${table}/${id}`, "PUT", { locked });
@@ -1066,6 +1236,14 @@ function selectBoardToken(event, tokenId) {
   renderBoardWorkspace();
 }
 
+function selectBoardProp(event, propId) {
+  if (state.boardGameMode || state.boardRulerActive) return;
+  if (Date.now() - boardLastDragAt < 300) return;
+  event.stopPropagation();
+  state.boardSelection = { type: "prop", id: propId };
+  renderBoardWorkspace();
+}
+
 function selectBoardMarker(event, markerId) {
   if (state.boardGameMode || state.boardRulerActive) return;
   if (Date.now() - boardLastDragAt < 300) return;
@@ -1076,9 +1254,9 @@ function selectBoardMarker(event, markerId) {
 
 function startBoardElementDrag(event, kind, id) {
   if (state.boardGameMode || state.boardRulerActive || event.button !== 0) return;
-  if (kind === "marker" && boardIsPlayerView()) return;
-  const table = kind === "token" ? "board_tokens" : "board_markers";
-  const record = state[table].find((entry) => entry.id === id);
+  if ((kind === "marker" || kind === "prop") && boardIsPlayerView()) return;
+  const table = kind === "token" ? "board_tokens" : kind === "prop" ? "board_props" : "board_markers";
+  const record = (state[table] || []).find((entry) => entry.id === id);
   if (!record || Number(record.locked) === 1) return;
   if (kind === "token" && !boardCanEditToken(record)) return;
   event.preventDefault();
@@ -1173,10 +1351,19 @@ function moveBoardElement(event) {
   drag.node.style.left = `${x}%`;
   drag.node.style.top = `${y}%`;
   if (state.boardDioramaMode) {
-    drag.node.style.zIndex = String(getBoardDioramaZIndex(y, true, drag.kind === "marker"));
+    drag.node.style.zIndex = String(getBoardDioramaZIndex(x, y, true, drag.kind === "marker"));
   }
   drag.nextX = x;
   drag.nextY = y;
+  if (drag.kind === "token" || drag.kind === "prop") {
+    const recTable = drag.kind === "token" ? "board_tokens" : "board_props";
+    const movingRecord = (state[recTable] || []).find((entry) => entry.id === drag.id);
+    if (movingRecord) {
+      movingRecord.x = x;
+      movingRecord.y = y;
+      refreshBoardStandeeFacings(drag.stage);
+    }
+  }
   if (Math.abs(event.movementX) + Math.abs(event.movementY) > 1) drag.moved = true;
 }
 
@@ -1207,8 +1394,8 @@ async function stopBoardElement() {
     if (state.viewMode === "board") renderBoardWorkspace();
     return;
   }
-  const table = drag.kind === "token" ? "board_tokens" : "board_markers";
-  const record = state[table].find((entry) => entry.id === drag.id);
+  const table = drag.kind === "token" ? "board_tokens" : drag.kind === "prop" ? "board_props" : "board_markers";
+  const record = (state[table] || []).find((entry) => entry.id === drag.id);
   if (!record) return;
   try {
     await api(`/api/${table}/${drag.id}`, "PUT", {
@@ -1223,6 +1410,7 @@ async function stopBoardElement() {
         y: drag.nextY
       });
     }
+    refreshBoardStandeeFacings(drag.stage);
   } catch (error) {
     if (state.viewMode === "board") renderBoardWorkspace();
     throw error;
@@ -1406,9 +1594,27 @@ async function addSceneMedia(sceneId, kind) {
       await api(`/api/scene_media/video?${params}`, "POST", file, file.type);
     } else {
       const dataUrl = await readBoardImage(file);
-      await api("/api/scene_media", "POST", {
-        scene_id: sceneId, title, kind: "image", data_url: dataUrl
+      const targetFolder = state.boardImageFolder && !["__all__", "__none__"].includes(state.boardImageFolder)
+        ? state.boardImageFolder
+        : "";
+      const created = await api("/api/scene_media", "POST", {
+        scene_id: sceneId, title, kind: "image", folder: targetFolder, data_url: dataUrl
       });
+      if (created?.id && Array.isArray(state.scene_media)) {
+        state.scene_media.push({
+          id: created.id,
+          scene_id: sceneId,
+          title,
+          kind: "image",
+          folder: targetFolder
+        });
+        if (!state.boardSceneAssets) state.boardSceneAssets = {};
+        const assets = state.boardSceneAssets[sceneId] || { map_image_data: "", token_images: {}, prop_images: {}, media_images: {} };
+        assets.media_images = { ...(assets.media_images || {}), [String(created.id)]: dataUrl };
+        state.boardSceneAssets[sceneId] = assets;
+        if (state.viewMode === "board") renderBoardWorkspace();
+        return;
+      }
     }
     await loadAllData();
   } catch (error) {
@@ -2048,7 +2254,11 @@ function moveSelectedBoardTokenByGrid(dx, dy) {
   if (tokenElement) {
     tokenElement.style.left = `${next.x}%`;
     tokenElement.style.top = `${next.y}%`;
+    if (state.boardDioramaMode) {
+      tokenElement.style.zIndex = String(getBoardDioramaZIndex(next.x, next.y, true, false));
+    }
   }
+  refreshBoardStandeeFacings(stage);
 
   const previousSave = boardTokenKeyboardQueues.get(token.id) || Promise.resolve();
   const save = previousSave
@@ -2309,8 +2519,8 @@ async function setTokenImagePosition(tokenId, pos) {
 }
 
 async function toggleBoardElementHide(kind, id) {
-  const table = kind === "token" ? "board_tokens" : "board_markers";
-  const record = state[table].find(entry => entry.id === id);
+  const table = kind === "token" ? "board_tokens" : kind === "prop" ? "board_props" : "board_markers";
+  const record = (state[table] || []).find(entry => entry.id === id);
   if (!record) return;
   const isHidden = Number(record.is_hidden) === 1 ? 0 : 1;
   await api(`/api/${table}/${id}`, "PUT", { is_hidden: isHidden });
@@ -2464,4 +2674,691 @@ function toggleBoardDiorama() {
   state.boardDioramaMode = !state.boardDioramaMode;
   renderBoardWorkspace();
 }
+
+function applyBoardDioramaVars() {
+  const stage = typeof document !== "undefined" ? document.getElementById?.("boardMapStage") : null;
+  const yaw = typeof normalizeBoardYaw === "function" ? normalizeBoardYaw(state.boardDioramaYaw) : 0;
+  const tilt = typeof clampBoardTilt === "function" ? clampBoardTilt(state.boardDioramaTilt) : 54;
+  const pitch = typeof computeDioramaStandeePitch === "function" ? computeDioramaStandeePitch(tilt) : -90;
+  state.boardDioramaYaw = yaw;
+  state.boardDioramaTilt = tilt;
+  if (stage) {
+    stage.style.setProperty("--board-diorama-yaw", `${yaw}deg`);
+    stage.style.setProperty("--board-diorama-tilt", `${tilt}deg`);
+    stage.style.setProperty("--board-standee-pitch", `${pitch}deg`);
+    stage.style.setProperty("--board-standee-yaw", `${-yaw}deg`);
+    refreshBoardStandeeFacings(stage);
+    refreshBoardDioramaDepths(stage);
+  }
+  const yawLabel = typeof document !== "undefined" ? document.getElementById?.("boardDioramaYawLabel") : null;
+  if (yawLabel) yawLabel.textContent = `${yaw}°`;
+  const yawSlider = typeof document !== "undefined" ? document.getElementById?.("boardDioramaYawSlider") : null;
+  if (yawSlider) yawSlider.value = String(yaw);
+  const tiltSlider = typeof document !== "undefined" ? document.getElementById?.("boardDioramaTiltSlider") : null;
+  if (tiltSlider) {
+    tiltSlider.value = String(tilt);
+    tiltSlider.title = `Inclinação (${tilt}°)`;
+  }
+}
+
+function rotateBoardDiorama(deltaDeg) {
+  state.boardDioramaYaw = (Number(state.boardDioramaYaw) || 0) + Number(deltaDeg || 0);
+  applyBoardDioramaVars();
+}
+
+function setBoardDioramaYaw(value) {
+  state.boardDioramaYaw = Number(value) || 0;
+  applyBoardDioramaVars();
+}
+
+function setBoardDioramaTilt(value) {
+  state.boardDioramaTilt = Number(value) || 54;
+  applyBoardDioramaVars();
+}
+
+function resetBoardDioramaCamera() {
+  state.boardDioramaYaw = 0;
+  state.boardDioramaTilt = 54;
+  applyBoardDioramaVars();
+}
+
+function refreshBoardDioramaDepths(stage) {
+  if (!stage || !state.boardDioramaMode) return;
+  const sceneId = state.boardSceneId;
+  stage.querySelectorAll("[data-board-kind][data-board-id]").forEach((node) => {
+    const kind = node.dataset.boardKind;
+    const id = Number(node.dataset.boardId);
+    const table = kind === "token" ? "board_tokens" : kind === "prop" ? "board_props" : "board_markers";
+    const record = (state[table] || []).find((entry) => entry.id === id && entry.scene_id === sceneId);
+    if (!record) return;
+    const selected = state.boardSelection?.type === kind && state.boardSelection.id === id;
+    node.style.zIndex = String(getBoardDioramaZIndex(record.x, record.y, selected, kind === "marker"));
+  });
+}
+
+function refreshBoardStandeeFacings(stage) {
+  if (!stage) return;
+  const sceneId = state.boardSceneId;
+  const sceneTokens = (state.board_tokens || []).filter((token) => token.scene_id === sceneId);
+  const sceneProps = (state.board_props || []).filter((prop) => prop.scene_id === sceneId);
+
+  for (const prop of sceneProps) {
+    const node = stage.querySelector(`[data-board-kind="prop"][data-board-id="${prop.id}"]`);
+    if (!node) continue;
+    const facing = getStandeeFacing(prop, sceneTokens);
+    node.classList.toggle("is-facing-left", Boolean(facing.flipX));
+  }
+  for (const token of sceneTokens) {
+    if (token.entity_type !== "npc") continue;
+    const node = stage.querySelector(`[data-board-kind="token"][data-board-id="${token.id}"]`);
+    if (!node) continue;
+    const facing = getStandeeFacing(token, sceneTokens);
+    node.classList.toggle("is-facing-left", Boolean(facing.flipX));
+  }
+}
+
+// =========================================================================
+// PASTAS DE IMAGENS E OBJETOS EM PÉ (STANDEES)
+// =========================================================================
+function setBoardImageFolder(folderName) {
+  state.boardImageFolder = folderName || "__all__";
+  if (state.viewMode === "board") renderBoardWorkspace();
+}
+
+async function createBoardMediaFolder(sceneId) {
+  const input = $("boardNewFolderName");
+  const name = String(input?.value || "").trim();
+  if (!name) {
+    alert("Digite o nome da pasta.");
+    return;
+  }
+  try {
+    const created = await api("/api/media_folders", "POST", { scene_id: sceneId, name });
+    state.media_folders = [...(state.media_folders || []), created];
+    state.boardImageFolder = created.name;
+    if (state.viewMode === "board") renderBoardWorkspace();
+  } catch (error) {
+    alert(error.message || "Não foi possível criar a pasta.");
+  }
+}
+
+async function renameBoardMediaFolder(folderId) {
+  const folder = (state.media_folders || []).find((entry) => entry.id === folderId);
+  if (!folder) return;
+  const nextName = prompt("Novo nome da pasta:", folder.name);
+  if (!nextName || nextName.trim() === folder.name) return;
+  try {
+    const res = await api(`/api/media_folders/${folderId}`, "PUT", { name: nextName.trim() });
+    const oldName = folder.name;
+    folder.name = res.name;
+    for (const item of state.scene_media || []) {
+      if (item.scene_id === folder.scene_id && item.folder === oldName) {
+        item.folder = res.name;
+      }
+    }
+    if (state.boardImageFolder === oldName) state.boardImageFolder = res.name;
+    if (state.viewMode === "board") renderBoardWorkspace();
+  } catch (error) {
+    alert(error.message || "Não foi possível renomear a pasta.");
+  }
+}
+
+async function deleteBoardMediaFolder(folderId) {
+  const folder = (state.media_folders || []).find((entry) => entry.id === folderId);
+  if (!folder) return;
+  if (!confirm(`Excluir a pasta “${folder.name}”? As imagens ficarão em “Sem pasta”.`)) return;
+  try {
+    await api(`/api/media_folders/${folderId}`, "DELETE");
+    state.media_folders = (state.media_folders || []).filter((entry) => entry.id !== folderId);
+    for (const item of state.scene_media || []) {
+      if (item.scene_id === folder.scene_id && item.folder === folder.name) {
+        item.folder = "";
+      }
+    }
+    if (state.boardImageFolder === folder.name) state.boardImageFolder = "__all__";
+    if (state.viewMode === "board") renderBoardWorkspace();
+  } catch (error) {
+    alert(error.message || "Não foi possível excluir a pasta.");
+  }
+}
+
+async function moveSceneMediaToFolder(mediaId, folderName) {
+  try {
+    const res = await api(`/api/scene_media/${mediaId}`, "PUT", { folder: folderName || "" });
+    const item = (state.scene_media || []).find((entry) => entry.id === mediaId);
+    if (item) item.folder = res.folder || "";
+    if (state.viewMode === "board") renderBoardWorkspace();
+  } catch (error) {
+    alert(error.message || "Não foi possível mover a imagem.");
+  }
+}
+
+async function placeMediaAsBoardProp(sceneId, mediaId) {
+  try {
+    const media = (state.scene_media || []).find((entry) => entry.id === mediaId);
+    const cachedImage = state.boardSceneAssets?.[sceneId]?.media_images?.[String(mediaId)] || "";
+    const created = await api("/api/board_props", "POST", {
+      scene_id: sceneId,
+      media_id: mediaId,
+      label: media ? media.title.replace(/\.[^.]+$/, "") : "Objeto",
+      x: 50,
+      y: 50,
+      scale: 1,
+      facing_mode: "auto",
+      ...(cachedImage ? { image_data: cachedImage } : {})
+    });
+    state.board_props = [...(state.board_props || []), created];
+    if (cachedImage) {
+      const assets = state.boardSceneAssets[sceneId] || { map_image_data: "", token_images: {}, prop_images: {}, media_images: {} };
+      assets.prop_images = { ...(assets.prop_images || {}), [String(created.id)]: cachedImage };
+      state.boardSceneAssets[sceneId] = assets;
+    } else {
+      await loadBoardSceneAssets(sceneId);
+    }
+    state.boardSelection = { type: "prop", id: created.id };
+    if (state.viewMode === "board") renderBoardWorkspace();
+  } catch (error) {
+    alert(error.message || "Não foi possível colocar a imagem no tabuleiro.");
+  }
+}
+
+async function updateBoardPropOption(propId, updates) {
+  try {
+    await api(`/api/board_props/${propId}`, "PUT", updates);
+    const prop = (state.board_props || []).find((entry) => entry.id === propId);
+    if (prop) Object.assign(prop, updates);
+    state.boardContextMenu = null;
+    if (state.viewMode === "board") renderBoardWorkspace();
+  } catch (error) {
+    alert(error.message || "Não foi possível atualizar o objeto.");
+  }
+}
+
+// =========================================================================
+// EDITOR DE CORTE E STANDEE EM PÉ (CANVAS)
+// =========================================================================
+function getCropPresetSize(preset) {
+  if (preset === "portrait") return { w: 320, h: 320 };
+  if (preset === "wide") return { w: 420, h: 300 };
+  return { w: 280, h: 420 };
+}
+
+async function importAndCropBoardImage(sceneId) {
+  const input = $("boardImageFile");
+  const file = input?.files?.[0];
+  if (!file) {
+    if (input) {
+      input.onchange = () => {
+        input.onchange = null;
+        if (input.files?.[0]) {
+          importAndCropBoardImage(sceneId);
+        }
+      };
+      input.click();
+    }
+    return;
+  }
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+    setBoardPresentationStatus("Selecione uma imagem PNG, JPEG ou WebP.");
+    return;
+  }
+  if (!file.size || file.size > 4 * 1024 * 1024) {
+    setBoardPresentationStatus("A imagem deve ter no máximo 4 MB.");
+    return;
+  }
+  const dataUrl = await readBoardImage(file);
+  openBoardImageCropper({
+    sceneId,
+    sourceDataUrl: dataUrl,
+    title: file.name.replace(/\.[^.]+$/, "") || "Recorte",
+    mediaId: null,
+    tokenId: null,
+    propId: null
+  });
+}
+
+async function openBoardImageCropperForMedia(sceneId, mediaId) {
+  let dataUrl = state.boardSceneAssets?.[sceneId]?.media_images?.[String(mediaId)] || "";
+  if (!dataUrl) {
+    const fetched = await api(`/api/scene_media/${mediaId}`);
+    dataUrl = fetched.data_url || "";
+  }
+  const media = (state.scene_media || []).find((entry) => entry.id === mediaId);
+  if (!dataUrl) {
+    alert("Não foi possível carregar esta imagem para corte.");
+    return;
+  }
+  openBoardImageCropper({
+    sceneId,
+    sourceDataUrl: dataUrl,
+    title: (media?.title || "Recorte").replace(/\.[^.]+$/, ""),
+    mediaId,
+    tokenId: null,
+    propId: null
+  });
+}
+
+function openBoardImageCropperForProp(sceneId, propId) {
+  const prop = (state.board_props || []).find((entry) => entry.id === propId);
+  const dataUrl = state.boardSceneAssets?.[sceneId]?.prop_images?.[String(propId)] || "";
+  if (!prop || !dataUrl) {
+    alert("Imagem do objeto indisponível para edição.");
+    return;
+  }
+  state.boardContextMenu = null;
+  openBoardImageCropper({
+    sceneId,
+    sourceDataUrl: dataUrl,
+    title: prop.label || "Objeto",
+    mediaId: prop.media_id || null,
+    tokenId: null,
+    propId
+  });
+}
+
+function openBoardImageCropperForToken(sceneId, tokenId) {
+  const token = (state.board_tokens || []).find((entry) => entry.id === tokenId);
+  if (!token) return;
+  const entity = token.entity_type === "agent"
+    ? state.agents.find((agent) => agent.id === token.entity_id)
+    : state.npcs.find((npc) => npc.id === token.entity_id);
+  const dataUrl = state.boardSceneAssets?.[sceneId]?.token_images?.[tokenId] || entity?.portrait_data || "";
+  if (!dataUrl) {
+    alert("Este personagem ainda não possui imagem. Importe uma imagem pela aba Imagens.");
+    return;
+  }
+  state.boardContextMenu = null;
+  openBoardImageCropper({
+    sceneId,
+    sourceDataUrl: dataUrl,
+    title: entity?.name || "Personagem",
+    mediaId: null,
+    tokenId,
+    propId: null
+  });
+}
+
+function openBoardImageCropper({ sceneId, sourceDataUrl, title, mediaId = null, tokenId = null, propId = null }) {
+  state.boardCropModal = {
+    sceneId,
+    sourceDataUrl,
+    title: title || "Recorte",
+    mediaId,
+    tokenId,
+    propId,
+    preset: "standee",
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    flipX: false,
+    propScale: 1,
+    bgRemoveMode: "light",
+    bgThreshold: 0,
+    targetEntityKey: ""
+  };
+  boardCropSourceImage = null;
+  if (state.viewMode === "board") renderBoardWorkspace();
+  const img = new Image();
+  img.onload = () => {
+    boardCropSourceImage = img;
+    drawBoardCropCanvas();
+  };
+  img.src = sourceDataUrl;
+}
+
+function closeBoardCropModal() {
+  state.boardCropModal = null;
+  boardCropSourceImage = null;
+  boardCropDragState = null;
+  if (state.viewMode === "board") renderBoardWorkspace();
+}
+
+function updateBoardCropOption(field, value) {
+  const modal = state.boardCropModal;
+  if (!modal) return;
+  modal[field] = value;
+  if (field === "preset") {
+    modal.panX = 0;
+    modal.panY = 0;
+    const canvas = $("boardCropCanvas");
+    if (canvas) {
+      const size = getCropPresetSize(value);
+      canvas.width = size.w;
+      canvas.height = size.h;
+    }
+    document.querySelectorAll("[data-crop-preset]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.cropPreset === value);
+    });
+  }
+  if (field === "zoom") {
+    const label = $("boardCropZoomLabel");
+    if (label) label.textContent = `${Number(value).toFixed(2).replace(".", ",")}×`;
+  }
+  if (field === "propScale") {
+    const label = $("boardCropScaleLabel");
+    if (label) label.textContent = `${Number(value).toFixed(2).replace(".", ",")}×`;
+  }
+  if (field === "bgThreshold") {
+    const label = $("boardCropBgLabel");
+    if (label) label.textContent = Number(value) > 0 ? `${Math.round(Number(value))}` : "Off";
+  }
+  drawBoardCropCanvas();
+}
+
+function startBoardCropDrag(event) {
+  if (!state.boardCropModal || event.button !== 0) return;
+  event.preventDefault();
+  boardCropDragState = {
+    startX: event.clientX,
+    startY: event.clientY,
+    panX: state.boardCropModal.panX,
+    panY: state.boardCropModal.panY
+  };
+  document.addEventListener("pointermove", moveBoardCropDrag);
+  document.addEventListener("pointerup", stopBoardCropDrag, { once: true });
+}
+
+function moveBoardCropDrag(event) {
+  if (!boardCropDragState || !state.boardCropModal) return;
+  const canvas = $("boardCropCanvas");
+  const rect = canvas?.getBoundingClientRect?.();
+  const scaleX = rect && rect.width > 0 ? canvas.width / rect.width : 1;
+  const scaleY = rect && rect.height > 0 ? canvas.height / rect.height : 1;
+  state.boardCropModal.panX = boardCropDragState.panX + (event.clientX - boardCropDragState.startX) * scaleX;
+  state.boardCropModal.panY = boardCropDragState.panY + (event.clientY - boardCropDragState.startY) * scaleY;
+  drawBoardCropCanvas();
+}
+
+function stopBoardCropDrag() {
+  document.removeEventListener("pointermove", moveBoardCropDrag);
+  boardCropDragState = null;
+}
+
+function applyCropBackgroundRemoval(ctx, width, height, mode, threshold) {
+  const limit = Number(threshold) || 0;
+  if (limit <= 0) return;
+  const imageData = ctx.getImageData(0, 0, width, height);
+  const data = imageData.data;
+  const cutoff = limit * 2.2;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    const isMatch = mode === "dark" ? luma <= cutoff : luma >= 255 - cutoff;
+    if (isMatch) data[i + 3] = 0;
+  }
+  ctx.putImageData(imageData, 0, 0);
+}
+
+function drawBoardCropCanvas() {
+  const modal = state.boardCropModal;
+  const canvas = typeof document !== "undefined" ? document.getElementById?.("boardCropCanvas") : null;
+  if (!modal || !canvas || !boardCropSourceImage) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.save();
+  if (modal.flipX) {
+    ctx.translate(w, 0);
+    ctx.scale(-1, 1);
+  }
+  const rect = typeof computeCropDrawRect === "function"
+    ? computeCropDrawRect(
+      boardCropSourceImage.naturalWidth || boardCropSourceImage.width,
+      boardCropSourceImage.naturalHeight || boardCropSourceImage.height,
+      w,
+      h,
+      modal.zoom,
+      modal.panX,
+      modal.panY
+    )
+    : { x: 0, y: 0, w, h };
+  ctx.drawImage(boardCropSourceImage, rect.x, rect.y, rect.w, rect.h);
+  ctx.restore();
+  applyCropBackgroundRemoval(ctx, w, h, modal.bgRemoveMode, modal.bgThreshold);
+
+  const previewImg = typeof document !== "undefined" ? document.getElementById?.("boardCropStandeePreviewImg") : null;
+  if (previewImg) {
+    previewImg.src = canvas.toDataURL("image/png");
+  }
+}
+
+function getCroppedPngDataUrl() {
+  const canvas = $("boardCropCanvas");
+  if (!canvas) throw new Error("Área de corte não encontrada.");
+  drawBoardCropCanvas();
+  return canvas.toDataURL("image/png");
+}
+
+async function saveBoardCropAsMedia() {
+  const modal = state.boardCropModal;
+  if (!modal) return;
+  try {
+    const dataUrl = getCroppedPngDataUrl();
+    const title = (modal.title || "Recorte").trim().slice(0, 190);
+    if (modal.mediaId) {
+      await api(`/api/scene_media/${modal.mediaId}`, "PUT", { title: `${title}.png`, data_url: dataUrl });
+      const media = (state.scene_media || []).find((entry) => entry.id === modal.mediaId);
+      if (media) media.title = `${title}.png`;
+      const assets = state.boardSceneAssets[modal.sceneId] || { map_image_data: "", token_images: {}, prop_images: {}, media_images: {} };
+      assets.media_images = { ...(assets.media_images || {}), [String(modal.mediaId)]: dataUrl };
+      state.boardSceneAssets[modal.sceneId] = assets;
+    } else {
+      const folder = state.boardImageFolder && !["__all__", "__none__"].includes(state.boardImageFolder)
+        ? state.boardImageFolder
+        : "";
+      const created = await api("/api/scene_media", "POST", {
+        scene_id: modal.sceneId,
+        title: `${title}.png`,
+        kind: "image",
+        folder,
+        data_url: dataUrl
+      });
+      state.scene_media.push({ id: created.id, scene_id: modal.sceneId, title: `${title}.png`, kind: "image", folder });
+      const assets = state.boardSceneAssets[modal.sceneId] || { map_image_data: "", token_images: {}, prop_images: {}, media_images: {} };
+      assets.media_images = { ...(assets.media_images || {}), [String(created.id)]: dataUrl };
+      state.boardSceneAssets[modal.sceneId] = assets;
+    }
+    closeBoardCropModal();
+  } catch (error) {
+    alert(error.message || "Não foi possível salvar a imagem recortada.");
+  }
+}
+
+async function saveBoardCropToMap() {
+  const modal = state.boardCropModal;
+  if (!modal) return;
+  try {
+    const dataUrl = getCroppedPngDataUrl();
+    if (modal.tokenId) {
+      await api(`/api/board_tokens/${modal.tokenId}`, "PUT", { image_data: dataUrl });
+      const token = (state.board_tokens || []).find((entry) => entry.id === modal.tokenId);
+      if (token) {
+        token.has_custom_image = 1;
+        const assets = state.boardSceneAssets[modal.sceneId] || { map_image_data: "", token_images: {}, prop_images: {}, media_images: {} };
+        assets.token_images = { ...(assets.token_images || {}), [modal.tokenId]: dataUrl };
+        state.boardSceneAssets[modal.sceneId] = assets;
+      }
+      closeBoardCropModal();
+      return;
+    }
+    if (modal.propId) {
+      await api(`/api/board_props/${modal.propId}`, "PUT", {
+        label: modal.title || "Objeto",
+        image_data: dataUrl,
+        scale: Number(modal.propScale) || 1
+      });
+      const prop = (state.board_props || []).find((entry) => entry.id === modal.propId);
+      if (prop) {
+        prop.label = modal.title || "Objeto";
+        prop.scale = Number(modal.propScale) || 1;
+      }
+      const assets = state.boardSceneAssets[modal.sceneId] || { map_image_data: "", token_images: {}, prop_images: {}, media_images: {} };
+      assets.prop_images = { ...(assets.prop_images || {}), [String(modal.propId)]: dataUrl };
+      state.boardSceneAssets[modal.sceneId] = assets;
+      closeBoardCropModal();
+      return;
+    }
+    if (modal.targetEntityKey) {
+      const [entityType, rawId] = modal.targetEntityKey.split(":");
+      const entityId = Number(rawId);
+      const existing = (state.board_tokens || []).find(
+        (token) => token.scene_id === modal.sceneId && token.entity_type === entityType && token.entity_id === entityId
+      );
+      if (existing) {
+        await api(`/api/board_tokens/${existing.id}`, "PUT", { image_data: dataUrl });
+        existing.has_custom_image = 1;
+        const assets = state.boardSceneAssets[modal.sceneId] || { map_image_data: "", token_images: {}, prop_images: {}, media_images: {} };
+        assets.token_images = { ...(assets.token_images || {}), [existing.id]: dataUrl };
+        state.boardSceneAssets[modal.sceneId] = assets;
+        state.boardSelection = { type: "token", id: existing.id };
+      } else {
+        const res = await api("/api/board_tokens", "POST", {
+          scene_id: modal.sceneId,
+          entity_type: entityType,
+          entity_id: entityId,
+          x: 50,
+          y: 50,
+          image_data: dataUrl
+        });
+        state.board_tokens.push({
+          id: res.id,
+          scene_id: modal.sceneId,
+          entity_type: entityType,
+          entity_id: entityId,
+          x: 50,
+          y: 50,
+          locked: 0,
+          is_hidden: 0,
+          has_custom_image: 1,
+          image_position: "center"
+        });
+        const assets = state.boardSceneAssets[modal.sceneId] || { map_image_data: "", token_images: {}, prop_images: {}, media_images: {} };
+        assets.token_images = { ...(assets.token_images || {}), [res.id]: dataUrl };
+        state.boardSceneAssets[modal.sceneId] = assets;
+        state.boardSelection = { type: "token", id: res.id };
+      }
+      closeBoardCropModal();
+      return;
+    }
+    const created = await api("/api/board_props", "POST", {
+      scene_id: modal.sceneId,
+      media_id: modal.mediaId || null,
+      label: (modal.title || "Objeto").trim().slice(0, 120),
+      x: 50,
+      y: 50,
+      scale: Number(modal.propScale) || 1,
+      facing_mode: "auto",
+      image_data: dataUrl
+    });
+    state.board_props = [...(state.board_props || []), created];
+    const assets = state.boardSceneAssets[modal.sceneId] || { map_image_data: "", token_images: {}, prop_images: {}, media_images: {} };
+    assets.prop_images = { ...(assets.prop_images || {}), [String(created.id)]: dataUrl };
+    state.boardSceneAssets[modal.sceneId] = assets;
+    state.boardSelection = { type: "prop", id: created.id };
+    closeBoardCropModal();
+  } catch (error) {
+    alert(error.message || "Não foi possível colocar o recorte no tabuleiro.");
+  }
+}
+
+function renderBoardCropModal(sceneId) {
+  const modal = state.boardCropModal;
+  if (!modal || modal.sceneId !== sceneId) return "";
+  const size = getCropPresetSize(modal.preset);
+  const sceneNpcs = (state.npcs || []).filter((npc) => npc.scene_id === sceneId);
+  const campaignAgents = getCampaignAgents();
+  return `
+    <div class="board-crop-backdrop" onclick="if(event.target===this) closeBoardCropModal()">
+      <section class="board-crop-modal" role="dialog" aria-modal="true" aria-label="Cortar imagem para o tabuleiro">
+        <header class="board-crop-head">
+          <div>
+            <h3>Cortar imagem em pé</h3>
+            <p>Arraste para enquadrar o personagem ou objeto que ficará perpendicular ao tabuleiro.</p>
+          </div>
+          <button type="button" class="icon-btn" onclick="closeBoardCropModal()" aria-label="Fechar editor">×</button>
+        </header>
+
+        <div class="board-crop-body">
+          <div class="board-crop-stage-wrap">
+            <div class="board-crop-presets" role="group" aria-label="Formato de corte">
+              <button type="button" data-crop-preset="standee" class="${modal.preset === "standee" ? "active" : ""}" onclick="updateBoardCropOption('preset', 'standee')">Em pé (2:3)</button>
+              <button type="button" data-crop-preset="portrait" class="${modal.preset === "portrait" ? "active" : ""}" onclick="updateBoardCropOption('preset', 'portrait')">Retrato (1:1)</button>
+              <button type="button" data-crop-preset="wide" class="${modal.preset === "wide" ? "active" : ""}" onclick="updateBoardCropOption('preset', 'wide')">Largo (4:3)</button>
+            </div>
+            <div class="board-crop-canvas-shell">
+              <canvas id="boardCropCanvas" width="${size.w}" height="${size.h}" onpointerdown="startBoardCropDrag(event)"></canvas>
+            </div>
+            <small class="board-muted">Arraste dentro do quadro para reposicionar a imagem.</small>
+          </div>
+
+          <div class="board-crop-controls">
+            <label>Nome
+              <input type="text" maxlength="120" value="${esc(modal.title)}" oninput="state.boardCropModal.title = this.value" />
+            </label>
+
+            <label>
+              <span class="board-crop-label-line"><span>Zoom</span><span id="boardCropZoomLabel">${Number(modal.zoom).toFixed(2).replace(".", ",")}×</span></span>
+              <input type="range" min="0.5" max="3.5" step="0.05" value="${modal.zoom}" oninput="updateBoardCropOption('zoom', Number(this.value))" />
+            </label>
+
+            ${!modal.tokenId ? `
+              <label>
+                <span class="board-crop-label-line"><span>Tamanho no mapa</span><span id="boardCropScaleLabel">${Number(modal.propScale).toFixed(2).replace(".", ",")}×</span></span>
+                <input type="range" min="0.5" max="2.5" step="0.05" value="${modal.propScale}" oninput="updateBoardCropOption('propScale', Number(this.value))" />
+              </label>
+            ` : ""}
+
+            <div class="board-crop-row">
+              <label>
+                <span>Fundo</span>
+                <select onchange="updateBoardCropOption('bgRemoveMode', this.value)">
+                  <option value="light" ${modal.bgRemoveMode === "light" ? "selected" : ""}>Remover claro</option>
+                  <option value="dark" ${modal.bgRemoveMode === "dark" ? "selected" : ""}>Remover escuro</option>
+                </select>
+              </label>
+              <label>
+                <span class="board-crop-label-line"><span>Corte</span><span id="boardCropBgLabel">${modal.bgThreshold > 0 ? Math.round(modal.bgThreshold) : "Off"}</span></span>
+                <input type="range" min="0" max="80" step="2" value="${modal.bgThreshold}" oninput="updateBoardCropOption('bgThreshold', Number(this.value))" />
+              </label>
+            </div>
+
+            <button type="button" onclick="updateBoardCropOption('flipX', !state.boardCropModal.flipX)">⇄ Espelhar horizontal</button>
+
+            ${!modal.tokenId && !modal.propId ? `
+              <label>Vincular a personagem (opcional)
+                <select onchange="state.boardCropModal.targetEntityKey = this.value">
+                  <option value="">Colocar como objeto em pé</option>
+                  ${campaignAgents.map((agent) => `<option value="agent:${agent.id}">Agente · ${esc(agent.name)}</option>`).join("")}
+                  ${sceneNpcs.map((npc) => `<option value="npc:${npc.id}">NPC · ${esc(npc.name)}</option>`).join("")}
+                </select>
+              </label>
+            ` : ""}
+
+            <div class="board-crop-standee-preview" aria-hidden="true">
+              <span>Prévia na Maquete</span>
+              <div class="board-crop-mini-floor">
+                <div class="board-crop-mini-standee">
+                  <img id="boardCropStandeePreviewImg" src="${esc(modal.sourceDataUrl)}" alt="" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="board-crop-actions">
+          <button type="button" onclick="closeBoardCropModal()">Cancelar</button>
+          ${!modal.tokenId ? `<button type="button" onclick="saveBoardCropAsMedia()">Salvar na pasta</button>` : ""}
+          <button type="button" class="primary" onclick="saveBoardCropToMap()">
+            ${modal.tokenId ? "Aplicar ao personagem" : modal.propId ? "Atualizar no mapa" : "Colocar em pé no mapa"}
+          </button>
+        </footer>
+      </section>
+    </div>
+  `;
+}
+
 

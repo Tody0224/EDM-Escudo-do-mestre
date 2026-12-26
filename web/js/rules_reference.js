@@ -1,5 +1,5 @@
 // =========================================================================
-// ABA: COMPÊNDIO DE REGRAS DO SISTEMA (ORDEM PARANORMAL II — PLAYTEST BETA 1.2)
+// ABA: COMPÊNDIO DE REGRAS MULTISSISTEMA (ORDEM PARANORMAL II & D&D 2024)
 // =========================================================================
 function normalizeRuleText(str) {
   return String(str ?? "")
@@ -49,9 +49,7 @@ function highlightRuleText(rawText, tokens) {
     while (pos <= normStr.length - tok.length) {
       const found = normStr.indexOf(tok, pos);
       if (found === -1) break;
-      const s = origStarts[found];
-      const e = origEnds[found + tok.length - 1];
-      ranges.push([s, e]);
+      ranges.push([origStarts[found], origEnds[found + tok.length - 1]]);
       pos = found + tok.length;
     }
   }
@@ -74,179 +72,461 @@ function highlightRuleText(rawText, tokens) {
   let cursor = 0;
   for (const [s, e] of merged) {
     if (s > cursor) out += esc(str.slice(cursor, s));
-    out += `<mark style="background: var(--primary-soft); color: var(--primary); border: 1px solid var(--border-accent); border-radius: 3px; padding: 0 3px; font-weight: 700;">${esc(str.slice(s, e))}</mark>`;
+    out += `<mark class="rules-highlight">${esc(str.slice(s, e))}</mark>`;
     cursor = e;
   }
   if (cursor < str.length) out += esc(str.slice(cursor));
   return out;
 }
 
-function getFilteredRuleEntries() {
+function getEffectiveRulesSystem() {
+  if (state.rulesSystemOverride === "dnd_2024" || state.rulesSystemOverride === "ordem_v2") {
+    return state.rulesSystemOverride;
+  }
+  return getActiveCampaignSystem();
+}
+
+function getRulesCompendiumForSystem(sys) {
+  if (sys === "dnd_2024") {
+    return typeof DND_RULES_COMPENDIUM !== "undefined" ? DND_RULES_COMPENDIUM : [];
+  }
+  return typeof ORDEM_RULES_COMPENDIUM !== "undefined" ? ORDEM_RULES_COMPENDIUM : [];
+}
+
+function getRulesCategoriesForSystem(sys) {
+  const compendium = getRulesCompendiumForSystem(sys);
+  const cats = ["Todas", ...new Set(compendium.map((sec) => sec.category))];
+  if (sys === "dnd_2024" && !cats.includes("Magias (SRD)")) {
+    cats.push("Magias (SRD)");
+  }
+  return cats;
+}
+
+function getFilteredRuleEntries(sys = getEffectiveRulesSystem()) {
+  const compendium = getRulesCompendiumForSystem(sys);
   const tokens = getRuleSearchTokens(state.rulesSearchQuery);
   const expandedMap = state.rulesExpandedSections || {};
+  const activeCat = state.rulesCategoryFilter || "Todas";
 
-  return ORDEM_RULES_COMPENDIUM.map((sec) => {
-    const matchCat = state.rulesCategoryFilter === "Todas" || sec.category === state.rulesCategoryFilter;
+  if (activeCat === "Magias (SRD)") return [];
+
+  return compendium.map((sec) => {
+    const matchCat = activeCat === "Todas" || sec.category === activeCat;
     if (!matchCat) return null;
 
+    const blocks = Array.isArray(sec.blocks) ? sec.blocks : [];
+    const table = sec.table || null;
+
     if (tokens.length === 0) {
-      return {
-        sec,
-        blocks: sec.blocks,
-        table: sec.table,
-        hiddenCount: 0,
-        isExpanded: false
-      };
+      return { sec, blocks, table, hiddenCount: 0, isExpanded: false };
     }
 
     const headerText = `${sec.category} ${sec.title} ${sec.summary}`;
     const headerMatches = matchesRuleTokens(headerText, tokens);
 
     const totalItems =
-      sec.blocks.reduce((acc, b) => acc + b.items.length, 0) +
-      (sec.table ? sec.table.rows.length : 0);
+      blocks.reduce((acc, b) => acc + (b.items?.length || 0), 0) +
+      (table ? table.rows.length : 0);
 
     const filteredBlocks = [];
-    for (const blk of sec.blocks) {
+    for (const blk of blocks) {
       const subMatches = matchesRuleTokens(`${sec.title} ${blk.subtitle}`, tokens);
       if (subMatches) {
         filteredBlocks.push(blk);
       } else {
-        const matchedItems = blk.items.filter((it) =>
+        const matchedItems = (blk.items || []).filter((it) =>
           matchesRuleTokens(`${sec.category} ${sec.title} ${blk.subtitle} ${it}`, tokens)
         );
         if (matchedItems.length > 0) {
-          filteredBlocks.push({
-            subtitle: blk.subtitle,
-            items: matchedItems
-          });
+          filteredBlocks.push({ subtitle: blk.subtitle, items: matchedItems });
         }
       }
     }
 
     let filteredTable = null;
-    if (sec.table) {
-      const tableHeaderMatches = matchesRuleTokens(`${sec.title} ${sec.table.headers.join(" ")}`, tokens);
+    if (table) {
+      const tableHeaderMatches = matchesRuleTokens(`${sec.title} ${table.headers.join(" ")}`, tokens);
       if (tableHeaderMatches) {
-        filteredTable = sec.table;
+        filteredTable = table;
       } else {
-        const matchedRows = sec.table.rows.filter((row) =>
+        const matchedRows = table.rows.filter((row) =>
           matchesRuleTokens(`${sec.category} ${sec.title} ${row.join(" ")}`, tokens)
         );
         if (matchedRows.length > 0) {
-          filteredTable = {
-            headers: sec.table.headers,
-            rows: matchedRows
-          };
+          filteredTable = { headers: table.headers, rows: matchedRows };
         }
       }
     }
 
     const hasSpecificMatches = filteredBlocks.length > 0 || filteredTable !== null;
-    if (!headerMatches && !hasSpecificMatches) {
-      return null;
-    }
+    if (!headerMatches && !hasSpecificMatches) return null;
 
     const isExpanded = Boolean(expandedMap[sec.id]);
     if (isExpanded || !hasSpecificMatches) {
-      return {
-        sec,
-        blocks: sec.blocks,
-        table: sec.table,
-        hiddenCount: 0,
-        isExpanded
-      };
+      return { sec, blocks, table, hiddenCount: 0, isExpanded };
     }
 
     const shownItems =
-      filteredBlocks.reduce((acc, b) => acc + b.items.length, 0) +
+      filteredBlocks.reduce((acc, b) => acc + (b.items?.length || 0), 0) +
       (filteredTable ? filteredTable.rows.length : 0);
     const hiddenCount = Math.max(0, totalItems - shownItems);
 
-    return {
-      sec,
-      blocks: filteredBlocks,
-      table: filteredTable,
-      hiddenCount,
-      isExpanded: false
-    };
+    return { sec, blocks: filteredBlocks, table: filteredTable, hiddenCount, isExpanded: false };
   }).filter(Boolean);
 }
 
-function renderRulesCardsHtml() {
-  const entries = getFilteredRuleEntries();
-  const tokens = getRuleSearchTokens(state.rulesSearchQuery);
+function getFilteredRulesSpells(sys = getEffectiveRulesSystem()) {
+  if (sys !== "dnd_2024" || typeof DND_SPELLS === "undefined") return [];
+  return filterDndSpells(DND_SPELLS, {
+    query: state.rulesSearchQuery,
+    level: state.rulesSpellLevel,
+    school: state.rulesSpellSchool,
+    className: state.rulesSpellClass,
+    concentrationOnly: Boolean(state.rulesSpellConc),
+    ritualOnly: Boolean(state.rulesSpellRitual)
+  });
+}
 
-  if (entries.length === 0) {
-    const isCatFiltered = state.rulesCategoryFilter !== "Todas";
+function hasActiveSpellFacets() {
+  return (
+    state.rulesSpellLevel !== "all" ||
+    state.rulesSpellSchool !== "all" ||
+    state.rulesSpellClass !== "all" ||
+    Boolean(state.rulesSpellConc) ||
+    Boolean(state.rulesSpellRitual)
+  );
+}
+
+function renderDndSpellFilterBar() {
+  const schools = typeof DND_SPELL_SCHOOLS !== "undefined" ? DND_SPELL_SCHOOLS : [];
+  const casterClasses = ["Bardo", "Bruxo", "Clérigo", "Druida", "Feiticeiro", "Guardião", "Mago", "Paladino"];
+  const levelOpts = [
+    { value: "all", label: "Todos os círculos" },
+    { value: "0", label: "Truques (0)" },
+    { value: "1", label: "1º círculo" },
+    { value: "2", label: "2º círculo" },
+    { value: "3", label: "3º círculo" },
+    { value: "4", label: "4º círculo" },
+    { value: "5", label: "5º círculo" },
+    { value: "6", label: "6º círculo" },
+    { value: "7", label: "7º círculo" },
+    { value: "8", label: "8º círculo" },
+    { value: "9", label: "9º círculo" }
+  ];
+
+  return `
+    <div class="rules-spell-filter-bar" role="region" aria-label="Filtros de magias">
+      <div class="rules-filter-field">
+        <label for="spellLevelFilter">Círculo</label>
+        <select id="spellLevelFilter" onchange="setRulesSpellFacet('rulesSpellLevel', this.value)">
+          ${levelOpts.map((opt) => `
+            <option value="${opt.value}" ${String(state.rulesSpellLevel) === opt.value ? "selected" : ""}>${opt.label}</option>
+          `).join("")}
+        </select>
+      </div>
+
+      <div class="rules-filter-field">
+        <label for="spellSchoolFilter">Escola</label>
+        <select id="spellSchoolFilter" onchange="setRulesSpellFacet('rulesSpellSchool', this.value)">
+          <option value="all" ${state.rulesSpellSchool === "all" ? "selected" : ""}>Todas</option>
+          ${schools.map((sch) => `
+            <option value="${esc(sch)}" ${state.rulesSpellSchool === sch ? "selected" : ""}>${esc(sch)}</option>
+          `).join("")}
+        </select>
+      </div>
+
+      <div class="rules-filter-field">
+        <label for="spellClassFilter">Classe</label>
+        <select id="spellClassFilter" onchange="setRulesSpellFacet('rulesSpellClass', this.value)">
+          <option value="all" ${state.rulesSpellClass === "all" ? "selected" : ""}>Todas</option>
+          ${casterClasses.map((cls) => `
+            <option value="${esc(cls)}" ${state.rulesSpellClass === cls ? "selected" : ""}>${esc(cls)}</option>
+          `).join("")}
+        </select>
+      </div>
+
+      <div class="rules-filter-toggles">
+        <label class="rules-check-label">
+          <input type="checkbox" ${state.rulesSpellConc ? "checked" : ""} onchange="setRulesSpellFacet('rulesSpellConc', this.checked)" />
+          <span>Concentração</span>
+        </label>
+        <label class="rules-check-label">
+          <input type="checkbox" ${state.rulesSpellRitual ? "checked" : ""} onchange="setRulesSpellFacet('rulesSpellRitual', this.checked)" />
+          <span>Ritual</span>
+        </label>
+        ${hasActiveSpellFacets() ? `
+          <button type="button" class="icon-btn" onclick="resetRulesSpellFacets()">Limpar filtros</button>
+        ` : ""}
+      </div>
+    </div>
+  `;
+}
+
+function renderDndSpellsSectionHtml(spells, tokens) {
+  const hl = (txt) => highlightRuleText(txt, tokens);
+  const spellLevelLabel = (lvl) => (Number(lvl) === 0 ? "Truque" : `${lvl}º círculo`);
+
+  return `
+    <section class="rules-card rules-spells-panel" id="rule_dnd_spells">
+      <div class="rules-card-head">
+        <div>
+          <div class="rules-card-kicker mono">Magias (SRD 5.2) · <span class="tabular">${spells.length}</span> ${spells.length === 1 ? "magia" : "magias"}</div>
+          <h3 class="rules-card-title">Catálogo de Magias D&amp;D 2024</h3>
+        </div>
+        <p class="rules-card-summary">Filtre por círculo, escola, classe, concentração ou ritual.</p>
+      </div>
+
+      ${renderDndSpellFilterBar()}
+
+      ${spells.length === 0 ? `
+        <div class="rules-inline-empty">
+          Nenhuma magia corresponde aos filtros atuais.
+          <button type="button" class="icon-btn" onclick="resetRulesSpellFacets()">Limpar filtros de magias</button>
+        </div>
+      ` : `
+        <div class="rules-spell-list">
+          ${spells.map((sp) => {
+            const metaParts = [
+              spellLevelLabel(sp.level),
+              sp.school,
+              sp.time,
+              sp.range
+            ];
+            if (sp.conc) metaParts.push("Concentração");
+            if (sp.ritual) metaParts.push("Ritual");
+            return `
+              <article class="rules-spell-row">
+                <div class="rules-spell-row-head">
+                  <strong class="rules-spell-name">${hl(sp.name)}</strong>
+                  <span class="rules-spell-classes">${hl((sp.classes || []).join(", "))}</span>
+                </div>
+                <div class="rules-spell-meta mono tabular">${hl(metaParts.join(" · "))}</div>
+                <p class="rules-spell-desc">${hl(sp.summary)}</p>
+              </article>
+            `;
+          }).join("")}
+        </div>
+      `}
+    </section>
+  `;
+}
+
+function renderRuleSectionCard(entry, tokens) {
+  const { sec, blocks, table, hiddenCount, isExpanded } = entry;
+  const hl = (txt) => highlightRuleText(txt, tokens);
+
+  return `
+    <section class="rules-card" id="rule_${esc(sec.id)}">
+      <div class="rules-card-head">
+        <div class="rules-card-title-group">
+          <div class="rules-card-kicker mono">${hl(sec.category)}</div>
+          <h3 class="rules-card-title">${hl(sec.title)}</h3>
+        </div>
+        <div class="rules-card-head-right">
+          ${hiddenCount > 0 ? `
+            <button type="button" class="icon-btn" onclick="toggleRuleSectionExpand('${esc(sec.id)}')">
+              Mostrar seção (+${hiddenCount})
+            </button>
+          ` : (isExpanded && tokens.length > 0 ? `
+            <button type="button" class="icon-btn" onclick="toggleRuleSectionExpand('${esc(sec.id)}')">
+              Só correspondências
+            </button>
+          ` : "")}
+        </div>
+      </div>
+
+      <p class="rules-card-summary">${hl(sec.summary)}</p>
+
+      ${blocks.length > 0 ? `
+        <div class="rules-blocks-grid ${blocks.length === 1 ? "single-col" : ""}">
+          ${blocks.map((blk) => `
+            <div class="rules-block-item">
+              <h4 class="rules-block-title">${hl(blk.subtitle)}</h4>
+              <ul class="rules-block-list">
+                ${(blk.items || []).map((it) => `<li>${hl(it)}</li>`).join("")}
+              </ul>
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
+
+      ${table ? `
+        <div class="rules-table-wrap">
+          <table class="rules-table tabular">
+            <thead>
+              <tr>
+                ${table.headers.map((h) => `<th>${hl(h)}</th>`).join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${table.rows.map((row) => `
+                <tr>
+                  ${row.map((cell, cIdx) => `
+                    <td class="${cIdx === 0 ? "rules-table-key" : ""}">${hl(cell)}</td>
+                  `).join("")}
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      ` : ""}
+    </section>
+  `;
+}
+
+function getRulesResultsCountLabel(sys, entries, spells, showSpells) {
+  const activeCat = state.rulesCategoryFilter || "Todas";
+  if (activeCat === "Magias (SRD)") {
+    return `${spells.length} ${spells.length === 1 ? "magia" : "magias"}`;
+  }
+  const topicText = `${entries.length} ${entries.length === 1 ? "tópico" : "tópicos"}`;
+  if (sys === "dnd_2024" && showSpells && (state.rulesSearchQuery.trim() || hasActiveSpellFacets())) {
+    return `${topicText} · ${spells.length} ${spells.length === 1 ? "magia" : "magias"}`;
+  }
+  return topicText;
+}
+
+function renderRulesCardsHtml(sys = getEffectiveRulesSystem()) {
+  const entries = getFilteredRuleEntries(sys);
+  const tokens = getRuleSearchTokens(state.rulesSearchQuery);
+  const activeCat = state.rulesCategoryFilter || "Todas";
+  const showSpells = sys === "dnd_2024" && (
+    activeCat === "Magias (SRD)" ||
+    (activeCat === "Todas" && (tokens.length > 0 || hasActiveSpellFacets()))
+  );
+  const spells = showSpells ? getFilteredRulesSpells(sys) : [];
+
+  if (activeCat === "Magias (SRD)") {
+    return renderDndSpellsSectionHtml(spells, tokens);
+  }
+
+  if (entries.length === 0 && spells.length === 0) {
+    const isCatFiltered = activeCat !== "Todas";
     return `
-      <div class="empty-state" style="min-height: 260px;">
-        <h2>NENHUMA REGRA ENCONTRADA</h2>
+      <div class="empty-state rules-empty-state">
+        <h2>Nenhuma regra encontrada</h2>
         <p>
-          Nenhum tópico corresponde ao termo <strong>"${esc(state.rulesSearchQuery)}"</strong>
-          ${isCatFiltered ? `na categoria <strong>"${esc(state.rulesCategoryFilter)}"</strong>` : ""}.
+          Nenhum conteúdo corresponde a <strong>"${esc(state.rulesSearchQuery)}"</strong>
+          ${isCatFiltered ? `em <strong>${esc(activeCat)}</strong>` : ""}.
         </p>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;">
+        <div class="rules-empty-actions">
           ${isCatFiltered ? `
-            <button class="primary" onclick="setRulesCategory('Todas')">Buscar em Todas as Categorias</button>
+            <button type="button" class="primary" onclick="setRulesCategory('Todas')">Buscar em todas as categorias</button>
           ` : ""}
-          <button class="${isCatFiltered ? "" : "primary"}" onclick="clearRulesSearch()">Limpar Busca</button>
+          <button type="button" class="${isCatFiltered ? "icon-btn" : "primary"}" onclick="clearRulesSearch()">Limpar busca</button>
         </div>
       </div>
     `;
   }
 
-  return entries.map((entry) => renderRuleSectionCard(entry, tokens)).join("");
+  const parts = entries.map((entry) => renderRuleSectionCard(entry, tokens));
+  if (showSpells && (spells.length > 0 || hasActiveSpellFacets())) {
+    parts.unshift(renderDndSpellsSectionHtml(spells, tokens));
+  }
+  return parts.join("");
 }
 
 function renderRulesReferenceWorkspace() {
   const main = $("mainWorkspace");
-  const categories = ["Todas", ...new Set(ORDEM_RULES_COMPENDIUM.map((sec) => sec.category))];
-  const entries = getFilteredRuleEntries();
+  if (!main) return;
+  const sys = getEffectiveRulesSystem();
+  const categories = getRulesCategoriesForSystem(sys);
+  if (!categories.includes(state.rulesCategoryFilter)) {
+    state.rulesCategoryFilter = "Todas";
+  }
+
+  const entries = getFilteredRuleEntries(sys);
+  const tokens = getRuleSearchTokens(state.rulesSearchQuery);
+  const showSpells = sys === "dnd_2024" && (
+    state.rulesCategoryFilter === "Magias (SRD)" ||
+    (state.rulesCategoryFilter === "Todas" && (tokens.length > 0 || hasActiveSpellFacets()))
+  );
+  const spells = showSpells ? getFilteredRulesSpells(sys) : [];
+  const countLabel = getRulesResultsCountLabel(sys, entries, spells, showSpells);
+
+  const compendium = getRulesCompendiumForSystem(sys);
+  const getCatCount = (cat) => {
+    if (cat === "Todas") {
+      return compendium.length + (sys === "dnd_2024" && typeof DND_SPELLS !== "undefined" ? 1 : 0);
+    }
+    if (cat === "Magias (SRD)") {
+      return typeof DND_SPELLS !== "undefined" ? DND_SPELLS.length : 0;
+    }
+    return compendium.filter((sec) => sec.category === cat).length;
+  };
 
   main.innerHTML = `
-    <div class="scene-topbar rules-topbar">
-      <div class="scene-title-row rules-title-row">
-        <span class="dossier-tag mono">SISTEMA</span>
-        <strong class="rules-title">Regras de Ordem Paranormal II (Playtest Beta 1.2)</strong>
+    <div class="rules-workspace">
+      <header class="rules-topbar">
+        <div class="rules-topbar-left">
+          <div class="rules-system-switch" role="tablist" aria-label="Sistema de regras">
+            <button
+              type="button"
+              role="tab"
+              aria-selected="${sys === "ordem_v2"}"
+              class="rules-sys-btn ${sys === "ordem_v2" ? "active" : ""}"
+              onclick="setRulesSystem('ordem_v2')"
+            >Ordem Paranormal II</button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="${sys === "dnd_2024"}"
+              class="rules-sys-btn ${sys === "dnd_2024" ? "active" : ""}"
+              onclick="setRulesSystem('dnd_2024')"
+            >D&amp;D 2024 (SRD 5.2)</button>
+          </div>
+          <span id="rulesMatchCounter" class="rules-match-count mono tabular">${esc(countLabel)}</span>
+        </div>
+
         <div class="rules-search-group">
-          <span id="rulesMatchCounter" class="badge mono">${entries.length} ${entries.length === 1 ? "tópico" : "tópicos"}</span>
           <input
             id="rulesSearchInput"
+            type="search"
             class="rules-search-input"
-            placeholder="Buscar regra, perícia, lesão, pavor..."
+            aria-label="Buscar regras"
+            placeholder="${sys === "dnd_2024" ? "Buscar regra, condição, maestria, magia..." : "Buscar regra, perícia, lesão, pavor..."}"
             value="${esc(state.rulesSearchQuery)}"
             oninput="updateRulesSearch(this.value)"
           />
           <button
             id="rulesClearSearchBtn"
-            class="icon-btn"
-            style="${state.rulesSearchQuery ? "" : "display:none;"}"
+            type="button"
+            class="icon-btn ${state.rulesSearchQuery ? "" : "hidden"}"
             onclick="clearRulesSearch()"
           >Limpar</button>
         </div>
-      </div>
+      </header>
 
-      <div class="step-tabs-bar rules-tabs-bar">
-        ${categories.map((cat) => `
-          <button
-            class="step-tab-btn ${state.rulesCategoryFilter === cat ? "active" : ""}"
-            onclick="setRulesCategory('${esc(cat)}')"
-          >
-            <span class="step-tab-label">${esc(cat)}</span>
-          </button>
-        `).join("")}
-      </div>
-    </div>
+      <div class="rules-body-layout">
+        <nav class="rules-cat-nav" aria-label="Categorias de regras">
+          ${categories.map((cat) => `
+            <button
+              type="button"
+              class="rules-cat-btn ${state.rulesCategoryFilter === cat ? "active" : ""}"
+              onclick="setRulesCategory('${esc(cat)}')"
+            >
+              <span class="rules-cat-name">${esc(cat)}</span>
+              <span class="rules-cat-num mono tabular">${getCatCount(cat)}</span>
+            </button>
+          `).join("")}
+        </nav>
 
-    <div
-      class="scene-scroll-body"
-      id="rulesScrollBody"
-      style="flex: 1 1 0%; min-height: 0; overflow-y: auto; display: block;"
-    >
-      ${renderRulesCardsHtml()}
+        <div class="rules-content-scroll" id="rulesScrollBody">
+          <div class="rules-content-inner">
+            ${renderRulesCardsHtml(sys)}
+          </div>
+        </div>
+      </div>
     </div>
   `;
+}
+
+function setRulesSystem(sys) {
+  state.rulesSystemOverride = sys === "dnd_2024" ? "dnd_2024" : "ordem_v2";
+  state.rulesCategoryFilter = "Todas";
+  state.rulesExpandedSections = {};
+  updateTopBreadcrumb();
+  renderRulesReferenceWorkspace();
 }
 
 function setRulesCategory(cat) {
@@ -254,12 +534,38 @@ function setRulesCategory(cat) {
   renderRulesReferenceWorkspace();
 }
 
+function setRulesSpellFacet(key, value) {
+  state[key] = value;
+  const sys = getEffectiveRulesSystem();
+  const inner = document.querySelector(".rules-content-inner");
+  const counterEl = $("rulesMatchCounter");
+  const entries = getFilteredRuleEntries(sys);
+  const spells = getFilteredRulesSpells(sys);
+  if (counterEl) {
+    counterEl.textContent = getRulesResultsCountLabel(sys, entries, spells, true);
+  }
+  if (inner) {
+    inner.innerHTML = renderRulesCardsHtml(sys);
+  } else {
+    renderRulesReferenceWorkspace();
+  }
+}
+
+function resetRulesSpellFacets() {
+  state.rulesSpellLevel = "all";
+  state.rulesSpellSchool = "all";
+  state.rulesSpellClass = "all";
+  state.rulesSpellConc = false;
+  state.rulesSpellRitual = false;
+  renderRulesReferenceWorkspace();
+}
+
 function toggleRuleSectionExpand(secId) {
   if (!state.rulesExpandedSections) state.rulesExpandedSections = {};
   state.rulesExpandedSections[secId] = !state.rulesExpandedSections[secId];
-  const scrollBody = $("rulesScrollBody");
-  if (scrollBody) {
-    scrollBody.innerHTML = renderRulesCardsHtml();
+  const inner = document.querySelector(".rules-content-inner");
+  if (inner) {
+    inner.innerHTML = renderRulesCardsHtml();
   } else {
     renderRulesReferenceWorkspace();
   }
@@ -268,20 +574,27 @@ function toggleRuleSectionExpand(secId) {
 function updateRulesSearch(val) {
   state.rulesSearchQuery = val;
   state.rulesExpandedSections = {};
+  const sys = getEffectiveRulesSystem();
+  const inner = document.querySelector(".rules-content-inner");
   const scrollBody = $("rulesScrollBody");
   const clearBtn = $("rulesClearSearchBtn");
   const counterEl = $("rulesMatchCounter");
 
   if (clearBtn) {
-    clearBtn.style.display = val ? "" : "none";
+    clearBtn.classList.toggle("hidden", !val);
   }
-  const entries = getFilteredRuleEntries();
+  const entries = getFilteredRuleEntries(sys);
+  const showSpells = sys === "dnd_2024" && (
+    state.rulesCategoryFilter === "Magias (SRD)" ||
+    (state.rulesCategoryFilter === "Todas" && (Boolean(val.trim()) || hasActiveSpellFacets()))
+  );
+  const spells = showSpells ? getFilteredRulesSpells(sys) : [];
   if (counterEl) {
-    counterEl.textContent = `${entries.length} ${entries.length === 1 ? "tópico" : "tópicos"}`;
+    counterEl.textContent = getRulesResultsCountLabel(sys, entries, spells, showSpells);
   }
-  if (scrollBody) {
-    scrollBody.innerHTML = renderRulesCardsHtml();
-    scrollBody.scrollTop = 0;
+  if (inner) {
+    inner.innerHTML = renderRulesCardsHtml(sys);
+    if (scrollBody) scrollBody.scrollTop = 0;
   } else {
     renderRulesReferenceWorkspace();
   }
@@ -293,68 +606,4 @@ function clearRulesSearch() {
   const input = $("rulesSearchInput");
   if (input) input.value = "";
   updateRulesSearch("");
-}
-
-function renderRuleSectionCard(entry, tokens) {
-  const { sec, blocks, table, hiddenCount, isExpanded } = entry;
-  const hl = (txt) => highlightRuleText(txt, tokens);
-
-  return `
-    <div class="step-card rules-card" id="rule_${esc(sec.id)}">
-      <div class="step-card-header">
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <span class="badge primary mono">${hl(sec.category)}</span>
-          <strong class="step-card-title">${hl(sec.title)}</strong>
-        </div>
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <span style="font-size: 13px; color: var(--text-muted);">${hl(sec.summary)}</span>
-          ${hiddenCount > 0 ? `
-            <button class="icon-btn" style="font-size: 12px;" onclick="toggleRuleSectionExpand('${esc(sec.id)}')">
-              Mostrar seção completa (+${hiddenCount})
-            </button>
-          ` : (isExpanded && tokens.length > 0 ? `
-            <button class="icon-btn" style="font-size: 12px;" onclick="toggleRuleSectionExpand('${esc(sec.id)}')">
-              Mostrar apenas correspondências
-            </button>
-          ` : "")}
-        </div>
-      </div>
-
-      <div class="step-card-body rules-card-body">
-        ${blocks.length > 0 ? `
-          <div class="${blocks.length > 1 ? "grid-2" : ""}" style="gap: 14px;">
-            ${blocks.map((blk) => `
-              <div class="mechanic-book-box" style="margin-bottom: 0; background: var(--surface-alt); border-color: var(--border-accent); border-left-color: var(--primary); padding: 10px 12px; border-radius: var(--radius); border-left-width: 3px; border-style: solid;">
-                <span class="mechanic-book-title" style="color: var(--primary);">${hl(blk.subtitle)}</span>
-                <ul style="margin: 6px 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 6px; line-height: 1.55;">
-                  ${blk.items.map((it) => `<li>${hl(it)}</li>`).join("")}
-                </ul>
-              </div>
-            `).join("")}
-          </div>
-        ` : ""}
-
-        ${table ? `
-          <div class="rules-table-wrap" style="${blocks.length > 0 ? "margin-top: 14px;" : ""}">
-            <table style="width: 100%; border-collapse: collapse; font-size: 13.5px; text-align: left;">
-              <thead>
-                <tr style="background: var(--surface-alt); border-bottom: 1.5px solid var(--border);">
-                  ${table.headers.map((h) => `<th style="padding: 9px 12px; font-weight: 800; color: var(--primary);">${hl(h)}</th>`).join("")}
-                </tr>
-              </thead>
-              <tbody>
-                ${table.rows.map((row, rIdx) => `
-                  <tr style="border-bottom: 1px solid var(--border); background: ${rIdx % 2 === 0 ? "transparent" : "var(--surface-alt)"};">
-                    ${row.map((cell, cIdx) => `
-                      <td style="padding: 8px 12px; ${cIdx === 0 ? "font-weight: 700; white-space: nowrap;" : ""}">${hl(cell)}</td>
-                    `).join("")}
-                  </tr>
-                `).join("")}
-              </tbody>
-            </table>
-          </div>
-        ` : ""}
-      </div>
-    </div>
-  `;
 }

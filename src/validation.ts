@@ -212,3 +212,63 @@ export function normalizeBoolean(value: unknown, label: string): number {
   if (value === false || value === 0 || value === '0') return 0;
   throw new HttpError(400, `${label} inválido.`);
 }
+
+export function normalizeFolderName(value: unknown, allowEmpty = true): string {
+  if (value === null || value === undefined) {
+    if (allowEmpty) return '';
+    throw new HttpError(400, 'Informe o nome da pasta.');
+  }
+  if (typeof value !== 'string') {
+    throw new HttpError(400, 'Nome de pasta inválido.');
+  }
+  const cleaned = value.trim().replace(/\s+/g, ' ');
+  if (!cleaned) {
+    if (allowEmpty) return '';
+    throw new HttpError(400, 'Informe o nome da pasta.');
+  }
+  if (cleaned.length > 60) {
+    throw new HttpError(400, 'O nome da pasta deve ter no máximo 60 caracteres.');
+  }
+  if (/[<>:"/\\|?*\x00-\x1f]/.test(cleaned)) {
+    throw new HttpError(400, 'O nome da pasta contém caracteres inválidos.');
+  }
+  return cleaned;
+}
+
+export function normalizePropScale(value: unknown): number {
+  if (value === null || value === undefined || value === '') return 1;
+  if (typeof value === 'boolean') {
+    throw new HttpError(400, 'Escala do objeto inválida.');
+  }
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0.25 || num > 4) {
+    throw new HttpError(400, 'A escala do objeto deve estar entre 0,25 e 4.');
+  }
+  return Math.round(num * 100) / 100;
+}
+
+export function normalizeFacingMode(value: unknown): 'auto' | 'left' | 'right' {
+  const mode = String(value ?? 'auto').trim().toLowerCase();
+  if (mode === 'left' || mode === 'right' || mode === 'auto') return mode;
+  throw new HttpError(400, 'Orientação do objeto inválida.');
+}
+
+export function normalizeCampaignSystem(value: unknown): 'ordem_v2' | 'dnd_2024' {
+  if (value === null || value === undefined || value === '') return 'ordem_v2';
+  const raw = String(value).trim().toLowerCase();
+  if (raw === 'ordem_v2' || raw === 'ordem' || raw === 'ordem2') return 'ordem_v2';
+  if (raw === 'dnd_2024' || raw === 'dnd' || raw === 'dnd2024' || raw === '5e2024') return 'dnd_2024';
+  throw new HttpError(400, 'Sistema de campanha inválido. Escolha Ordem Paranormal II ou D&D 2024.');
+}
+
+export function normalizeNoteCategory(value: unknown): 'clue' | 'npc' | 'timeline' | 'idea' {
+  const raw = String(value ?? 'idea').trim().toLowerCase();
+  if (raw === 'clue' || raw === 'npc' || raw === 'timeline' || raw === 'idea') return raw;
+  throw new HttpError(400, 'Categoria da nota inválida.');
+}
+
+export function normalizeNoteStatus(value: unknown): 'open' | 'done' | 'key' {
+  const raw = String(value ?? 'open').trim().toLowerCase();
+  if (raw === 'open' || raw === 'done' || raw === 'key') return raw;
+  throw new HttpError(400, 'Status da nota inválido.');
+}

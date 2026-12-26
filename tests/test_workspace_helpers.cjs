@@ -20,7 +20,25 @@ const {
   formatPoiStatusParts,
   computeDioramaTokenDepth,
   isMobileDrawerViewport,
-  clampBoardContextMenuPosition
+  clampBoardContextMenuPosition,
+  normalizeBoardYaw,
+  clampBoardTilt,
+  computeDioramaStandeePitch,
+  computeBoardDioramaDepth,
+  computeStandeeFacingTowardAgents,
+  collectMediaFolderNames,
+  computeCropDrawRect,
+  getCampaignSystemLabel,
+  normalizeClientCampaignSystem,
+  dndAbilityModifier,
+  formatSignedMod,
+  dndProficiencyBonus,
+  dndPointBuyCost,
+  computeDndSheetDerived,
+  ordemDieMaxValue,
+  computeOrdemSheetDerived,
+  parseSheetRouteHash,
+  filterDndSpells
 } = loadWorkspaceHelpers();
 
 test("computeBoardRulerMetrics calculates grid squares, meters, midpoint, and pt-BR label", () => {
@@ -151,7 +169,7 @@ test("board renders hidden token/marker flags and toggles interactive ruler over
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "js", "board.js"), "utf8"), context);
 
   context.renderSceneBoard(state.scenes[0]);
-  assert.match(main.innerHTML, /class="board-token\s+is-hidden"/);
+  assert.match(main.innerHTML, /class="board-token\s+is-hidden\s+is-npc\s*"/);
   assert.match(main.innerHTML, /class="board-marker\s+is-hidden marker-poi"/);
   assert.match(main.innerHTML, /board-hidden-badge/);
   assert.match(main.innerHTML, /id="boardRulerLayer" class="board-ruler-layer" hidden/);
@@ -172,8 +190,10 @@ test("board renders hidden token/marker flags and toggles interactive ruler over
   context.toggleBoardDiorama();
   assert.equal(state.boardDioramaMode, true);
   assert.match(main.innerHTML, /class="board-map-stage is-diorama has-grid"/);
-  assert.match(main.innerHTML, /z-index:90;/);
-  assert.match(main.innerHTML, /z-index:111;/);
+  assert.match(main.innerHTML, /--board-standee-pitch:-90deg/);
+  assert.match(main.innerHTML, /z-index:140;/);
+  assert.match(main.innerHTML, /z-index:161;/);
+  assert.match(main.innerHTML, /id="boardDioramaYawSlider"/);
   assert.match(main.innerHTML, /class="active-diorama"\s+aria-pressed="true"/);
 
   context.toggleBoardDiorama();
@@ -203,3 +223,164 @@ test("isMobileDrawerViewport and clampBoardContextMenuPosition keep mobile drawe
   assert.equal(topLeft.x, 8);
   assert.equal(topLeft.y, 8);
 });
+
+test("diorama yaw, tilt, perpendicular pitch, and rotated depth sorting behave like Don't Starve", () => {
+  assert.equal(normalizeBoardYaw(-45), 315);
+  assert.equal(normalizeBoardYaw(360), 0);
+  assert.equal(normalizeBoardYaw(405), 45);
+  assert.equal(clampBoardTilt(10), 24);
+  assert.equal(clampBoardTilt(90), 72);
+  assert.equal(computeDioramaStandeePitch(54), -90);
+  assert.equal(computeDioramaStandeePitch(30), -90);
+
+  // At 0 deg yaw, higher Y is closer to camera
+  assert.ok(computeBoardDioramaDepth(50, 80, 0) > computeBoardDioramaDepth(50, 20, 0));
+  // At 180 deg yaw, lower Y is closer to camera
+  assert.ok(computeBoardDioramaDepth(50, 20, 180) > computeBoardDioramaDepth(50, 80, 180));
+  // At 90 deg yaw, higher X is closer to camera
+  assert.ok(computeBoardDioramaDepth(80, 50, 90) > computeBoardDioramaDepth(20, 50, 90));
+  // Selected always rises above unselected
+  assert.ok(computeBoardDioramaDepth(50, 10, 0, true) > computeBoardDioramaDepth(50, 95, 0, false));
+});
+
+test("computeStandeeFacingTowardAgents flips objects toward the nearest character in camera space", () => {
+  const prop = { id: 1, x: 50, y: 50, facing_mode: "auto" };
+  const agentLeft = { id: 10, entity_type: "agent", x: 30, y: 50 };
+  const agentRightFar = { id: 11, entity_type: "agent", x: 90, y: 50 };
+
+  assert.equal(computeStandeeFacingTowardAgents(prop, [agentLeft, agentRightFar], 0).flipX, true);
+  assert.equal(computeStandeeFacingTowardAgents(prop, [agentRightFar], 0).flipX, false);
+  // After rotating board 180 deg, world-left appears screen-right
+  assert.equal(computeStandeeFacingTowardAgents(prop, [agentLeft], 180).flipX, false);
+  // Manual overrides always win
+  assert.equal(computeStandeeFacingTowardAgents({ ...prop, facing_mode: "left" }, [agentRightFar], 0).flipX, true);
+  assert.equal(computeStandeeFacingTowardAgents({ ...prop, facing_mode: "right" }, [agentLeft], 0).flipX, false);
+});
+
+test("collectMediaFolderNames and computeCropDrawRect handle folders and image framing cleanly", () => {
+  const names = Array.from(
+    collectMediaFolderNames(
+      [{ name: "Personagens" }, { name: "Árvores" }],
+      [
+        { kind: "image", folder: "Objetos" },
+        { kind: "image", folder: "Árvores" },
+        { kind: "video", folder: "Ignorar" }
+      ]
+    )
+  );
+  assert.deepEqual(names, ["Árvores", "Objetos", "Personagens"]);
+
+  const rect = computeCropDrawRect(1000, 1000, 280, 420, 1, 10, -20);
+  assert.equal(Math.round(rect.w), 420);
+  assert.equal(Math.round(rect.h), 420);
+  assert.equal(Math.round(rect.x), -60);
+  assert.equal(Math.round(rect.y), -20);
+});
+
+test("campaign system helpers normalize and label Ordem II and D&D 2024", () => {
+  assert.equal(normalizeClientCampaignSystem("dnd_2024"), "dnd_2024");
+  assert.equal(normalizeClientCampaignSystem("ordem_v2"), "ordem_v2");
+  assert.equal(normalizeClientCampaignSystem("unknown"), "ordem_v2");
+  assert.equal(getCampaignSystemLabel("dnd_2024"), "D&D 2024");
+  assert.equal(getCampaignSystemLabel("ordem_v2"), "Ordem Paranormal II");
+});
+
+test("D&D 2024 ability modifiers, proficiency, point buy, and derived stats compute accurately", () => {
+  assert.equal(dndAbilityModifier(8), -1);
+  assert.equal(dndAbilityModifier(10), 0);
+  assert.equal(dndAbilityModifier(15), 2);
+  assert.equal(dndAbilityModifier(18), 4);
+  assert.equal(formatSignedMod(3), "+3");
+  assert.equal(formatSignedMod(0), "+0");
+  assert.equal(formatSignedMod(-2), "-2");
+  assert.equal(dndProficiencyBonus(1), 2);
+  assert.equal(dndProficiencyBonus(5), 3);
+  assert.equal(dndProficiencyBonus(17), 6);
+
+  assert.equal(dndPointBuyCost({ FOR: 15, DES: 14, CON: 13, INT: 12, SAB: 10, CAR: 8 }), 27);
+  assert.ok(Number.isNaN(dndPointBuyCost({ FOR: 16, DES: 10, CON: 10, INT: 10, SAB: 10, CAR: 8 })));
+
+  const derived = computeDndSheetDerived(
+    {
+      level: 1,
+      classId: "barbaro",
+      originFeatId: "robusto",
+      abilityScores: { FOR: 15, DES: 14, CON: 14, INT: 8, SAB: 10, CAR: 10 },
+      abilityBonuses: { FOR: 2, DES: 0, CON: 1, INT: 0, SAB: 0, CAR: 0 },
+      skillProfs: ["Atletismo"]
+    },
+    {
+      classes: [{ id: "barbaro", hitDie: 12, saves: ["FOR", "CON"], spellcaster: null }],
+      skills: [{ key: "Atletismo", attr: "FOR" }, { key: "Furtividade", attr: "DES" }]
+    }
+  );
+  assert.equal(derived.finalScores.FOR, 17);
+  assert.equal(derived.mods.FOR, 3);
+  assert.equal(derived.mods.CON, 2);
+  assert.equal(derived.suggestedMaxHp, 16); // 12 + 2 CON + 2 Robusto
+  assert.equal(derived.suggestedAc, 14); // 10 + 2 DES + 2 CON
+  assert.equal(derived.skillBonuses.Atletismo, 5); // 3 FOR + 2 Prof
+  assert.equal(derived.skillBonuses.Furtividade, 2); // 2 DES
+  assert.equal(derived.spellSaveDc, null);
+
+  const caster = computeDndSheetDerived(
+    {
+      level: 1,
+      classId: "mago",
+      originFeatId: "alerta",
+      abilityScores: { FOR: 8, DES: 14, CON: 12, INT: 15, SAB: 10, CAR: 10 },
+      abilityBonuses: { FOR: 0, DES: 0, CON: 1, INT: 2, SAB: 0, CAR: 0 }
+    },
+    { classes: [{ id: "mago", hitDie: 6, saves: ["INT", "SAB"], spellcaster: { ability: "INT" } }], skills: [] }
+  );
+  assert.equal(caster.initiative, 4); // 2 DES + 2 Alerta
+  assert.equal(caster.spellSaveDc, 13); // 8 + 2 + 3
+  assert.equal(caster.spellAttackBonus, 5);
+});
+
+test("Ordem II derived vitals, hash route parsing, and spell filtering work properly", () => {
+  assert.equal(ordemDieMaxValue("d8"), 8);
+  assert.equal(ordemDieMaxValue("invalid"), 4);
+  const ordem = computeOrdemSheetDerived({
+    attrFisico: "d8",
+    attrMente: "d6",
+    attrEmocao: "d10",
+    nivelNex: "2 / 10%"
+  });
+  assert.equal(ordem.suggestedPvMax, 18); // 8 + 8 + 2
+  assert.equal(ordem.suggestedPdMax, 18); // 10 + 6 + 2
+
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(parseSheetRouteHash("#ficha/nova/classe"))),
+    { mode: "wizard", agentId: null, step: "classe" }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(parseSheetRouteHash("#ficha/nova"))),
+    { mode: "wizard", agentId: null, step: "conceito" }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(parseSheetRouteHash("#ficha/42"))),
+    { mode: "edit", agentId: 42, step: null }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(parseSheetRouteHash("#ficha/42/imprimir"))),
+    { mode: "print", agentId: 42, step: null }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(parseSheetRouteHash("#fichas"))),
+    { mode: "list", agentId: null, step: null }
+  );
+  assert.equal(parseSheetRouteHash("#outra-coisa"), null);
+
+  const sampleSpells = [
+    { name: "Bola de Fogo", level: 3, school: "Evocação", classes: ["Mago", "Feiticeiro"], conc: false, ritual: false, summary: "Explosão ígnea." },
+    { name: "Detectar Magia", level: 1, school: "Adivinhação", classes: ["Mago", "Clérigo"], conc: true, ritual: true, summary: "Auras mágicas." },
+    { name: "Bênção", level: 1, school: "Encantamento", classes: ["Clérigo"], conc: true, ritual: false, summary: "+1d4 em ataques." }
+  ];
+  assert.equal(filterDndSpells(sampleSpells, { level: "3" }).length, 1);
+  assert.equal(filterDndSpells(sampleSpells, { school: "adivinhacao", ritualOnly: true }).length, 1);
+  assert.equal(filterDndSpells(sampleSpells, { className: "clérigo", concentrationOnly: true }).length, 2);
+  assert.equal(filterDndSpells(sampleSpells, { query: "explosao" }).length, 1);
+});
+
+
