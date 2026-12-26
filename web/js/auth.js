@@ -54,7 +54,7 @@ var EscudoAuth = (() => {
     });
     const contentType = (res.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
     if (contentType !== "application/json") {
-      throw new Error(`O servidor respondeu sem JSON (${res.status}).`);
+      throw new Error(`Não foi possível conectar (${res.status}). Tente novamente.`);
     }
     const data = await res.json();
     if (!res.ok || !data.user || !data.token) {

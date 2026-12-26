@@ -128,8 +128,8 @@ function renderWorkspace() {
           </button>
         ` : ""}
         ${showEtapas ? `
-          <button class="pill-btn scene-action-pill ${!state.sceneRailCollapsed ? "active" : ""}" onclick="state.sceneRailCollapsed = !state.sceneRailCollapsed; renderWorkspace();" title="${state.sceneRailCollapsed ? "Exibir painel lateral de NPCs e Pistas" : "Ocultar painel lateral"}">
-            ${state.sceneRailCollapsed ? "Painel Lateral ▾" : "Painel Lateral ▴"}
+          <button class="pill-btn scene-action-pill ${!state.sceneRailCollapsed ? "active" : ""}" onclick="state.sceneRailCollapsed = !state.sceneRailCollapsed; renderWorkspace();" title="${state.sceneRailCollapsed ? "Mostrar painel de NPCs e Pistas" : "Ocultar painel de NPCs e Pistas"}">
+            ${state.sceneRailCollapsed ? "NPCs &amp; Pistas ▾" : "NPCs &amp; Pistas ▴"}
           </button>
         ` : ""}
       </div>
@@ -205,8 +205,8 @@ function renderWorkspace() {
         <section class="scene-main-column scene-npc-management">
           <div class="section-header-bar">
             <div class="section-title">
-              <span>NPCs & Ameaças da Cena</span>
-              <span class="badge danger mono">${sceneNpcs.length}</span>
+              <span>NPCs &amp; Ameaças da Cena</span>
+              <span class="mono" style="color:var(--text-muted); font-size:12.5px;">· ${sceneNpcs.length}</span>
             </div>
             ${!playerView ? `
               <button class="primary icon-btn" onclick="state.showNewNpcForm = !state.showNewNpcForm; renderWorkspace();">
@@ -362,7 +362,7 @@ function renderStepBlock(st, idx, totalSteps) {
   const isAddingPoi = !playerView && state.openAddPoiStepId === st.id;
   const activePoi = stepPois.find((p) => p.id === state.activePoiByStep[st.id]) || stepPois[0] || null;
   const isNarrationExpanded = state.expandedNarrationStepId === st.id;
-  const hasLongNarration = (st.narration || "").length > 180;
+  const hasLongNarration = (st.narration || "").length > 260;
   const hasInlineFormOpen = Boolean(
     isEditing ||
     isAddingPoi ||
@@ -381,14 +381,14 @@ function renderStepBlock(st, idx, totalSteps) {
     <div class="step-card ${st.completed ? "completed" : ""}">
       <div class="step-card-header">
         <div class="step-card-title-group">
-          <span class="badge primary mono">${idx + 1}/${totalSteps}</span>
+          <span class="step-counter-text mono">Etapa ${idx + 1}/${totalSteps}</span>
           <strong class="step-card-title" title="${esc(st.title)}">${esc(st.title)}</strong>
-          ${st.completed ? `<span class="badge success">✓ Concluída</span>` : ""}
+          ${st.completed ? `<span class="step-status-inline">· Concluída</span>` : ""}
         </div>
         ${!playerView ? `
           <div class="step-card-actions">
-            <button class="icon-btn" title="Mover Aba para Esquerda" ${idx === 0 ? "disabled" : ""} onclick="moveSceneStep(${st.id}, -1)">←</button>
-            <button class="icon-btn" title="Mover Aba para Direita" ${idx === totalSteps - 1 ? "disabled" : ""} onclick="moveSceneStep(${st.id}, 1)">→</button>
+            <button class="icon-btn" title="Mover etapa para esquerda" ${idx === 0 ? "disabled" : ""} onclick="moveSceneStep(${st.id}, -1)">←</button>
+            <button class="icon-btn" title="Mover etapa para direita" ${idx === totalSteps - 1 ? "disabled" : ""} onclick="moveSceneStep(${st.id}, 1)">→</button>
             <button class="icon-btn" onclick="toggleStepCompleted(${st.id}, ${st.completed ? 0 : 1})">
               ${st.completed ? "Reabrir" : "Concluir"}
             </button>
@@ -418,7 +418,7 @@ function renderStepBlock(st, idx, totalSteps) {
           ${st.narration ? `
             <div class="narration-script-card ${isNarrationExpanded ? "expanded" : ""}">
               <div class="narration-script-top">
-                <span class="narration-script-label">Narração para os Jogadores</span>
+                <span class="narration-script-label">Narração para os jogadores</span>
                 ${hasLongNarration ? `
                   <button class="narration-toggle-btn" onclick="toggleStepNarration(${st.id})">
                     ${isNarrationExpanded ? "Recolher" : "Ler completa"}
@@ -434,21 +434,25 @@ function renderStepBlock(st, idx, totalSteps) {
           <div class="step-pois-wrapper">
             ${(stepPois.length > 0 || !playerView) ? `
               <div class="poi-tabs-bar" role="tablist" aria-label="Pontos de interesse da etapa">
-                ${stepPois.map((p, poiIdx) => `
-                  <button
-                    class="poi-tab-btn ${activePoi && p.id === activePoi.id ? "active" : ""} ${p.discovered ? "discovered" : ""}"
-                    id="poi-tab-${st.id}-${p.id}"
-                    role="tab"
-                    aria-selected="${Boolean(activePoi && p.id === activePoi.id)}"
-                    aria-controls="poi-panel-${st.id}"
-                    onclick="selectPoiTab(${st.id}, ${p.id})"
-                    title="${esc(p.title)}"
-                  >
-                    <span class="mono step-tab-idx">${poiIdx + 1}</span>
-                    <span class="poi-tab-label">${esc(p.title)}</span>
-                    ${p.discovered ? `<span class="step-tab-check" aria-label="Inspecionado">✓</span>` : ""}
-                  </button>
-                `).join("")}
+                ${stepPois.map((p, poiIdx) => {
+                  const isHidden = Number(p.is_hidden) === 1;
+                  return `
+                    <button
+                      class="poi-tab-btn ${activePoi && p.id === activePoi.id ? "active" : ""} ${p.discovered ? "discovered" : ""}"
+                      id="poi-tab-${st.id}-${p.id}"
+                      role="tab"
+                      aria-selected="${Boolean(activePoi && p.id === activePoi.id)}"
+                      aria-controls="poi-panel-${st.id}"
+                      onclick="selectPoiTab(${st.id}, ${p.id})"
+                      title="${esc(p.title)}${isHidden ? " (oculto dos jogadores)" : ""}"
+                    >
+                      <span class="mono step-tab-idx">${poiIdx + 1}</span>
+                      <span class="poi-tab-label">${esc(p.title)}</span>
+                      ${isHidden ? `<span class="poi-tab-hidden-dot" title="Oculto dos jogadores">◌</span>` : ""}
+                      ${p.discovered ? `<span class="step-tab-check" aria-label="Inspecionado">✓</span>` : ""}
+                    </button>
+                  `;
+                }).join("")}
                 ${!playerView ? `
                   <button
                     class="poi-tab-add-btn ${isAddingPoi ? "active" : ""}"

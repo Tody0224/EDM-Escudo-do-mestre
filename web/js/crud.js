@@ -628,7 +628,7 @@ async function downloadCampaignJsonFile(includePortraits = false) {
     media.kind === "video" && state.scenes.some((scene) =>
       scene.id === media.scene_id && scene.campaign_id === state.activeCampaignId
     )
-  ) && !confirm("Os vídeos não são incluídos no backup JSON. Eles permanecem neste computador e precisarão ser adicionados novamente na campanha importada. Continuar?")) {
+  ) && !confirm("Os vídeos não são incluídos no arquivo exportado. Eles permanecem salvos apenas nesta mesa e precisarão ser adicionados novamente após importar. Continuar?")) {
     return null;
   }
   let boardAssets = {};
@@ -659,7 +659,7 @@ async function downloadCampaignJsonFile(includePortraits = false) {
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_|_$/g, "") || "campanha";
 
-  const suffix = includePortraits ? "_backup_completo" : "_ia";
+  const suffix = includePortraits ? "_completo" : "_texto";
   const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -690,7 +690,6 @@ function showCampaignJsonModal(mode, initialText) {
   const isExport = mode === "export";
   const byteSize = initialText ? new Blob([initialText]).size : 0;
   const kbLabel = (byteSize / 1024).toFixed(1);
-  const estTokens = Math.round(initialText.length / 3.8);
 
   const modal = document.createElement("div");
   modal.id = "campaignJsonModal";
@@ -713,20 +712,17 @@ function showCampaignJsonModal(mode, initialText) {
         border-bottom: 1px solid var(--border);
         display: flex; justify-content: space-between; align-items: center; gap: 10px;
       ">
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span class="badge primary mono">JSON</span>
-          <strong style="font-size: 16.5px;">
-            ${isExport ? `Campanha Exportada para IA (${kbLabel} KB • ~${estTokens.toLocaleString("pt-BR")} tokens)` : "Importar Campanha de JSON"}
-          </strong>
-        </div>
-        <button class="icon-btn" onclick="$('campaignJsonModal').remove()">✕</button>
+        <strong style="font-size: 16.5px;">
+          ${isExport ? `Exportar Campanha (${kbLabel} KB)` : "Importar Campanha"}
+        </strong>
+        <button class="icon-btn" onclick="$('campaignJsonModal').remove()" aria-label="Fechar janela">✕</button>
       </div>
 
       <div style="padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;">
         <p style="font-size: 13.5px; color: var(--text-muted); line-height: 1.5;">
           ${isExport
-            ? "O arquivo .json enxuto (sem retratos em Base64 nem campos vazios) já foi baixado. Copie o conteúdo abaixo para colar direto na sua IA sem estourar o limite de contexto."
-            : "Selecione um arquivo .json do seu computador ou cole diretamente o JSON gerado pela IA na caixa abaixo para criar a campanha completa no sistema."}
+            ? "O arquivo de texto da campanha já foi baixado. Se quiser incluir também os mapas e retratos dos personagens, use o botão abaixo."
+            : "Selecione um arquivo de campanha salvo no seu computador ou cole o conteúdo abaixo para criar a campanha na sua mesa."}
         </p>
 
         ${!isExport ? `
@@ -740,7 +736,7 @@ function showCampaignJsonModal(mode, initialText) {
           rows="16"
           class="mono"
           style="font-size: 12.5px; line-height: 1.45; resize: vertical;"
-          placeholder='Cole aqui o JSON da campanha (ex: { "campaign": { "name": "Minha Campanha", "scenes": [...] } })'
+          placeholder="Cole aqui o conteúdo do arquivo da campanha para importar..."
         >${esc(initialText)}</textarea>
       </div>
 
@@ -750,8 +746,8 @@ function showCampaignJsonModal(mode, initialText) {
         display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap;
       ">
         ${isExport ? `
-          <button onclick="downloadCampaignJsonFile(true)" title="Inclui retratos, mapas e imagens; vídeos e áudios não são incluídos">↓ Backup completo (sem vídeos e áudios)</button>
-          <button class="primary" onclick="copyExportedCampaignJson()">Copiar JSON para IA</button>
+          <button onclick="downloadCampaignJsonFile(true)" title="Inclui mapas, retratos e imagens (vídeos e áudios não vão no arquivo)">↓ Salvar com mapas e retratos</button>
+          <button class="primary" onclick="copyExportedCampaignJson()">Copiar texto</button>
           <button onclick="$('campaignJsonModal').remove()">Fechar</button>
         ` : `
           <button onclick="$('campaignJsonModal').remove()">Cancelar</button>
@@ -769,7 +765,7 @@ function copyExportedCampaignJson() {
   if (!ta) return;
   ta.select();
   navigator.clipboard.writeText(ta.value).then(() => {
-    alert("JSON enxuto da campanha copiado para a área de transferência!");
+    alert("Conteúdo da campanha copiado!");
   });
 }
 
@@ -896,20 +892,20 @@ function remapImportedTermoGames(termoGames, testIdMap) {
 async function submitImportCampaignJson() {
   const ta = $("campaignJsonTextarea");
   if (!ta || !ta.value.trim()) {
-    alert("Cole um JSON válido ou selecione um arquivo .json antes de importar.");
+    alert("Selecione um arquivo ou cole o conteúdo da campanha antes de importar.");
     return;
   }
 
   let parsed;
   try {
     parsed = JSON.parse(ta.value.trim());
-  } catch (err) {
-    alert("Erro de sintaxe no JSON: " + err.message);
+  } catch {
+    alert("Não foi possível ler este arquivo. Verifique se o conteúdo está completo e no formato correto.");
     return;
   }
 
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    alert("O JSON da campanha deve conter um objeto.");
+    alert("O arquivo da campanha parece incompleto ou em formato inválido.");
     return;
   }
   const importCampaign =
@@ -917,7 +913,7 @@ async function submitImportCampaignJson() {
       ? parsed.campaign
       : parsed;
   if (Array.isArray(importCampaign)) {
-    alert("A seção da campanha no JSON deve ser um objeto.");
+    alert("Os dados da campanha precisam estar em um formato válido.");
     return;
   }
   try {
@@ -1249,7 +1245,7 @@ function initAuthPortal() {
       await loadAllData();
     } catch (error) {
       if (gen !== syncGeneration) return;
-      showAuthGate(true, error.message || "Falha ao autenticar sessão no servidor.");
+      showAuthGate(true, error.message || "Não foi possível entrar. Tente novamente.");
     }
   });
 }

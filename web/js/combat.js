@@ -624,14 +624,14 @@ function renderCombatantRowHtml(p, idx, isTurnActive) {
   const pdPct = p.pdMax > 0 ? Math.max(0, Math.min(100, Math.round((p.pdCurrent / p.pdMax) * 100))) : 0;
   const isDown = p.hpCurrent <= 0;
 
-  const typeBadge = p.sourceType === "agent"
-    ? `<span class="badge info mono">PLAYER</span>`
-    : p.role === "Aliado"
-      ? `<span class="badge success mono">ALIADO</span>`
-      : `<span class="badge danger mono">${esc(p.role.toUpperCase())}</span>`;
+  const roleParts = [
+    p.sourceType === "agent" ? "Player" : p.role,
+    p.element && p.element !== "Nenhum" && p.element !== "Ordem" ? p.element : "",
+    p.rd > 0 ? `RD ${p.rd}` : ""
+  ].filter(Boolean);
 
   return `
-    <div class="combat-row ${isTurnActive ? "active-turn" : ""} ${isDown ? "downed" : ""}" style="border-left-color: ${esc(p.accent)};">
+    <div class="combat-row ${isTurnActive ? "active-turn" : ""} ${isDown ? "downed" : ""}">
       <!-- Coluna 1: Iniciativa & Ordem Geral -->
       <div class="combat-init-box">
         <span class="combat-order-num mono" title="Ordem geral na rodada">#${idx + 1}</span>
@@ -650,12 +650,11 @@ function renderCombatantRowHtml(p, idx, isTurnActive) {
 
       <!-- Coluna 2: Identificação & Condições -->
       <div class="combat-identity-col">
-        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+          <span class="combat-accent-swatch" style="background:${esc(p.accent)};" aria-hidden="true"></span>
           ${isTurnActive ? `<span class="combat-active-tag mono">▶ TURNO</span>` : ""}
-          ${typeBadge}
-          ${p.element && p.element !== "Nenhum" && p.element !== "Ordem" ? `<span class="badge violet mono">${esc(p.element)}</span>` : ""}
-          ${p.rd > 0 ? `<span class="badge mono">RD ${p.rd}</span>` : ""}
           <strong class="combat-name">${esc(p.name)}</strong>
+          <span class="combat-meta-inline mono">${esc(roleParts.join(" · "))}</span>
         </div>
 
         ${p.note ? `<div class="combat-note">${esc(p.note)}</div>` : ""}

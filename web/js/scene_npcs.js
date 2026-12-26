@@ -108,7 +108,7 @@ function renderSceneNpcRailPanelHtml(sceneNpcs, visibleNpcs, activeStep) {
     <div class="scene-rail-pane-header">
       <div class="scene-npc-rail-title">
         <strong>${activeStep ? "NPCs da etapa" : "NPCs da cena"}</strong>
-        <span class="badge danger mono">${visibleNpcs.length}</span>
+        <span class="mono" style="color:var(--text-muted); font-size:11.5px;">· ${visibleNpcs.length}</span>
       </div>
       <div class="scene-rail-pane-actions">
         ${!playerView ? `
@@ -147,7 +147,7 @@ function renderSceneItemsRailPanelHtml(sceneItems, poiById, stepById, activeStep
     <div class="scene-rail-pane-header">
       <div class="scene-npc-rail-title">
         <strong>Pistas &amp; Itens</strong>
-        <span class="badge warning mono">${sceneItems.length}</span>
+        <span class="mono" style="color:var(--text-muted); font-size:11.5px;">· ${sceneItems.length}</span>
       </div>
     </div>
 
@@ -178,7 +178,7 @@ function renderSceneItemQuickCardHtml(item, poi, step) {
     <article class="scene-item-quick-card ${meta.cls} ${item.collected ? "collected" : ""}">
       <div class="scene-item-quick-top">
         <strong class="scene-item-quick-title" title="${esc(item.name)}">${esc(item.name)}</strong>
-        <span class="badge ${meta.badgeCls}">${esc(item.category)}</span>
+        <span class="scene-item-quick-cat">${esc(item.category)}</span>
       </div>
       <div class="scene-item-quick-sub">
         <span class="scene-item-quick-location" title="${esc(locationText)}">${esc(locationText)}</span>
@@ -216,7 +216,7 @@ function renderNpcQuickCardHtml(n) {
     <article class="npc-quick-card">
       <div class="npc-quick-card-title">
         <strong title="${esc(n.name)}">${esc(n.name)}</strong>
-        <span class="badge ${roleBadgeCls}">${esc(n.role)}</span>
+        <span class="npc-quick-role ${roleBadgeCls}">${esc(n.role)}</span>
       </div>
       ${n.location ? `<div class="npc-quick-location" title="${esc(n.location)}">${esc(n.location)}</div>` : ""}
       ${playerView
@@ -351,19 +351,18 @@ function renderNpcCardHtml(n) {
   const isEditing = !playerView && state.editingNpcId === n.id;
 
   const roleCls = n.role === "Aliado" ? "role-aliado" : n.role === "Neutro" ? "role-neutro" : "role-inimigo";
-  const roleBadgeCls = n.role === "Inimigo" || n.role === "Criatura" ? "danger" : n.role === "Aliado" ? "success" : "warning";
   const hpPct = n.hp_max > 0 ? Math.max(0, Math.min(100, Math.round((n.hp_current / n.hp_max) * 100))) : 0;
   const pdPct = n.pd_max > 0 ? Math.max(0, Math.min(100, Math.round((n.pd_current / n.pd_max) * 100))) : 0;
+  const npcMeta = typeof formatNpcMetaText === "function"
+    ? formatNpcMetaText(n, playerView)
+    : [n.role, n.element && n.element !== "Nenhum" ? n.element : "", !playerView ? `RD ${n.rd || 0}` : "", n.location].filter(Boolean).join(" · ");
 
   return `
     <div class="npc-dossier-card ${roleCls}" id="npc-card-${n.id}">
       <div class="npc-dossier-header">
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div class="npc-dossier-title-group">
           <strong class="npc-dossier-name">${esc(n.name)}</strong>
-          <span class="badge ${roleBadgeCls}">${esc(n.role)}</span>
-          ${n.element && n.element !== "Nenhum" ? `<span class="badge violet">${esc(n.element)}</span>` : ""}
-          ${!playerView ? `<span class="badge mono">RD ${n.rd}</span>` : ""}
-          ${n.location ? `<span class="badge info">Local: ${esc(n.location)}</span>` : ""}
+          ${npcMeta ? `<div class="npc-dossier-meta">${esc(npcMeta)}</div>` : ""}
         </div>
         ${!playerView ? `
           <div style="display:flex; gap:6px;">
@@ -375,9 +374,7 @@ function renderNpcCardHtml(n) {
 
       <div class="npc-dossier-body">
         ${n.description ? `
-          <div class="poi-description" style="margin-bottom:10px; padding:8px 11px; background:var(--surface-alt); border-left:3px solid var(--border-accent); border-radius:6px;">
-            <strong>Descrição:</strong> ${esc(n.description)}
-          </div>
+          <p class="npc-description-note">${esc(n.description)}</p>
         ` : ""}
 
         ${!playerView ? `
@@ -411,16 +408,14 @@ function renderNpcCardHtml(n) {
             </div>
           </div>
 
-          <div style="font-size:14px; display:flex; flex-wrap:wrap; gap:7px; align-items:center;">
-            <span class="badge mono">FÍS d${n.attr_fisico || 4}</span>
-            <span class="badge mono">MEN d${n.attr_mente || 4}</span>
-            <span class="badge mono">EMO d${n.attr_emocao || 4}</span>
-            <span style="color:var(--text-muted); margin-left:4px;">| Perícias (&gt;d4):</span>
+          <div class="npc-stats-line">
+            <span class="mono">FÍS d${n.attr_fisico || 4} · MEN d${n.attr_mente || 4} · EMO d${n.attr_emocao || 4}</span>
+            <span style="color:var(--text-muted);">|</span>
             ${trainedSkills.length ? trainedSkills.map(s => {
               const attrVal = s.attr === "Físico" ? (n.attr_fisico || 4) : s.attr === "Mente" ? (n.attr_mente || 4) : (n.attr_emocao || 4);
               const skillVal = skills[s.key];
-              return `<span class="badge primary mono skill-badge-btn" title="Clique para rolar ${esc(n.name)}: ${s.key}" onclick="rollNpcSkillById(${n.id}, '${s.key}', ${attrVal}, ${skillVal})">${s.key} d${skillVal}</span>`;
-            }).join("") : `<span style="font-size:13.5px; color:var(--text-muted);">Todas em d4</span>`}
+              return `<button type="button" class="icon-btn mono" style="padding:2px 7px; font-size:11.5px;" title="Clique para rolar ${esc(n.name)}: ${s.key}" onclick="rollNpcSkillById(${n.id}, '${s.key}', ${attrVal}, ${skillVal})">${s.key} d${skillVal}</button>`;
+            }).join("") : `<span style="font-size:12.5px; color:var(--text-muted);">Todas em d4</span>`}
           </div>
         ` : ""}
 

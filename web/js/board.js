@@ -4,6 +4,7 @@
 let boardDragState = null;
 let boardPanState = null;
 let boardOverviewPanState = null;
+let boardRulerDragState = null;
 let boardLastDragAt = 0;
 let boardMapGridScale = 1;
 const boardTokenBaseSize = 60;
@@ -46,7 +47,11 @@ function getBoardGridStep(scene, zoom = state.boardZoom) {
 
 function openSceneBoard(sceneId, preserveHistory = false) {
   if (!preserveHistory) state.boardSceneHistory = [];
-  if (state.boardSceneId !== sceneId) state.boardZoom = 1;
+  if (state.boardSceneId !== sceneId) {
+    state.boardZoom = 1;
+    state.boardRulerStart = null;
+    state.boardRulerCurrent = null;
+  }
   state.boardSceneId = sceneId;
   state.boardPresentationStatus = "";
   state.activeSceneId = sceneId;
@@ -145,6 +150,8 @@ function showBoardOverview() {
   state.boardMode = "overview";
   state.boardSelection = null;
   state.boardContextMenu = null;
+  state.boardRulerStart = null;
+  state.boardRulerCurrent = null;
   renderBoardWorkspace();
 }
 
@@ -488,20 +495,20 @@ function renderSceneBoard(scene) {
   const previousScenes = getPreviousBoardScenes(scene.id);
 
   const playerView = boardIsPlayerView();
+  const diorama = Boolean(state.boardDioramaMode);
   const activeTab = playerView && !["sound", "dice"].includes(state.boardToolbarTab)
     ? null
     : state.boardToolbarTab;
 
   main.innerHTML = `
-    <section class="board-workspace board-scene-workspace">
+    <section class="board-workspace board-scene-workspace ${diorama ? "is-diorama" : ""}">
       <header class="board-toolbar board-map-toolbar ${state.boardToolbarCollapsed ? "is-collapsed" : ""}">
         ${state.boardToolbarCollapsed ? `
-          <div class="board-toolbar-compact-title">MAPA DA CENA · ${esc(scene.title)}</div>
+          <div class="board-toolbar-compact-title">${esc(scene.title)}</div>
           <button type="button" class="board-toolbar-expand" onclick="toggleBoardToolbar()" aria-label="Mostrar controles do mapa" title="Mostrar controles do mapa">☰</button>
         ` : `
           <div class="board-map-heading">
             <button class="board-back-button" onclick="showBoardOverview()">← Visão geral</button>
-            <div class="board-eyebrow">MAPA DA CENA</div>
             <h2 title="${esc(scene.title)}">${esc(scene.title)}</h2>
           </div>
           <div class="board-map-toolbar-content">
@@ -517,7 +524,7 @@ function renderSceneBoard(scene) {
                 ${!playerView ? `
                   <button type="button" data-board-toolbar-tab="grid" aria-pressed="${activeTab === "grid"}" onclick="setBoardToolbarTab('grid')">Grade</button>
                 ` : ""}
-                <button type="button" data-board-toolbar-tab="dice" aria-pressed="${activeTab === "dice"}" onclick="setBoardToolbarTab('dice')">Rolagem de dados</button>
+                <button type="button" data-board-toolbar-tab="dice" aria-pressed="${activeTab === "dice"}" onclick="setBoardToolbarTab('dice')">Rolagem</button>
               </div>
               ${!playerView ? `<button class="icon-btn board-game-toggle" onclick="toggleBoardGameMode()">Modo jogo</button>` : ""}
               <button type="button" class="board-panel-collapse board-toolbar-collapse" onclick="toggleBoardToolbar()" aria-label="Recolher controles do mapa" title="Recolher controles"><span class="board-icon-chevron" aria-hidden="true"></span></button>
@@ -630,46 +637,48 @@ function renderSceneBoard(scene) {
 
       <div class="board-map-layout">
         <div class="board-map-main">
-          <div class="board-map-scroll" onwheel="handleBoardMapWheel(event)" onpointerdown="startBoardMapPan(event)">
-            <div id="boardMapCanvas" class="board-map-canvas">
+          <div class="board-map-scroll ${state.boardRulerActive ? "ruler-active" : ""}" onwheel="handleBoardMapWheel(event)" onpointerdown="startBoardMapPan(event)">
+            <div id="boardMapCanvas" class="board-map-canvas ${diorama ? "is-diorama" : ""}">
               ${scene.grid_enabled ? `<div class="board-map-grid" aria-hidden="true"></div>` : ""}
               <div
                 id="boardMapStage"
-                class="board-map-stage"
+                class="board-map-stage ${diorama ? "is-diorama" : ""} ${scene.grid_enabled ? "has-grid" : ""}"
                 style="--board-grid-size:${Number(scene.grid_size) || 48}px;--board-token-size:${boardTokenBaseSize}px;--board-marker-size:32px;"
               >
                 ${image ? `
                   <img id="boardMapImage" class="board-map-image" src="${esc(image)}" alt="Mapa de ${esc(scene.title)}" onload="fitBoardMapImage()" />
                 ` : assets.error ? `
                   <div class="board-map-placeholder board-map-error">
-                    <strong>Falha ao carregar os arquivos do mapa</strong>
+                    <strong>Falha ao carregar o mapa</strong>
                     <small>${esc(assets.error)}</small>
                     <button class="icon-btn" onclick="retryBoardSceneAssets(${scene.id})">Tentar novamente</button>
                   </div>
                 ` : assets.loading || scene.has_map ? `
                   <div class="board-map-placeholder">
                     <span class="board-map-loading"></span>
-                    <strong>Carregando mapa e imagens dos tokens...</strong>
+                    <strong>Carregando mapa e retratos...</strong>
                   </div>
                 ` : `
                   <div class="board-map-placeholder">
                     <span>◇</span>
                     <strong>Mapa ainda não definido</strong>
-                    <small>Carregue um mapa PNG, JPEG ou WebP de até 4 MB.</small>
+                    <small>Escolha um mapa em PNG, JPEG ou WebP (até 4 MB).</small>
                   </div>
                 `}
                 ${tokens.map((token) => renderBoardToken(token)).join("")}
                 ${markers.map((marker) => renderBoardMarker(marker)).join("")}
+                ${renderBoardRulerOverlay(scene)}
               </div>
             </div>
           </div>
           <div class="board-map-controls">
-            <div class="board-zoom-controls" role="group" aria-label="Zoom do mapa">
+            <div class="board-zoom-controls" role="group" aria-label="Controles de visualização do mapa">
               <button type="button" onclick="zoomBoardMap(-0.15)" aria-label="Diminuir zoom" title="Diminuir zoom">−</button>
               <span id="boardZoomLabel">100%</span>
               <button type="button" onclick="zoomBoardMap(0.15)" aria-label="Aumentar zoom" title="Aumentar zoom">+</button>
               <button type="button" onclick="resetBoardMapZoom()" title="Ajustar mapa à tela">Ajustar</button>
-              <button type="button" class="${state.boardRulerActive ? "active" : ""}" onclick="toggleBoardRuler()" title="Ferramenta de régua">Régua</button>
+              <button type="button" class="${state.boardRulerActive ? "active" : ""}" aria-pressed="${Boolean(state.boardRulerActive)}" onclick="toggleBoardRuler()" title="Medir distâncias no mapa">Régua</button>
+              <button type="button" class="${diorama ? "active-diorama" : ""}" aria-pressed="${diorama}" onclick="toggleBoardDiorama()" title="Alternar visão Maquete 2.5D">Maquete</button>
             </div>
             ${renderBoardPlayerDrawer(scene)}
             ${state.boardGameMode ? `
@@ -685,6 +694,7 @@ function renderSceneBoard(scene) {
     </section>
   `;
   fitBoardMapImage();
+  refreshBoardRulerOverlay();
   const nextScroll = main.querySelector(".board-map-scroll");
   nextScroll.dataset.sceneId = String(scene.id);
   const nextStage = main.querySelector("#boardMapStage");
@@ -713,7 +723,7 @@ function renderBoardSoundPanel(overview = false) {
           <label for="boardSoundFile">Áudio MP3, WAV, OGG ou M4A</label>
           <input id="boardSoundFile" type="file" accept=".mp3,.wav,.ogg,.m4a,audio/mpeg,audio/wav,audio/ogg,audio/mp4" />
           <button type="button" class="board-wide-button" onclick="addCampaignSound()">+ Salvar áudio</button>
-          <p class="board-muted">Toque várias faixas ao mesmo tempo. Os áudios ficam nesta campanha e não acompanham o backup JSON.</p>
+          <p class="board-muted">Toque várias faixas ao mesmo tempo. Os áudios ficam salvos apenas nesta campanha.</p>
         ` : `<p class="board-muted">Reproduza e ajuste o volume das trilhas liberadas pelo Mestre.</p>`}
         ${sounds.map((sound) => {
           const player = boardSoundPlayers.get(sound.id);
@@ -872,6 +882,15 @@ function renderBoardDieOptions(selected) {
     .join("");
 }
 
+function getBoardDioramaZIndex(yPct, selected = false, isMarker = false) {
+  if (typeof computeDioramaTokenDepth === "function") {
+    return computeDioramaTokenDepth(yPct, selected, isMarker);
+  }
+  const clamped = Number.isFinite(Number(yPct)) ? Math.max(0, Math.min(100, Number(yPct))) : 50;
+  const baseDepth = 10 + Math.round(clamped * 2) + (isMarker ? 1 : 0);
+  return selected ? baseDepth + 300 : baseDepth;
+}
+
 function renderBoardToken(token) {
   const entity = token.entity_type === "agent"
     ? state.agents.find((agent) => agent.id === token.entity_id)
@@ -890,21 +909,26 @@ function renderBoardToken(token) {
   const selected = state.boardSelection?.type === "token" &&
     state.boardSelection.id === token.id;
   const locked = Number(token.locked) === 1;
+  const hidden = Number(token.is_hidden) === 1;
   const imagePos = token.image_position || "center";
+  const depthStyle = state.boardDioramaMode
+    ? `z-index:${getBoardDioramaZIndex(token.y, selected, false)};`
+    : "";
   return `
     <button
-      class="board-token ${selected ? "selected" : ""} ${locked ? "is-locked" : ""}"
-      style="left:${token.x}%;top:${token.y}%;"
+      class="board-token ${selected ? "selected" : ""} ${locked ? "is-locked" : ""} ${hidden ? "is-hidden" : ""}"
+      style="left:${token.x}%;top:${token.y}%;${depthStyle}"
       data-board-kind="token"
       data-board-id="${token.id}"
       onpointerdown="startBoardElementDrag(event, 'token', ${token.id})"
       onclick="selectBoardToken(event, ${token.id})"
       oncontextmenu="openBoardContextMenu(event, 'token', ${token.id})"
-      title="${esc(entity.name)}${locked ? " · posição travada" : ""}"
+      title="${esc(entity.name)}${locked ? " · posição travada" : ""}${hidden ? " · oculto dos jogadores" : ""}"
     >
       ${image
         ? `<img src="${esc(image)}" alt="" draggable="false" style="object-position: ${esc(imagePos)};" />`
         : `<span>${esc(initials)}</span>`}
+      ${hidden ? `<span class="board-hidden-badge" aria-hidden="true">◌</span>` : ""}
       ${locked ? `<span class="board-lock-badge" aria-hidden="true">🔒</span>` : ""}
       <small>${esc(entity.name)}</small>
     </button>
@@ -917,19 +941,24 @@ function renderBoardMarker(marker) {
   const selected = state.boardSelection?.type === "marker" &&
     state.boardSelection.id === marker.id;
   const locked = Number(marker.locked) === 1;
+  const hidden = Number(marker.is_hidden) === 1;
+  const depthStyle = state.boardDioramaMode
+    ? `z-index:${getBoardDioramaZIndex(marker.y, selected, true)};`
+    : "";
   return `
     <button
-      class="board-marker ${selected ? "selected" : ""} ${locked ? "is-locked" : ""} marker-${marker.target_type}"
-      style="left:${marker.x}%;top:${marker.y}%;"
+      class="board-marker ${selected ? "selected" : ""} ${locked ? "is-locked" : ""} ${hidden ? "is-hidden" : ""} marker-${marker.target_type}"
+      style="left:${marker.x}%;top:${marker.y}%;${depthStyle}"
       data-board-kind="marker"
       data-board-id="${marker.id}"
       onpointerdown="startBoardElementDrag(event, 'marker', ${marker.id})"
       onclick="selectBoardMarker(event, ${marker.id})"
       oncontextmenu="openBoardContextMenu(event, 'marker', ${marker.id})"
-      title="${esc(marker.label || details.title)}${locked ? " · posição travada" : ""}"
+      title="${esc(marker.label || details.title)}${locked ? " · posição travada" : ""}${hidden ? " · oculto dos jogadores" : ""}"
       aria-label="${esc(marker.label || details.title)}"
     >
       <span>${marker.target_type === "scene" ? "↗" : marker.target_type === "poi" ? "⌖" : "✦"}</span>
+      ${hidden ? `<span class="board-hidden-badge" aria-hidden="true">◌</span>` : ""}
       ${locked ? `<span class="board-lock-badge" aria-hidden="true">🔒</span>` : ""}
       <small>${esc(marker.label || details.title)}</small>
     </button>
@@ -1017,7 +1046,7 @@ async function toggleBoardElementLock(kind, id) {
 }
 
 function selectBoardToken(event, tokenId) {
-  if (state.boardGameMode) return;
+  if (state.boardGameMode || state.boardRulerActive) return;
   if (Date.now() - boardLastDragAt < 300) return;
   event.stopPropagation();
   state.boardSelection = { type: "token", id: tokenId };
@@ -1025,7 +1054,7 @@ function selectBoardToken(event, tokenId) {
 }
 
 function selectBoardMarker(event, markerId) {
-  if (state.boardGameMode) return;
+  if (state.boardGameMode || state.boardRulerActive) return;
   if (Date.now() - boardLastDragAt < 300) return;
   event.stopPropagation();
   state.boardSelection = { type: "marker", id: markerId };
@@ -1033,7 +1062,7 @@ function selectBoardMarker(event, markerId) {
 }
 
 function startBoardElementDrag(event, kind, id) {
-  if (state.boardGameMode || event.button !== 0) return;
+  if (state.boardGameMode || state.boardRulerActive || event.button !== 0) return;
   if (kind === "marker" && boardIsPlayerView()) return;
   const table = kind === "token" ? "board_tokens" : "board_markers";
   const record = state[table].find((entry) => entry.id === id);
@@ -1049,6 +1078,14 @@ function startBoardElementDrag(event, kind, id) {
 }
 
 function startBoardMapPan(event) {
+  if (
+    event.button === 0 &&
+    state.boardRulerActive &&
+    !event.target.closest(".board-map-controls, .board-map-toolbar, input, label, select")
+  ) {
+    startBoardRuler(event);
+    return;
+  }
   if (
     event.button !== 0 ||
     event.target.closest(".board-map-controls, button, input, label, select")
@@ -1097,27 +1134,34 @@ function moveBoardElement(event) {
     if (Math.abs(event.movementX) + Math.abs(event.movementY) > 1) drag.moved = true;
     return;
   }
-  const rect = drag.stage.getBoundingClientRect();
-  const stageWidth = drag.stage.clientWidth;
-  const stageHeight = drag.stage.clientHeight;
+  const rect = drag.stage.getBoundingClientRect?.() || { left: 0, top: 0, width: 0, height: 0 };
+  const stageWidth = Math.max(1, rect.width > 0 ? rect.width : drag.stage.clientWidth);
+  const stageHeight = Math.max(1, rect.height > 0 ? rect.height : drag.stage.clientHeight);
   const scene = state.scenes.find((entry) => entry.id === state.boardSceneId);
   let pixelX = Math.max(
     0,
-    Math.min(stageWidth, event.clientX - rect.left - drag.stage.clientLeft)
+    Math.min(stageWidth, event.clientX - rect.left - (drag.stage.clientLeft || 0))
   );
   let pixelY = Math.max(
     0,
-    Math.min(stageHeight, event.clientY - rect.top - drag.stage.clientTop)
+    Math.min(stageHeight, event.clientY - rect.top - (drag.stage.clientTop || 0))
   );
   if (scene?.snap_to_grid && Number(scene.grid_size) > 0) {
     const gridSize = getBoardGridStep(scene);
-    pixelX = Math.round(pixelX / gridSize) * gridSize;
-    pixelY = Math.round(pixelY / gridSize) * gridSize;
+    const gridScaleY = drag.stage.clientHeight > 0 ? stageHeight / drag.stage.clientHeight : 1;
+    const gridScaleX = drag.stage.clientWidth > 0 ? stageWidth / drag.stage.clientWidth : 1;
+    const stepX = Math.max(1, gridSize * gridScaleX);
+    const stepY = Math.max(1, gridSize * gridScaleY);
+    pixelX = Math.round(pixelX / stepX) * stepX;
+    pixelY = Math.round(pixelY / stepY) * stepY;
   }
   const x = Math.max(0, Math.min(100, (pixelX / stageWidth) * 100));
   const y = Math.max(0, Math.min(100, (pixelY / stageHeight) * 100));
   drag.node.style.left = `${x}%`;
   drag.node.style.top = `${y}%`;
+  if (state.boardDioramaMode) {
+    drag.node.style.zIndex = String(getBoardDioramaZIndex(y, true, drag.kind === "marker"));
+  }
   drag.nextX = x;
   drag.nextY = y;
   if (Math.abs(event.movementX) + Math.abs(event.movementY) > 1) drag.moved = true;
@@ -1238,7 +1282,7 @@ async function deleteBoardRecord(table, id) {
 
 function sendBoardPresentation(action, extra = {}, { optionalReceiver = false } = {}) {
   if (!boardSyncChannel) {
-    const message = "A sincronização com o modo jogo não está disponível neste navegador.";
+    const message = "A janela de jogo não está disponível neste navegador.";
     setBoardPresentationStatus(message);
     if (!optionalReceiver) alert(message);
     return;
@@ -1296,8 +1340,8 @@ function acknowledgeBoardPresentation(message) {
       setBoardPresentationStatus(message.error);
       return;
     }
-    setBoardPresentationStatus("Falha na transmissão.");
-    alert(`Não foi possível apresentar no modo jogo: ${message.error}`);
+    setBoardPresentationStatus("Falha ao enviar para a janela de jogo.");
+    alert(`Não foi possível apresentar na janela de jogo: ${message.error}`);
     return;
   }
   if (request.action === "video-control" && state.boardVideoPlayback?.needsUserGesture) return;
@@ -1856,6 +1900,7 @@ function fitBoardMapImage() {
   stage.style.setProperty("--board-marker-icon-size", `${15 * zoom}px`);
   const zoomLabel = $("boardZoomLabel");
   if (zoomLabel) zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+  refreshBoardRulerOverlay();
 }
 
 function centerBoardMapViewport() {
@@ -2167,6 +2212,16 @@ window.addEventListener("keydown", (event) => {
     closeBoardContextMenu();
     return;
   }
+  if (event.key === "Escape" && state.viewMode === "board" && state.boardRulerActive) {
+    if (state.boardRulerStart || state.boardRulerCurrent) {
+      state.boardRulerStart = null;
+      state.boardRulerCurrent = null;
+      refreshBoardRulerOverlay();
+    } else {
+      toggleBoardRuler();
+    }
+    return;
+  }
   handleBoardTokenArrowKeys(event);
   if (
     event.key === "Escape" &&
@@ -2251,8 +2306,149 @@ async function toggleBoardElementHide(kind, id) {
   renderBoardWorkspace();
 }
 
+function computeBoardRulerData(scene, start, current, stageWidth, stageHeight) {
+  const s = start || { xPct: 0, yPct: 0 };
+  const c = current || { xPct: 0, yPct: 0 };
+  const startPx = { x: (s.xPct / 100) * stageWidth, y: (s.yPct / 100) * stageHeight };
+  const endPx = { x: (c.xPct / 100) * stageWidth, y: (c.yPct / 100) * stageHeight };
+  const gridStep = getBoardGridStep(scene);
+  if (typeof computeBoardRulerMetrics === "function") {
+    return computeBoardRulerMetrics(startPx, endPx, gridStep, 1.5);
+  }
+  const distancePx = Math.hypot(endPx.x - startPx.x, endPx.y - startPx.y);
+  const squares = gridStep > 0 ? distancePx / gridStep : 0;
+  const meters = squares * 1.5;
+  return {
+    distancePx,
+    squares,
+    meters,
+    midX: (startPx.x + endPx.x) / 2,
+    midY: (startPx.y + endPx.y) / 2,
+    label: `${meters.toFixed(1).replace(".", ",")} m · ${squares.toFixed(1).replace(".", ",")} q`
+  };
+}
+
+function renderBoardRulerOverlay(scene) {
+  const hasPoints = Boolean(state.boardRulerActive && state.boardRulerStart && state.boardRulerCurrent);
+  const x1 = hasPoints ? state.boardRulerStart.xPct : 0;
+  const y1 = hasPoints ? state.boardRulerStart.yPct : 0;
+  const x2 = hasPoints ? state.boardRulerCurrent.xPct : 0;
+  const y2 = hasPoints ? state.boardRulerCurrent.yPct : 0;
+  const midX = (x1 + x2) / 2;
+  const midY = (y1 + y2) / 2;
+  return `
+    <div id="boardRulerLayer" class="board-ruler-layer" ${hasPoints ? "" : "hidden"} aria-hidden="true">
+      <svg id="boardRulerSvg" class="board-ruler-svg">
+        <line id="boardRulerLine" x1="${x1}%" y1="${y1}%" x2="${x2}%" y2="${y2}%" />
+        <circle id="boardRulerStartDot" cx="${x1}%" cy="${y1}%" r="4" />
+        <circle id="boardRulerEndDot" cx="${x2}%" cy="${y2}%" r="4" />
+      </svg>
+      <div id="boardRulerBadge" class="board-ruler-badge" style="left:${midX}%;top:${midY}%;">0,0 m · 0,0 q</div>
+    </div>
+  `;
+}
+
+function refreshBoardRulerOverlay() {
+  const layer = typeof document !== "undefined" ? document.getElementById?.("boardRulerLayer") : null;
+  const stage = typeof document !== "undefined" ? document.getElementById?.("boardMapStage") : null;
+  if (!layer || !stage) return;
+  const hasPoints = Boolean(state.boardRulerActive && state.boardRulerStart && state.boardRulerCurrent);
+  layer.hidden = !hasPoints;
+  if (!hasPoints) return;
+
+  const x1 = state.boardRulerStart.xPct;
+  const y1 = state.boardRulerStart.yPct;
+  const x2 = state.boardRulerCurrent.xPct;
+  const y2 = state.boardRulerCurrent.yPct;
+  const line = document.getElementById?.("boardRulerLine");
+  const startDot = document.getElementById?.("boardRulerStartDot");
+  const endDot = document.getElementById?.("boardRulerEndDot");
+  const badge = document.getElementById?.("boardRulerBadge");
+  if (line) {
+    line.setAttribute("x1", `${x1}%`);
+    line.setAttribute("y1", `${y1}%`);
+    line.setAttribute("x2", `${x2}%`);
+    line.setAttribute("y2", `${y2}%`);
+  }
+  if (startDot) {
+    startDot.setAttribute("cx", `${x1}%`);
+    startDot.setAttribute("cy", `${y1}%`);
+  }
+  if (endDot) {
+    endDot.setAttribute("cx", `${x2}%`);
+    endDot.setAttribute("cy", `${y2}%`);
+  }
+  const scene = state.scenes.find((entry) => entry.id === state.boardSceneId);
+  const metrics = computeBoardRulerData(
+    scene,
+    state.boardRulerStart,
+    state.boardRulerCurrent,
+    Math.max(1, stage.clientWidth || 1),
+    Math.max(1, stage.clientHeight || 1)
+  );
+  if (badge) {
+    badge.style.left = `${(x1 + x2) / 2}%`;
+    badge.style.top = `${(y1 + y2) / 2}%`;
+    badge.textContent = metrics.label;
+  }
+}
+
+function getBoardStagePercentPoint(stage, clientX, clientY) {
+  const rect = stage.getBoundingClientRect?.() || { left: 0, top: 0, width: 0, height: 0 };
+  const width = Math.max(1, rect.width > 0 ? rect.width : stage.clientWidth || 1);
+  const height = Math.max(1, rect.height > 0 ? rect.height : stage.clientHeight || 1);
+  const px = Math.max(0, Math.min(width, clientX - rect.left - (stage.clientLeft || 0)));
+  const py = Math.max(0, Math.min(height, clientY - rect.top - (stage.clientTop || 0)));
+  return {
+    xPct: (px / width) * 100,
+    yPct: (py / height) * 100
+  };
+}
+
+function startBoardRuler(event) {
+  const stage = $("boardMapStage");
+  if (!stage) return;
+  const point = getBoardStagePercentPoint(stage, event.clientX, event.clientY);
+  state.boardRulerStart = point;
+  state.boardRulerCurrent = point;
+  boardRulerDragState = { stage, pointerId: event.pointerId };
+  refreshBoardRulerOverlay();
+  document.addEventListener("pointermove", moveBoardRuler);
+  document.addEventListener("pointerup", stopBoardRuler, { once: true });
+  document.addEventListener("pointercancel", stopBoardRuler, { once: true });
+  event.preventDefault();
+}
+
+function moveBoardRuler(event) {
+  if (!boardRulerDragState) return;
+  if (event.pointerId !== undefined && boardRulerDragState.pointerId !== undefined && event.pointerId !== boardRulerDragState.pointerId) return;
+  state.boardRulerCurrent = getBoardStagePercentPoint(
+    boardRulerDragState.stage,
+    event.clientX,
+    event.clientY
+  );
+  refreshBoardRulerOverlay();
+}
+
+function stopBoardRuler() {
+  document.removeEventListener("pointermove", moveBoardRuler);
+  document.removeEventListener("pointerup", stopBoardRuler);
+  document.removeEventListener("pointercancel", stopBoardRuler);
+  boardRulerDragState = null;
+}
+
 function toggleBoardRuler() {
   state.boardRulerActive = !state.boardRulerActive;
+  if (!state.boardRulerActive) {
+    stopBoardRuler();
+    state.boardRulerStart = null;
+    state.boardRulerCurrent = null;
+  }
+  renderBoardWorkspace();
+}
+
+function toggleBoardDiorama() {
+  state.boardDioramaMode = !state.boardDioramaMode;
   renderBoardWorkspace();
 }
 

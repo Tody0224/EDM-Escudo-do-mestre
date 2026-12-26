@@ -1264,6 +1264,10 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
       const x = normalizeCoordinate(body.x ?? 50, 'Posição horizontal');
       const y = normalizeCoordinate(body.y ?? 50, 'Posição vertical');
       const imageData = normalizeImageData(body.image_data || '', 'Imagem do token');
+      const isHidden = body.is_hidden !== undefined ? normalizeBoolean(body.is_hidden, 'Ocultação do token') : 0;
+      const imagePosition = ['center', 'top', 'bottom', 'left', 'right'].includes(String(body.image_position || 'center'))
+        ? String(body.image_position || 'center')
+        : 'center';
       const [created] = await db
         .insert(boardTokens)
         .values({
@@ -1274,6 +1278,8 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
           y,
           imageData,
           locked: 0,
+          isHidden,
+          imagePosition,
         })
         .returning({ id: boardTokens.id });
 
@@ -1304,6 +1310,7 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
       }
       const x = normalizeCoordinate(body.x ?? 50, 'Posição horizontal');
       const y = normalizeCoordinate(body.y ?? 50, 'Posição vertical');
+      const isHidden = body.is_hidden !== undefined ? normalizeBoolean(body.is_hidden, 'Ocultação do marcador') : 0;
       const [created] = await db
         .insert(boardMarkers)
         .values({
@@ -1314,6 +1321,7 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
           y,
           label: String(body.label || ''),
           locked: 0,
+          isHidden,
         })
         .returning({ id: boardMarkers.id });
 
@@ -1382,6 +1390,7 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
           dt: 7,
           info: String(body.info || ''),
           discovered: normalizeInt(body.discovered, 0),
+          isHidden: body.is_hidden !== undefined ? normalizeBoolean(body.is_hidden, 'Ocultação do ponto') : 0,
         })
         .returning({ id: pois.id });
 
@@ -1652,6 +1661,7 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
             dt: normalizeInt(poi.dt, 7),
             info: String(poi.info || ''),
             discovered: normalizeInt(poi.discovered, 0),
+            isHidden: normalizeBoolean(poi.is_hidden ?? 0, 'Ocultação do ponto'),
           })
           .returning({ id: pois.id });
 
@@ -1877,6 +1887,10 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
           y: normalizeCoordinate(token.y ?? 50, 'Posição vertical'),
           imageData: normalizeImageData(token.image_data || '', 'Imagem do token'),
           locked: normalizeBoolean(token.locked ?? 0, 'Estado de bloqueio do token'),
+          isHidden: normalizeBoolean(token.is_hidden ?? 0, 'Ocultação do token'),
+          imagePosition: ['center', 'top', 'bottom', 'left', 'right'].includes(String(token.image_position || 'center'))
+            ? String(token.image_position || 'center')
+            : 'center',
         });
       }
 
@@ -1911,6 +1925,7 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
           y: normalizeCoordinate(marker.y ?? 50, 'Posição vertical'),
           label: String(marker.label || ''),
           locked: normalizeBoolean(marker.locked ?? 0, 'Estado de bloqueio do marcador'),
+          isHidden: normalizeBoolean(marker.is_hidden ?? 0, 'Ocultação do marcador'),
         });
       }
     }
@@ -2114,6 +2129,7 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
             dt: updates.dt !== undefined ? normalizeInt(updates.dt, 7) : existing.dt,
             info: updates.info !== undefined ? String(updates.info || '') : existing.info,
             discovered: updates.discovered !== undefined ? normalizeInt(updates.discovered, 0) : existing.discovered,
+            isHidden: updates.is_hidden !== undefined ? normalizeBoolean(updates.is_hidden, 'Ocultação do ponto') : existing.isHidden,
           })
           .where(eq(pois.id, recordId));
         if (stepChanged) {
@@ -2339,6 +2355,15 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
         }
       }
 
+      const nextHidden = updates.is_hidden !== undefined
+        ? normalizeBoolean(updates.is_hidden, 'Ocultação do token')
+        : existing.isHidden;
+      const nextImagePos = updates.image_position !== undefined
+        ? (['center', 'top', 'bottom', 'left', 'right'].includes(String(updates.image_position))
+            ? String(updates.image_position)
+            : 'center')
+        : existing.imagePosition;
+
       await db
         .update(boardTokens)
         .set({
@@ -2349,6 +2374,8 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
           y: nextY,
           imageData: updates.image_data !== undefined ? normalizeImageData(updates.image_data, 'Imagem do token') : existing.imageData,
           locked: nextLocked,
+          isHidden: nextHidden,
+          imagePosition: nextImagePos,
         })
         .where(eq(boardTokens.id, recordId));
       return { data: { ok: true }, status: 200 };
@@ -2376,6 +2403,10 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
         }
       }
 
+      const nextHidden = updates.is_hidden !== undefined
+        ? normalizeBoolean(updates.is_hidden, 'Ocultação do marcador')
+        : existing.isHidden;
+
       await db
         .update(boardMarkers)
         .set({
@@ -2386,6 +2417,7 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
           y: nextY,
           label: updates.label !== undefined ? String(updates.label || '') : existing.label,
           locked: nextLocked,
+          isHidden: nextHidden,
         })
         .where(eq(boardMarkers.id, recordId));
       return { data: { ok: true }, status: 200 };

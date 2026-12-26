@@ -28,22 +28,25 @@ function renderPoiBlock(p) {
 
   const activeTest = poiTests.find(t => t.id === Number(activeTab));
   const showItemsTab = activeTab === "items";
+  const isHidden = Number(p.is_hidden) === 1;
 
   return `
     <div class="poi-card ${isLocal ? "poi-local" : "poi-objeto"} ${p.discovered ? "discovered" : ""}" id="scene-poi-${p.id}">
       ${isEditingPoi ? `<div class="poi-card-body">${renderPoiFormHtml(p.step_id, p)}</div>` : `
         <div class="poi-card-header">
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span class="badge ${isLocal ? "info" : "warning"} mono">
-              ${isLocal ? "LOCAL" : "OBJETO"}
-            </span>
+          <div class="poi-header-left">
+            <span class="poi-kind-kicker ${isLocal ? "local" : "objeto"}">${isLocal ? "Local" : "Objeto"}</span>
             <strong class="poi-card-title">${esc(p.title)}</strong>
-            ${p.discovered ? `<span class="badge success">✓ Inspecionado</span>` : ""}
+            ${p.discovered ? `<span class="poi-status-text discovered">· Inspecionado</span>` : ""}
+            ${!playerView && isHidden ? `<span class="poi-status-text hidden-flag">· Oculto</span>` : ""}
           </div>
           ${!playerView ? `
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <div class="poi-header-actions">
+              <button class="icon-btn" onclick="togglePoiHidden(${p.id}, ${isHidden ? 0 : 1})" title="${isHidden ? "Tornar este ponto visível para jogadores" : "Ocultar este ponto dos jogadores"}">
+                ${isHidden ? "Exibir" : "Ocultar"}
+              </button>
               <button class="icon-btn" onclick="togglePoi(${p.id}, ${p.discovered ? 0 : 1})">
-                ${p.discovered ? "Desmarcar" : "Marcar Inspecionado"}
+                ${p.discovered ? "Desmarcar" : "Inspecionado"}
               </button>
               <button class="icon-btn" onclick="toggleEditPoi(${p.id})">Editar</button>
               <button class="icon-btn danger" title="Excluir Ponto de Interesse" onclick="deleteEntity('pois', ${p.id})">✕</button>
@@ -61,10 +64,11 @@ function renderPoiBlock(p) {
                 role="tab"
                 aria-selected="${activeTab === t.id}"
                 onclick="state.activePoiTab[${p.id}] = ${t.id}; cancelAllInlineForms(true); renderWorkspace();"
-                title="${esc(t.situation)}"
+                title="${esc(t.situation)} · DT ${t.dt}"
               >
                 <span class="mono step-tab-idx">#${idx + 1}</span>
                 <span class="poi-tab-label">${esc(t.situation)}</span>
+                ${!playerView ? `<span class="mono poi-sub-tab-dt">DT ${t.dt}</span>` : ""}
               </button>
             `).join("")}
 
@@ -115,7 +119,7 @@ function renderPoiBlock(p) {
             <div class="poi-sub-panel" role="tabpanel">
               ${poiItems.length === 0 ? `
                 <div style="font-size:13px; color:var(--text-muted); padding:6px 0;">Nenhum achado direto sem teste.</div>
-              ` : poiItems.map(i => renderPoiItemCard(i)).join("")}
+              ` : `<div class="test-items-list">${poiItems.map(i => renderPoiItemCard(i)).join("")}</div>`}
             </div>
           ` : ""}
         </div>
@@ -251,18 +255,20 @@ function renderPoiTestCard(t) {
   const inlineRoll = state.testLastRolls[t.id];
   const showTermo = !playerView && isTermoMechanic(t);
   const isSpecialMechanic = t.mechanic_key && t.mechanic_key !== "padrao";
+  const attrSkillLabel = [t.attribute, t.skill].filter(Boolean).join(" + ");
 
   return `
     <div class="test-card">
       <div class="test-card-header">
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span class="badge violet mono">TESTE</span>
+        <div class="test-header-main">
           <strong class="test-card-title">${esc(t.situation)}</strong>
-          <span class="badge primary">${esc(t.attribute)} + ${esc(t.skill)}</span>
-          ${isSpecialMechanic ? `<span class="badge warning">${esc(t.mechanic_name)}</span>` : ""}
+          <div class="test-meta-line">
+            <span class="test-meta-skill">${esc(attrSkillLabel)}</span>
+            ${isSpecialMechanic && t.mechanic_name ? `<span aria-hidden="true">·</span><span>${esc(t.mechanic_name)}</span>` : ""}
+          </div>
         </div>
         ${!playerView ? `
-          <div style="display:flex; align-items:center; gap:6px;">
+          <div class="test-header-right">
             <span class="dt-shield mono">DT ${t.dt}</span>
             <button class="icon-btn" onclick="toggleEditTest(${t.id})">Editar</button>
             <button class="icon-btn danger" title="Excluir Teste" onclick="deleteEntity('tests', ${t.id})">✕</button>
@@ -275,7 +281,7 @@ function renderPoiTestCard(t) {
 
         ${!playerView && isSpecialMechanic && t.mechanic_rules ? `
           <div class="mechanic-book-box">
-            <span class="mechanic-book-title">Regra: ${esc(t.mechanic_name)}</span>
+            <span class="mechanic-book-title">Regra · ${esc(t.mechanic_name)}</span>
             <div style="white-space:pre-wrap; line-height:1.5;">${esc(t.mechanic_rules)}</div>
           </div>
         ` : ""}
@@ -297,7 +303,7 @@ function renderPoiTestCard(t) {
       </div>
 
       <div class="test-roll-strip">
-        <span style="font-size:12.5px; font-weight:800; text-transform:uppercase; color:var(--text-muted);">Rolagem Rápida:</span>
+        <span class="test-roll-strip-label">Rolagem rápida:</span>
         <select id="rollTestAttr_${t.id}" title="Dado de ${esc(t.attribute)}">
           ${DIE_LEVELS.map(d => `<option value="${d.value}" ${d.value === 4 ? "selected" : ""}>Atrib d${d.value}</option>`).join("")}
         </select>
@@ -308,7 +314,7 @@ function renderPoiTestCard(t) {
 
         ${inlineRoll ? `
           <span class="badge ${!playerView && inlineRoll.dtStatus ? (inlineRoll.dtStatus.startsWith("PASSOU") ? "success" : "danger") : "info"} mono">
-            ${inlineRoll.total} [${inlineRoll.rolls.map(r => r.val).join(" + ")}]${!playerView && inlineRoll.dtStatus ? ` • ${inlineRoll.dtStatus}` : ""}
+            ${inlineRoll.total} [${inlineRoll.rolls.map(r => r.val).join(" + ")}]${!playerView && inlineRoll.dtStatus ? ` · ${inlineRoll.dtStatus}` : ""}
           </span>
         ` : ""}
       </div>
@@ -419,7 +425,7 @@ function getTermoGamesForCampaign(campaignId) {
   const storageKey = `em_termo_${campaignId}`;
   const savedGames = JSON.parse(localStorage.getItem(storageKey) || "{}");
   if (!savedGames || typeof savedGames !== "object" || Array.isArray(savedGames)) {
-    throw new Error("Os dados locais do Termo estão em formato inválido.");
+    throw new Error("O progresso salvo do Termo está em formato inválido.");
   }
 
   Object.entries(state.termoGames).forEach(([testId, game]) => {
@@ -635,15 +641,12 @@ function renderPoiItemCard(i, testId = null) {
   return `
     <div class="item-ticket-card ${meta.cls} ${i.collected ? "collected" : ""}" data-scene-item-id="${i.id}">
       <div class="item-ticket-main">
-        <div class="item-icon-badge mono" title="${esc(i.category)}">${meta.tag}</div>
-        <div style="min-width:0; flex:1;">
-          <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
-            <strong class="item-ticket-title">${esc(i.name)}</strong>
-            <span class="badge ${meta.badgeCls}">${esc(i.category)}</span>
-            ${i.collected ? `<span class="badge success">✓ Coletado</span>` : ""}
-          </div>
-          ${i.description ? `<p class="item-ticket-desc">${esc(i.description)}</p>` : ""}
+        <div class="item-ticket-top">
+          <strong class="item-ticket-title">${esc(i.name)}</strong>
+          <span class="item-ticket-meta ${meta.cls}">· ${esc(i.category)}</span>
+          ${i.collected ? `<span class="item-collected-flag">· Coletado</span>` : ""}
         </div>
+        ${i.description ? `<p class="item-ticket-desc">${esc(i.description)}</p>` : ""}
       </div>
 
       ${!playerView ? `

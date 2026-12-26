@@ -45,7 +45,7 @@ async function postAuthJson(
     .trim()
     .toLowerCase();
   if (contentType !== 'application/json') {
-    throw new Error(`O servidor respondeu sem JSON (${res.status}).`);
+    throw new Error(`Não foi possível conectar (${res.status}). Tente novamente.`);
   }
   const data = (await res.json()) as {
     user?: AuthUser;

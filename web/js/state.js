@@ -52,6 +52,7 @@ let state = {
   boardRulerActive: false,
   boardRulerStart: null,
   boardRulerCurrent: null,
+  boardDioramaMode: false,
   playerDrawerOpen: true,
   combatByCampaign: {},
   rulesSearchQuery: "",
@@ -239,9 +240,9 @@ async function api(path, method = "GET", body = null, contentType = "application
   const status = $("saveStatus");
   const isWrite = method !== "GET";
   if (isWrite && state.boardGameMode) {
-    const error = new Error("O modo jogo é somente para exibição.");
+    const error = new Error("No modo apresentação não é possível fazer alterações.");
     if (status) {
-      status.textContent = "Modo jogo · somente leitura";
+      status.textContent = "Modo apresentação · leitura";
       status.title = error.message;
     }
     throw error;
@@ -274,8 +275,7 @@ async function api(path, method = "GET", body = null, contentType = "application
       .toLowerCase();
     if (respType !== "application/json") {
       throw new Error(
-        `A API respondeu sem JSON (${res.status}) para ${requestPath}. ` +
-        "Verifique a conexão com o servidor."
+        `Não foi possível concluir a ação (${res.status}). Verifique sua conexão e tente novamente.`
       );
     }
 
@@ -284,14 +284,14 @@ async function api(path, method = "GET", body = null, contentType = "application
       data = await res.json();
     } catch {
       throw new Error(
-        `A API retornou JSON inválido (${res.status}) para ${requestPath}.`
+        `Não foi possível ler os dados (${res.status}). Tente novamente em instantes.`
       );
     }
     if (res.status === 401 && typeof handleUnauthorizedSession === "function") {
       handleUnauthorizedSession(data?.error);
     }
     if (!res.ok) {
-      throw new Error(data.error || `Requisição falhou (${res.status}).`);
+      throw new Error(data.error || `Não foi possível concluir (${res.status}).`);
     }
     if (isWrite && status) {
       status.textContent = "Salvo";
@@ -301,9 +301,9 @@ async function api(path, method = "GET", body = null, contentType = "application
   } catch (error) {
     if (status) {
       status.textContent = isWrite ? "Falha ao salvar" : "Falha ao carregar";
-      status.title = error.message || "Falha de comunicação com o servidor.";
+      status.title = error.message || "Sem conexão no momento.";
     }
-    console.error("Falha na API:", error);
+    console.error("Erro na requisição:", error);
     throw error;
   }
 }
