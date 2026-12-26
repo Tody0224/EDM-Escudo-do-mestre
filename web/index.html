@@ -7,6 +7,8 @@
   <meta name="description" content="Aplicação para organizar campanhas de RPG de mesa, cenas e etapas narrativas, pontos de interesse com testes e itens, fichas de agentes e NPCs, combate, dados e tabuleiro." />
   <meta property="og:title" content="Escudo do Mestre" />
   <meta property="og:description" content="Aplicação para organizar campanhas de RPG de mesa, cenas e etapas narrativas, pontos de interesse com testes e itens, fichas de agentes e NPCs, combate, dados e tabuleiro." />
+  <link rel="icon" type="image/png" href="assets/logo-mark.png" />
+  <link rel="apple-touch-icon" href="assets/logo-mark.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
@@ -25,11 +27,9 @@
   <div id="authGateOverlay" class="auth-gate-overlay" role="dialog" aria-modal="true" aria-labelledby="authGateHeading">
     <div class="auth-gate-card">
       <div class="auth-gate-brand">
-        <span class="sigil-icon" aria-hidden="true"></span>
-        <div>
-          <h2 id="authGateHeading">ESCUDO DO MESTRE</h2>
-          <p class="mono auth-gate-sub">Portal da Mesa · Ordem Paranormal</p>
-        </div>
+        <img src="assets/logo-full.png" alt="Escudo do Mestre" class="brand-logo-img auth-gate-logo" />
+        <h2 id="authGateHeading" class="sr-only">Escudo do Mestre</h2>
+        <p class="mono auth-gate-sub">Portal da Mesa · Ordem Paranormal</p>
       </div>
 
       <p class="auth-gate-lead">
@@ -111,7 +111,7 @@
     <!-- 1. Cabeçalho -->
     <header class="brand-header">
       <div class="brand-title">
-        <span class="sigil-icon" aria-hidden="true"></span>
+        <img src="assets/logo-mark.png" alt="" aria-hidden="true" class="brand-logo-img sidebar-brand-logo" />
         <h1>Escudo do Mestre</h1>
       </div>
       <button class="icon-btn sidebar-collapse-btn" onclick="toggleLeftSidebar()" title="Recolher arquivo lateral" aria-label="Recolher barra lateral">&laquo;</button>

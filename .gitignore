@@ -1,17 +1,12 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
+# Node.js / Ambiente / Build
+node_modules/
+dist/
+.env
+.env.local
+.playwright-cli/
+*.log
 
-# Ambientes Virtuais
-venv/
-.venv/
-env/
-ENV/
-
-# Banco de Dados Local (evita subir dados pessoais de campanha)
+# Banco de Dados Local (arquivos ignorados caso existam)
 *.db
 *.sqlite
 *.sqlite3
@@ -30,19 +25,3 @@ ENV/
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# Testes e ferramentas Python
-.pytest_cache/
-.ruff_cache/
-.coverage
-htmlcov/
-
-# Logs
-*.log
-
-# Node.js / Ambiente / Verificação
-node_modules/
-.env
-.env.local
-.playwright-cli/
-

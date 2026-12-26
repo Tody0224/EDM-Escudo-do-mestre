@@ -20,7 +20,6 @@ let state = {
   boardSceneAssets: {},
   authUser: null,
   authReady: false,
-  authSelectedRole: "mestre",
   authMode: "login",
   activeCampaignId: null,
   activeSceneId: null,
