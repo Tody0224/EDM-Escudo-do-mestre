@@ -26,17 +26,23 @@ function setMemorySession(user: AuthUser | null, token: string): void {
   cachedToken = token;
 }
 
+const AUTH_CSRF_HEADER = 'EscudoDoMestre';
+
 async function postAuthJson(
   url: string,
   payload: Record<string, unknown>,
   bearerToken?: string,
 ): Promise<{ user: AuthUser; token: string }> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': AUTH_CSRF_HEADER,
+  };
   if (bearerToken) {
     headers.Authorization = `Bearer ${bearerToken}`;
   }
   const res = await fetch(url, {
     method: 'POST',
+    credentials: 'same-origin',
     headers,
     body: JSON.stringify(payload),
   });
@@ -70,11 +76,47 @@ export function getCurrentUser(): AuthUser | null {
   return currentUser;
 }
 
+export async function restoreSession(): Promise<{ user: AuthUser; token: string } | null> {
+  try {
+    const res = await fetch('/api/auth/me', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': AUTH_CSRF_HEADER },
+    });
+    const contentType = (res.headers.get('Content-Type') || '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+    if (!res.ok || contentType !== 'application/json') {
+      setMemorySession(null, '');
+      notifyListeners();
+      return null;
+    }
+    const data = (await res.json()) as {
+      user?: AuthUser;
+      token?: string;
+    };
+    if (!data.user || !data.token) {
+      setMemorySession(null, '');
+      notifyListeners();
+      return null;
+    }
+    setMemorySession(data.user, data.token);
+    notifyListeners();
+    return { user: data.user, token: data.token };
+  } catch {
+    setMemorySession(null, '');
+    notifyListeners();
+    return null;
+  }
+}
+
 export async function registerWithPassword(input: {
   username: string;
   password: string;
   displayName?: string;
   role?: PortalRole;
+  remember?: boolean;
 }): Promise<{ user: AuthUser; token: string }> {
   const normalizedRole: PortalRole = input.role === 'player' ? 'player' : 'mestre';
   const session = await postAuthJson('/api/auth/register', {
@@ -82,6 +124,7 @@ export async function registerWithPassword(input: {
     password: input.password,
     display_name: input.displayName || '',
     role: normalizedRole,
+    remember: input.remember !== false,
   });
   setMemorySession(session.user, session.token);
   notifyListeners();
@@ -92,6 +135,7 @@ export async function loginWithPassword(input: {
   username: string;
   password: string;
   role?: PortalRole;
+  remember?: boolean;
 }): Promise<{ user: AuthUser; token: string }> {
   const normalizedRole: PortalRole =
     input.role === 'player' ? 'player' : 'mestre';
@@ -99,6 +143,7 @@ export async function loginWithPassword(input: {
     username: input.username,
     password: input.password,
     role: normalizedRole,
+    remember: input.remember !== false,
   });
   setMemorySession(session.user, session.token);
   notifyListeners();
@@ -121,7 +166,11 @@ export async function switchRole(role: PortalRole): Promise<{ user: AuthUser; to
 
 export async function signOutUser(): Promise<void> {
   try {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': AUTH_CSRF_HEADER },
+    });
   } catch {
     // Clearing in-memory credentials is authoritative even if network logout fails.
   }
@@ -129,9 +178,11 @@ export async function signOutUser(): Promise<void> {
   notifyListeners();
 }
 
-export function onAuthChange(callback: AuthListener): () => void {
+export function onAuthChange(callback: AuthListener, emitInitial = true): () => void {
   listeners.add(callback);
-  callback(currentUser, cachedToken);
+  if (emitInitial) {
+    callback(currentUser, cachedToken);
+  }
   return () => {
     listeners.delete(callback);
   };

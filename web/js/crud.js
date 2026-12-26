@@ -1066,10 +1066,24 @@ async function submitImportCampaignJson() {
 // =========================================================================
 // AUTENTICAÇÃO MESTRE / JOGADOR & CONVITES
 // =========================================================================
+function setAuthChecking(checking) {
+  const checkingBox = $("authSessionChecking");
+  const tabs = document.querySelector(".auth-mode-tabs");
+  const form = $("authPortalForm");
+  const lead = document.querySelector(".auth-gate-lead");
+  if (checkingBox) checkingBox.classList.toggle("hidden", !checking);
+  if (tabs) tabs.classList.toggle("hidden", checking);
+  if (form) form.classList.toggle("hidden", checking);
+  if (lead) lead.classList.toggle("hidden", checking);
+}
+
 function showAuthGate(visible, errorMessage = "") {
   const overlay = $("authGateOverlay");
   if (overlay) {
     overlay.classList.toggle("hidden", !visible);
+  }
+  if (visible) {
+    setAuthChecking(false);
   }
   const errBox = $("authGateError");
   if (errBox) {
@@ -1126,6 +1140,8 @@ async function submitAuthForm(event) {
   const username = String(usernameInput ? usernameInput.value : "").trim();
   const displayName = String(displayNameInput ? displayNameInput.value : "").trim();
   const password = String(passwordInput ? passwordInput.value : "");
+  const rememberInput = $("authRememberInput");
+  const remember = rememberInput ? Boolean(rememberInput.checked) : true;
   const isRegister = state.authMode === "register";
 
   if (!username) {
@@ -1154,12 +1170,14 @@ async function submitAuthForm(event) {
       await EscudoAuth.registerWithPassword({
         username,
         password,
-        displayName
+        displayName,
+        remember
       });
     } else {
       await EscudoAuth.loginWithPassword({
         username,
-        password
+        password,
+        remember
       });
     }
     if (passwordInput) passwordInput.value = "";
@@ -1335,29 +1353,45 @@ function initAuthPortal() {
   }
 
   let syncGeneration = 0;
+  let handledSessionCheck = false;
   EscudoAuth.onAuthChange(async (authUser, token) => {
     const gen = ++syncGeneration;
     if (!authUser || !token) {
       resetClientDataOnSignOut();
       state.authReady = true;
       renderAll();
-      showAuthGate(true, "");
+      if (handledSessionCheck) {
+        showAuthGate(true, "");
+      }
       return;
     }
 
+    handledSessionCheck = true;
     try {
-      const sessionRes = await api("/api/auth/me");
-      if (gen !== syncGeneration) return;
-      state.authUser = sessionRes.user;
+      state.authUser = authUser;
       state.authReady = true;
       state.viewAsPlayer = false;
       showAuthGate(false, "");
       await loadAllData();
+      if (gen !== syncGeneration) return;
     } catch (error) {
       if (gen !== syncGeneration) return;
       showAuthGate(true, error.message || "Não foi possível entrar. Tente novamente.");
     }
-  });
+  }, false);
+
+  if (typeof EscudoAuth.restoreSession === "function") {
+    setAuthChecking(true);
+    EscudoAuth.restoreSession().finally(() => {
+      handledSessionCheck = true;
+      if (!EscudoAuth.getCurrentUser()) {
+        showAuthGate(true, "");
+      }
+    });
+  } else {
+    handledSessionCheck = true;
+    showAuthGate(true, "");
+  }
 }
 
 initAuthPortal();

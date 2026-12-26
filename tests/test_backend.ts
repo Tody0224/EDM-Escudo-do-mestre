@@ -633,3 +633,113 @@ test('validation helpers verify media magic bytes and numeric bounds', () => {
   assert.equal(normalizeBoolean('0', 'Grade'), 0);
   assert.throws(() => normalizeBoolean('yes', 'Grade'), HttpError);
 });
+
+test('HttpOnly session cookies support auto-login restore, remember=false, logout clearing, and CSRF checks', async () => {
+  const app = createApp(makeFakeDeps({}));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+
+  try {
+    // 1. Register with default remember=true sets HttpOnly; Secure; SameSite=None; Partitioned cookie
+    const regRes = await request(
+      server,
+      'POST',
+      '/api/auth/register',
+      JSON.stringify({
+        username: 'dante.cruz',
+        password: 'senhasegura',
+        display_name: 'Dante',
+        role: 'mestre',
+      }),
+      { 'Content-Type': 'application/json' },
+    );
+    assert.equal(regRes.status, 201);
+    const setCookies = regRes.headers['set-cookie'] || [];
+    assert.equal(setCookies.length, 1);
+    const cookieHeader = setCookies[0];
+    assert.match(cookieHeader, /^escudo_session=/);
+    assert.match(cookieHeader, /HttpOnly/i);
+    assert.match(cookieHeader, /Secure/i);
+    assert.match(cookieHeader, /SameSite=None/i);
+    assert.match(cookieHeader, /Partitioned/i);
+    assert.match(cookieHeader, /Max-Age=604800/i);
+    const cookiePair = cookieHeader.split(';')[0];
+
+    // 2. GET /api/auth/me with cookie restores session and returns refreshed token
+    const meCookieRes = await request(server, 'GET', '/api/auth/me', null, {
+      Cookie: cookiePair,
+    });
+    assert.equal(meCookieRes.status, 200);
+    assert.equal((meCookieRes.json?.user as DbUser).username, 'dante.cruz');
+    assert.ok(typeof meCookieRes.json?.token === 'string' && meCookieRes.json.token.length > 20);
+    assert.ok((meCookieRes.headers['set-cookie'] || [])[0]?.includes('escudo_session='));
+
+    // 3. Invalid cookie returns 401 and clears the stale cookie
+    const badCookieRes = await request(server, 'GET', '/api/auth/me', null, {
+      Cookie: 'escudo_session=invalid.token.value',
+    });
+    assert.equal(badCookieRes.status, 401);
+    assert.match((badCookieRes.headers['set-cookie'] || [])[0] || '', /Max-Age=0/i);
+
+    // 4. Cookie-authenticated mutation without X-Requested-With or matching Origin is blocked (403)
+    const csrfBlocked = await request(
+      server,
+      'POST',
+      '/api/auth/session',
+      JSON.stringify({ role: 'player' }),
+      {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair,
+        Origin: 'https://evil.example',
+      },
+    );
+    assert.equal(csrfBlocked.status, 403);
+
+    // 5. Cookie-authenticated mutation with X-Requested-With succeeds and refreshes cookie
+    const csrfAllowed = await request(
+      server,
+      'POST',
+      '/api/auth/session',
+      JSON.stringify({ role: 'player' }),
+      {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair,
+        'X-Requested-With': 'EscudoDoMestre',
+      },
+    );
+    assert.equal(csrfAllowed.status, 200);
+    assert.equal((csrfAllowed.json?.user as DbUser).role, 'player');
+    assert.match((csrfAllowed.headers['set-cookie'] || [])[0] || '', /Max-Age=604800/i);
+
+    // 6. Logout blocks blind cross-site cookie logout (403) and clears cookie when trusted (200)
+    const logoutBlocked = await request(server, 'POST', '/api/auth/logout', null, {
+      Cookie: cookiePair,
+      Origin: 'https://evil.example',
+    });
+    assert.equal(logoutBlocked.status, 403);
+
+    const logoutRes = await request(server, 'POST', '/api/auth/logout', null, {
+      Cookie: cookiePair,
+      'X-Requested-With': 'EscudoDoMestre',
+    });
+    assert.equal(logoutRes.status, 200);
+    assert.match((logoutRes.headers['set-cookie'] || [])[0] || '', /Max-Age=0/i);
+
+    // 7. Login with remember=false clears cookie (no persistent auto-login)
+    const noRememberRes = await request(
+      server,
+      'POST',
+      '/api/auth/login',
+      JSON.stringify({
+        username: 'dante.cruz',
+        password: 'senhasegura',
+        remember: false,
+      }),
+      { 'Content-Type': 'application/json' },
+    );
+    assert.equal(noRememberRes.status, 200);
+    assert.match((noRememberRes.headers['set-cookie'] || [])[0] || '', /Max-Age=0/i);
+  } finally {
+    server.close();
+  }
+});

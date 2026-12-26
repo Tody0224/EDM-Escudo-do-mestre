@@ -29,7 +29,15 @@ import {
   validatePassword,
   verifyPassword,
 } from './lib/password-auth.ts';
-import { requireAuth as defaultRequireAuth, type AuthRequest } from './middleware/auth.ts';
+import {
+  SESSION_COOKIE_NAME,
+  formatClearSessionCookie,
+  formatSessionCookie,
+  isTrustedCookieCsrfRequest,
+  parseCookieHeader,
+  requireAuth as defaultRequireAuth,
+  type AuthRequest,
+} from './middleware/auth.ts';
 import { HttpError, MAX_STREAMED_VIDEO_BYTES } from './validation.ts';
 
 export interface MediaStreamPayload {
@@ -232,12 +240,13 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
   router.post(
     '/auth/register',
     requireJsonBody,
-    wrap(async (req) => {
+    wrap(async (req, res) => {
       const body = req.body as Record<string, unknown>;
       const username = normalizeUsername(body.username);
       const password = validatePassword(body.password);
       const displayName = normalizeDisplayName(body.display_name ?? body.displayName, username);
       const role: PortalRole = parsePortalRole(body.role) ?? 'mestre';
+      const remember = body.remember !== false;
 
       const existing = await deps.findUserAuthByUsername(username);
       if (existing) {
@@ -256,6 +265,10 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
         username: user.username,
         role: user.role,
       });
+      res.append(
+        'Set-Cookie',
+        remember ? formatSessionCookie(token) : formatClearSessionCookie(),
+      );
 
       return { status: 201, data: { user, token } };
     }),
@@ -264,10 +277,11 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
   router.post(
     '/auth/login',
     requireJsonBody,
-    wrap(async (req) => {
+    wrap(async (req, res) => {
       const body = req.body as Record<string, unknown>;
       const rawUsername = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
       const rawPassword = typeof body.password === 'string' ? body.password : '';
+      const remember = body.remember !== false;
       if (!rawUsername || !rawPassword) {
         throw new HttpError(400, 'Informe usuário e senha.');
       }
@@ -288,6 +302,10 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
         username: user.username,
         role: user.role,
       });
+      res.append(
+        'Set-Cookie',
+        remember ? formatSessionCookie(token) : formatClearSessionCookie(),
+      );
 
       return { status: 200, data: { user, token } };
     }),
@@ -295,7 +313,14 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
 
   router.post(
     '/auth/logout',
-    wrap(() => ({ status: 200, data: { ok: true } })),
+    wrap((req, res) => {
+      const cookies = parseCookieHeader(req.headers.cookie);
+      if (cookies[SESSION_COOKIE_NAME] && !isTrustedCookieCsrfRequest(req)) {
+        throw new HttpError(403, 'Origem da requisição não autorizada.');
+      }
+      res.append('Set-Cookie', formatClearSessionCookie());
+      return { status: 200, data: { ok: true } };
+    }),
   );
 
   // Authenticated streaming routes (supports ?token= for <video> and Audio() elements)
@@ -322,16 +347,31 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
 
   router.get(
     '/auth/me',
-    wrap((req) => ({
-      status: 200,
-      data: { user: req.dbUser },
-    })),
+    wrap((req, res) => {
+      const user = req.dbUser!;
+      if (req.authSource === 'cookie') {
+        const refreshedToken = signSessionToken({
+          userId: user.id,
+          username: user.username,
+          role: user.role,
+        });
+        res.append('Set-Cookie', formatSessionCookie(refreshedToken));
+        return {
+          status: 200,
+          data: { user, token: refreshedToken },
+        };
+      }
+      return {
+        status: 200,
+        data: { user },
+      };
+    }),
   );
 
   router.post(
     '/auth/session',
     requireJsonBody,
-    wrap(async (req) => {
+    wrap(async (req, res) => {
       const rawRole = (req.body as Record<string, unknown>).role;
       const role = parsePortalRole(rawRole);
       if (!role) {
@@ -343,6 +383,10 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
         username: user.username,
         role: user.role,
       });
+      const cookies = parseCookieHeader(req.headers.cookie);
+      if (req.authSource === 'cookie' || cookies[SESSION_COOKIE_NAME]) {
+        res.append('Set-Cookie', formatSessionCookie(token));
+      }
       return { status: 200, data: { user, token } };
     }),
   );

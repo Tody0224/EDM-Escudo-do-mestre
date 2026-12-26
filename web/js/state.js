@@ -341,7 +341,10 @@ async function api(path, method = "GET", body = null, contentType = "application
     requestPath = "/api/data?viewAs=player";
   }
 
-  const headers = { "Content-Type": contentType };
+  const headers = {
+    "Content-Type": contentType,
+    "X-Requested-With": "EscudoDoMestre"
+  };
   if (typeof EscudoAuth !== "undefined" && typeof EscudoAuth.getToken === "function") {
     const token = await EscudoAuth.getToken();
     if (token) {
@@ -349,7 +352,7 @@ async function api(path, method = "GET", body = null, contentType = "application
     }
   }
 
-  const opts = { method, headers };
+  const opts = { method, headers, credentials: "same-origin" };
   if (body) opts.body = contentType === "application/json" ? JSON.stringify(body) : body;
   try {
     const res = await fetch(requestPath, opts);

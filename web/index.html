@@ -60,6 +60,11 @@
         </button>
       </div>
 
+      <div id="authSessionChecking" class="auth-session-checking hidden" role="status" aria-live="polite">
+        <span class="auth-spinner" aria-hidden="true"></span>
+        <span>Verificando sessão salva...</span>
+      </div>
+
       <form id="authPortalForm" class="auth-form-grid" onsubmit="submitAuthForm(event)" novalidate>
         <div class="auth-field">
           <label for="authUsernameInput">Usuário</label>
@@ -95,6 +100,11 @@
             required
           />
         </div>
+
+        <label class="auth-remember-row" for="authRememberInput">
+          <input id="authRememberInput" type="checkbox" checked />
+          <span>Manter conectado neste dispositivo</span>
+        </label>
 
         <div id="authGateError" class="auth-error-banner hidden" role="alert"></div>
 
