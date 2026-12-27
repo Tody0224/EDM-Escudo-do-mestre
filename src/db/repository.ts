@@ -1,11 +1,12 @@
 import crypto from 'node:crypto';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   agents,
   boardMarkers,
   boardProps,
   boardTokens,
+  campaignCombats,
   campaignMembers,
   campaignNoteItems,
   campaignSoundChunks,
@@ -17,6 +18,7 @@ import {
   npcs,
   npcStepAppearances,
   pois,
+  sceneBranches,
   sceneLinks,
   sceneMedia,
   sceneMediaChunks,
@@ -32,17 +34,22 @@ import {
   normalizeBoardOffset,
   normalizeBoolean,
   normalizeCampaignSystem,
+  normalizeCombatParticipantsJson,
+  normalizeCombatStatus,
   normalizeCoordinate,
   normalizeFacingMode,
   normalizeFolderName,
   normalizeGridSize,
   normalizeId,
   normalizeImageData,
+  normalizeImagePosition,
   normalizeInt,
   normalizeNoteCategory,
   normalizeNoteStatus,
+  normalizeNpcSheetJson,
   normalizeOptionalId,
   normalizePropScale,
+  normalizeSceneBranchTargets,
   normalizeSceneMedia,
   validSoundSignature,
   validVideoSignature,
@@ -53,6 +60,7 @@ export const ALLOWED_TABLES = new Set([
   'campaigns',
   'scenes',
   'scene_links',
+  'scene_branches',
   'scene_steps',
   'pois',
   'tests',
@@ -65,11 +73,13 @@ export const ALLOWED_TABLES = new Set([
   'media_folders',
   'scene_media',
   'campaign_note_items',
+  'campaign_combats',
 ]);
 
 const TABLE_COLUMNS: Record<string, Set<string>> = {
   campaigns: new Set(['name', 'system', 'season_mechanics', 'general_notes']),
   campaign_note_items: new Set(['category', 'title', 'body', 'status', 'meta_label', 'sort_order']),
+  campaign_combats: new Set(['name', 'status', 'round', 'active_uid', 'started', 'participants_json', 'notes']),
   scenes: new Set([
     'position',
     'title',
@@ -84,6 +94,7 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
     'snap_to_grid',
   ]),
   scene_links: new Set(['campaign_id', 'from_scene_id', 'to_scene_id', 'label']),
+  scene_branches: new Set(['campaign_id', 'from_scene_id', 'title', 'flow_x', 'flow_y', 'targets_json']),
   scene_steps: new Set(['scene_id', 'position', 'title', 'narration', 'gm_notes', 'completed']),
   pois: new Set(['scene_id', 'step_id', 'poi_type', 'title', 'skill', 'dt', 'info', 'discovered', 'is_hidden']),
   tests: new Set([
@@ -102,6 +113,7 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
     'failure_outcome',
   ]),
   npcs: new Set([
+    'campaign_id',
     'scene_id',
     'name',
     'role',
@@ -119,6 +131,9 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
     'skills_json',
     'stats',
     'actions',
+    'image_data',
+    'image_position',
+    'sheet_json',
   ]),
   items: new Set(['scene_id', 'poi_id', 'name', 'category', 'description', 'collected']),
   agents: new Set([
@@ -386,7 +401,9 @@ async function validateBoardToken(
     }
   } else {
     const [npc] = await exec.select().from(npcs).where(eq(npcs.id, entityId)).limit(1);
-    if (!npc || npc.sceneId !== sceneId) {
+    const matchesScene = npc && npc.sceneId === sceneId;
+    const matchesCampaignWide = npc && npc.sceneId === null && npc.campaignId === scene.campaignId;
+    if (!npc || (!matchesScene && !matchesCampaignWide)) {
       throw new HttpError(400, 'A ficha selecionada não pertence à cena ou campanha.');
     }
   }
@@ -467,6 +484,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
         campaigns: [],
         scenes: [],
         scene_links: [],
+        scene_branches: [],
         scene_media: [],
         media_folders: [],
         campaign_sounds: [],
@@ -482,6 +500,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
         board_markers: [],
         board_props: [],
         campaign_note_items: [],
+        campaign_combats: [],
       };
     }
 
@@ -496,15 +515,19 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
     const [
       sceneRows,
       linkRows,
+      branchRows,
       soundRows,
       agentRows,
       noteItemRows,
+      combatRows,
     ] = await Promise.all([
       db.select().from(scenes).where(inArray(scenes.campaignId, campaignIds)).orderBy(asc(scenes.position), asc(scenes.id)),
       db.select().from(sceneLinks).where(inArray(sceneLinks.campaignId, campaignIds)).orderBy(asc(sceneLinks.id)),
+      db.select().from(sceneBranches).where(inArray(sceneBranches.campaignId, campaignIds)).orderBy(asc(sceneBranches.id)),
       db.select({ id: campaignSounds.id, campaignId: campaignSounds.campaignId, title: campaignSounds.title }).from(campaignSounds).where(inArray(campaignSounds.campaignId, campaignIds)).orderBy(asc(campaignSounds.id)),
       db.select().from(agents).where(inArray(agents.campaignId, campaignIds)).orderBy(asc(agents.id)),
       db.select().from(campaignNoteItems).where(inArray(campaignNoteItems.campaignId, campaignIds)).orderBy(asc(campaignNoteItems.sortOrder), asc(campaignNoteItems.id)),
+      db.select().from(campaignCombats).where(inArray(campaignCombats.campaignId, campaignIds)).orderBy(asc(campaignCombats.id)),
     ]);
 
     const sceneIds = sceneRows.map((s) => s.id);
@@ -515,7 +538,31 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
     let stepRows: Array<typeof sceneSteps.$inferSelect> = [];
     let poiRows: Array<typeof pois.$inferSelect> = [];
     let testRows: Array<typeof tests.$inferSelect> = [];
-    let npcRows: Array<typeof npcs.$inferSelect> = [];
+    let npcRows: Array<{
+      id: number;
+      campaignId: number | null;
+      sceneId: number | null;
+      appearanceMode: string;
+      name: string;
+      role: string;
+      element: string;
+      location: string;
+      description: string;
+      hpCurrent: number;
+      hpMax: number;
+      pdCurrent: number;
+      pdMax: number;
+      rd: number;
+      attrFisico: number;
+      attrMente: number;
+      attrEmocao: number;
+      skillsJson: string;
+      stats: string;
+      actions: string;
+      imagePosition: string;
+      sheetJson: string;
+      imgLen: number;
+    }> = [];
     let itemRows: Array<typeof items.$inferSelect> = [];
     let tokenRows: Array<{
       id: number;
@@ -544,6 +591,37 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
       isHidden: number;
     }> = [];
 
+    const npcSelectShape = {
+      id: npcs.id,
+      campaignId: npcs.campaignId,
+      sceneId: npcs.sceneId,
+      appearanceMode: npcs.appearanceMode,
+      name: npcs.name,
+      role: npcs.role,
+      element: npcs.element,
+      location: npcs.location,
+      description: npcs.description,
+      hpCurrent: npcs.hpCurrent,
+      hpMax: npcs.hpMax,
+      pdCurrent: npcs.pdCurrent,
+      pdMax: npcs.pdMax,
+      rd: npcs.rd,
+      attrFisico: npcs.attrFisico,
+      attrMente: npcs.attrMente,
+      attrEmocao: npcs.attrEmocao,
+      skillsJson: npcs.skillsJson,
+      stats: npcs.stats,
+      actions: npcs.actions,
+      imagePosition: npcs.imagePosition,
+      sheetJson: npcs.sheetJson,
+      imgLen: sql<number>`COALESCE(octet_length(${npcs.imageData}), 0)`,
+    };
+
+    const npcCondition =
+      sceneIds.length > 0
+        ? or(inArray(npcs.campaignId, campaignIds), inArray(npcs.sceneId, sceneIds))
+        : inArray(npcs.campaignId, campaignIds);
+
     if (sceneIds.length > 0) {
       [mediaRows, folderRows, stepRows, poiRows, testRows, npcRows, itemRows, tokenRows, markerRows, propRows] =
         await Promise.all([
@@ -562,7 +640,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
           db.select().from(sceneSteps).where(inArray(sceneSteps.sceneId, sceneIds)).orderBy(asc(sceneSteps.position), asc(sceneSteps.id)),
           db.select().from(pois).where(inArray(pois.sceneId, sceneIds)).orderBy(asc(pois.id)),
           db.select().from(tests).where(inArray(tests.sceneId, sceneIds)).orderBy(asc(tests.id)),
-          db.select().from(npcs).where(inArray(npcs.sceneId, sceneIds)).orderBy(asc(npcs.id)),
+          db.select(npcSelectShape).from(npcs).where(npcCondition).orderBy(asc(npcs.id)),
           db.select().from(items).where(inArray(items.sceneId, sceneIds)).orderBy(asc(items.id)),
           db
             .select({
@@ -599,6 +677,8 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
             .where(inArray(boardProps.sceneId, sceneIds))
             .orderBy(asc(boardProps.id)),
         ]);
+    } else {
+      npcRows = await db.select(npcSelectShape).from(npcs).where(npcCondition).orderBy(asc(npcs.id));
     }
 
     const npcIds = npcRows.map((n) => n.id);
@@ -639,7 +719,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
       const isGm = ownerCampaignIdSet.has(campId);
       if (!isGm && m.isHidden === 1) return false;
       if (isGm) return true;
-      if (m.targetType === 'poi') return visiblePoiIdSet.has(m.targetId);
+      if (m.targetType === 'poi') return false;
       if (m.targetType === 'item') return visibleItemIdSet.has(m.targetId);
       return true;
     });
@@ -697,6 +777,15 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
         from_scene_id: l.fromSceneId,
         to_scene_id: l.toSceneId,
         label: l.label,
+      })),
+      scene_branches: branchRows.map((b) => ({
+        id: b.id,
+        campaign_id: b.campaignId,
+        from_scene_id: b.fromSceneId,
+        title: b.title || 'Bifurcação',
+        flow_x: b.flowX,
+        flow_y: b.flowY,
+        targets_json: b.targetsJson || '[]',
       })),
       scene_media: mediaRows.map((m) => ({
         id: m.id,
@@ -765,10 +854,12 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
         };
       }),
       npcs: npcRows.map((n) => {
-        const campId = sceneToCampaign.get(n.sceneId)!;
+        const campId = n.campaignId ?? (n.sceneId !== null ? sceneToCampaign.get(n.sceneId)! : 0);
         const isGm = ownerCampaignIdSet.has(campId);
+        const imgLen = Number(n.imgLen || 0);
         return {
           id: n.id,
+          campaign_id: campId || null,
           scene_id: n.sceneId,
           appearance_mode: n.appearanceMode,
           name: n.name,
@@ -787,6 +878,10 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
           skills_json: isGm ? n.skillsJson : '{}',
           stats: isGm ? n.stats : '',
           actions: isGm ? n.actions : '',
+          has_image: imgLen > 0 ? 1 : 0,
+          image_url: imgLen > 0 ? `/api/npcs/${n.id}/image?v=${imgLen}` : '',
+          image_position: n.imagePosition || 'center',
+          sheet_json: isGm ? n.sheetJson : '{}',
         };
       }),
       npc_step_appearances: npcAppRows.map((a) => ({
@@ -858,7 +953,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
           id: p.id,
           scene_id: p.sceneId,
           media_id: p.mediaId,
-          label: p.label,
+          label: isGm ? p.label : '',
           x: p.x,
           y: p.y,
           has_image: Number(p.hasImage) || 0,
@@ -881,6 +976,21 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
           sort_order: n.sortOrder,
           created_at: n.createdAt.toISOString(),
           updated_at: n.updatedAt.toISOString(),
+        })),
+      campaign_combats: combatRows
+        .filter((c) => ownerCampaignIdSet.has(c.campaignId))
+        .map((c) => ({
+          id: c.id,
+          campaign_id: c.campaignId,
+          name: c.name,
+          status: c.status,
+          round: c.round,
+          active_uid: c.activeUid,
+          started: c.started,
+          participants_json: c.participantsJson,
+          notes: c.notes,
+          created_at: c.createdAt.toISOString(),
+          updated_at: c.updatedAt.toISOString(),
         })),
     };
   } catch (error) {
@@ -989,7 +1099,7 @@ function decodeBinaryImage(
 }
 
 export async function getBoardBinaryImage(
-  kind: 'scene_map' | 'scene_media' | 'board_prop' | 'board_token',
+  kind: 'scene_map' | 'scene_media' | 'board_prop' | 'board_token' | 'npc_image',
   rawId: string,
   user: DbUser,
 ) {
@@ -997,6 +1107,30 @@ export async function getBoardBinaryImage(
     const id = normalizeOptionalId(rawId, 'ID de imagem');
     if (id === null) {
       throw new HttpError(400, 'ID de imagem inválido.');
+    }
+
+    if (kind === 'npc_image') {
+      const [npc] = await db
+        .select({
+          id: npcs.id,
+          campaignId: npcs.campaignId,
+          sceneId: npcs.sceneId,
+          imageData: npcs.imageData,
+        })
+        .from(npcs)
+        .where(eq(npcs.id, id))
+        .limit(1);
+      if (!npc || !npc.imageData) {
+        throw new HttpError(404, 'Imagem do NPC não encontrada.');
+      }
+      if (npc.campaignId !== null) {
+        await getCampaignAccess(npc.campaignId, user);
+      } else if (npc.sceneId !== null) {
+        await assertSceneAccess(npc.sceneId, user, false);
+      } else {
+        throw new HttpError(404, 'Imagem do NPC não encontrada.');
+      }
+      return decodeBinaryImage(`npc_image:${id}:${npc.imageData.length}`, npc.imageData);
     }
 
     if (kind === 'scene_map') {
@@ -1272,11 +1406,26 @@ export async function fetchCampaignBoardAssets(rawCampaignId: string, user: DbUs
         data_url: m.dataUrl,
       }));
     }
+    const npcImages: Record<string, string> = {};
+    const npcCondition =
+      sceneIds.length > 0
+        ? or(eq(npcs.campaignId, campaignId), inArray(npcs.sceneId, sceneIds))
+        : eq(npcs.campaignId, campaignId);
+    const campNpcImgs = await db
+      .select({ id: npcs.id, imageData: npcs.imageData })
+      .from(npcs)
+      .where(npcCondition);
+    for (const npc of campNpcImgs) {
+      if (npc.imageData) {
+        npcImages[String(npc.id)] = npc.imageData;
+      }
+    }
     return {
       data: {
         scene_maps: sceneMaps,
         token_images: tokenImages,
         prop_images: propImages,
+        npc_images: npcImages,
         scene_media: mediaRows,
       },
       status: 200,
@@ -1683,6 +1832,64 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
       return { data: { id: created.id }, status: 201 };
     }
 
+    if (routePath === '/api/scene_branches') {
+      const campaignId = normalizeId(body.campaign_id, 'Campanha');
+      await requireCampaignOwner(campaignId, user);
+      const fromSceneId = normalizeId(body.from_scene_id, 'Cena de origem');
+      const campaignSceneRows = await db
+        .select({ id: scenes.id, flowX: scenes.flowX, flowY: scenes.flowY })
+        .from(scenes)
+        .where(eq(scenes.campaignId, campaignId));
+      const validSceneIds = new Set(campaignSceneRows.map((s) => s.id));
+      if (!validSceneIds.has(fromSceneId)) {
+        throw new HttpError(400, 'A cena de origem deve pertencer à campanha.');
+      }
+      const targets = normalizeSceneBranchTargets(
+        body.targets ?? body.targets_json,
+        fromSceneId,
+        validSceneIds,
+      );
+      const fromScene = campaignSceneRows.find((s) => s.id === fromSceneId);
+      const targetScenes = campaignSceneRows.filter((s) => targets.some((t) => t.scene_id === s.id));
+      const avgTargetX = targetScenes.length
+        ? Math.round(targetScenes.reduce((sum, s) => sum + s.flowX, 0) / targetScenes.length)
+        : (fromScene?.flowX ?? 60) + 320;
+      const avgTargetY = targetScenes.length
+        ? Math.round(targetScenes.reduce((sum, s) => sum + s.flowY, 0) / targetScenes.length)
+        : (fromScene?.flowY ?? 60);
+      const defaultX = Math.max(0, Math.round(((fromScene?.flowX ?? 60) + avgTargetX) / 2));
+      const defaultY = Math.max(0, Math.round(((fromScene?.flowY ?? 60) + avgTargetY) / 2));
+      const title = String(body.title || 'Bifurcação').trim().slice(0, 120) || 'Bifurcação';
+      const flowX = body.flow_x !== undefined ? normalizeBoardOffset(body.flow_x, 'Posição horizontal da bifurcação') : defaultX;
+      const flowY = body.flow_y !== undefined ? normalizeBoardOffset(body.flow_y, 'Posição vertical da bifurcação') : defaultY;
+      const targetsJson = JSON.stringify(targets);
+
+      const [created] = await db
+        .insert(sceneBranches)
+        .values({
+          campaignId,
+          fromSceneId,
+          title,
+          flowX,
+          flowY,
+          targetsJson,
+        })
+        .returning({ id: sceneBranches.id });
+
+      return {
+        data: {
+          id: created.id,
+          campaign_id: campaignId,
+          from_scene_id: fromSceneId,
+          title,
+          flow_x: flowX,
+          flow_y: flowY,
+          targets_json: targetsJson,
+        },
+        status: 201,
+      };
+    }
+
     if (routePath === '/api/board_tokens') {
       const { sceneId, entityId, scene } = await validateBoardToken(
         body.scene_id,
@@ -1871,8 +2078,15 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
     }
 
     if (routePath === '/api/npcs') {
-      const sceneId = normalizeId(body.scene_id, 'Cena');
-      await getSceneWithAccess(sceneId, user, true);
+      const rawSceneId = normalizeOptionalId(body.scene_id, 'Cena');
+      let campaignId: number;
+      if (rawSceneId !== null) {
+        const scene = await getSceneWithAccess(rawSceneId, user, true);
+        campaignId = scene.campaignId;
+      } else {
+        campaignId = normalizeId(body.campaign_id, 'Campanha');
+        await requireCampaignOwner(campaignId, user);
+      }
       const appearanceMode = (body.appearance_mode ?? null) as string | null;
       if (appearanceMode !== null && appearanceMode !== 'scene' && appearanceMode !== 'steps') {
         throw new HttpError(400, 'O modo de presença do NPC é inválido.');
@@ -1884,17 +2098,21 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
       if (isPlainObject(skillsRaw)) {
         skillsRaw = JSON.stringify(skillsRaw);
       }
-      const stepIds = await validateNpcStepIds(sceneId, body.step_ids || []);
-      const resolvedMode = appearanceMode || (stepIds.length > 0 ? 'steps' : 'scene');
+      const stepIds = rawSceneId !== null ? await validateNpcStepIds(rawSceneId, body.step_ids || []) : [];
+      const resolvedMode = rawSceneId !== null ? (appearanceMode || (stepIds.length > 0 ? 'steps' : 'scene')) : 'scene';
       if (resolvedMode === 'scene' && stepIds.length > 0) {
         throw new HttpError(400, 'O modo de presença do NPC é inválido.');
       }
+      const imageData = normalizeImageData(body.image_data || '', 'Imagem da criatura');
+      const imagePosition = normalizeImagePosition(body.image_position);
+      const sheetJson = normalizeNpcSheetJson(body.sheet_json);
 
       const npcId = await db.transaction(async (tx) => {
         const [created] = await tx
           .insert(npcs)
           .values({
-            sceneId,
+            campaignId,
+            sceneId: rawSceneId,
             appearanceMode: resolvedMode,
             name: String(body.name).trim(),
             role: String(body.role || 'Inimigo'),
@@ -1910,11 +2128,16 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
             attrMente: normalizeInt(body.attr_mente, 6),
             attrEmocao: normalizeInt(body.attr_emocao, 6),
             skillsJson: String(skillsRaw),
-            stats: '',
+            stats: String(body.stats || ''),
             actions: String(body.actions || ''),
+            imageData,
+            imagePosition,
+            sheetJson,
           })
           .returning({ id: npcs.id });
-        await replaceNpcStepAppearances(created.id, sceneId, stepIds, resolvedMode, tx);
+        if (rawSceneId !== null) {
+          await replaceNpcStepAppearances(created.id, rawSceneId, stepIds, resolvedMode, tx);
+        }
         return created.id;
       });
 
@@ -1998,6 +2221,32 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
           sortOrder: body.sort_order !== undefined ? normalizeInt(body.sort_order, maxOrder + 1) : maxOrder + 1,
         })
         .returning({ id: campaignNoteItems.id });
+      return { data: { id: created.id }, status: 201 };
+    }
+
+    if (routePath === '/api/campaign_combats') {
+      const campaignId = normalizeId(body.campaign_id, 'Campanha');
+      await requireCampaignOwner(campaignId, user);
+      const name = String(body.name || 'Novo Combate').trim().slice(0, 120) || 'Novo Combate';
+      const status = normalizeCombatStatus(body.status);
+      const round = Math.max(1, normalizeInt(body.round, 1));
+      const activeUid = String(body.active_uid || '').slice(0, 80);
+      const started = body.started !== undefined ? normalizeBoolean(body.started, 'Estado de início do combate') : 0;
+      const participantsJson = normalizeCombatParticipantsJson(body.participants_json ?? body.participants ?? '[]');
+      const notes = String(body.notes || '').slice(0, 4000);
+      const [created] = await db
+        .insert(campaignCombats)
+        .values({
+          campaignId,
+          name,
+          status,
+          round,
+          activeUid,
+          started,
+          participantsJson,
+          notes,
+        })
+        .returning({ id: campaignCombats.id });
       return { data: { id: created.id }, status: 201 };
     }
 
@@ -2285,6 +2534,7 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
         const [createdNpc] = await tx
           .insert(npcs)
           .values({
+            campaignId: newCampId,
             sceneId: newScId,
             appearanceMode: appearanceMode || 'scene',
             name: String(npc.name || 'NPC'),
@@ -2303,12 +2553,60 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
             skillsJson: String(skillsRaw),
             stats: String(npc.stats || ''),
             actions: String(npc.actions || ''),
+            imageData: normalizeImageData(npc.image_data || '', 'Imagem da criatura'),
+            imagePosition: normalizeImagePosition(npc.image_position),
+            sheetJson: normalizeNpcSheetJson(npc.sheet_json),
           })
           .returning({ id: npcs.id });
         if (npc.id !== undefined && npc.id !== null) {
           npcIdMap[String(npc.id)] = createdNpc.id;
         }
         await replaceNpcStepAppearances(createdNpc.id, newScId, mappedStepIds, appearanceMode, tx);
+      }
+    }
+
+    // Import campaign-wide NPCs & creatures (scene_id = null or referencing a scene)
+    for (const npc of Array.isArray(payload.npcs) ? payload.npcs : []) {
+      if (!isPlainObject(npc)) continue;
+      const mappedSceneId =
+        npc.scene_id !== undefined && npc.scene_id !== null && sceneIdMap[String(npc.scene_id)] !== undefined
+          ? sceneIdMap[String(npc.scene_id)]
+          : null;
+      let skillsRaw: unknown = npc.skills_json ?? '{}';
+      if (isPlainObject(skillsRaw)) {
+        skillsRaw = JSON.stringify(skillsRaw);
+      }
+      const hpMax = normalizeInt(npc.hp_max, 10);
+      const pdMax = normalizeInt(npc.pd_max, 10);
+      const [createdNpc] = await tx
+        .insert(npcs)
+        .values({
+          campaignId: newCampId,
+          sceneId: mappedSceneId,
+          appearanceMode: 'scene',
+          name: String(npc.name || 'NPC'),
+          role: String(npc.role || 'Inimigo'),
+          element: String(npc.element || 'Nenhum'),
+          location: String(npc.location || ''),
+          description: String(npc.description || ''),
+          hpCurrent: normalizeInt(npc.hp_current, hpMax),
+          hpMax,
+          pdCurrent: normalizeInt(npc.pd_current, pdMax),
+          pdMax,
+          rd: normalizeInt(npc.rd, 0),
+          attrFisico: normalizeInt(npc.attr_fisico, 6),
+          attrMente: normalizeInt(npc.attr_mente, 6),
+          attrEmocao: normalizeInt(npc.attr_emocao, 6),
+          skillsJson: String(skillsRaw),
+          stats: String(npc.stats || ''),
+          actions: String(npc.actions || ''),
+          imageData: normalizeImageData(npc.image_data || '', 'Imagem da criatura'),
+          imagePosition: normalizeImagePosition(npc.image_position),
+          sheetJson: normalizeNpcSheetJson(npc.sheet_json),
+        })
+        .returning({ id: npcs.id });
+      if (npc.id !== undefined && npc.id !== null) {
+        npcIdMap[String(npc.id)] = createdNpc.id;
       }
     }
 
@@ -2342,13 +2640,17 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
         }
         const kind = String(media.kind || '');
         const folder = normalizeFolderName(media.folder, true);
-        const dataUrl = normalizeSceneMedia(kind, media.data_url);
         if (folder) {
           await tx
             .insert(mediaFolders)
             .values({ sceneId: newScId, name: folder })
             .onConflictDoNothing({ target: [mediaFolders.sceneId, mediaFolders.name] });
         }
+        // Clean text JSON exports omit binary data_url; preserve folders and skip empty binary rows cleanly
+        if (!media.data_url) {
+          continue;
+        }
+        const dataUrl = normalizeSceneMedia(kind, media.data_url);
         const [createdMedia] = await tx
           .insert(sceneMedia)
           .values({
@@ -2471,6 +2773,45 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
       }
     }
 
+    for (const br of Array.isArray(payload.scene_branches) ? payload.scene_branches : []) {
+      if (!isPlainObject(br)) continue;
+      const newFrom = sceneIdMap[String(br.from_scene_id)];
+      if (!newFrom) continue;
+      const rawTargets = Array.isArray(br.targets)
+        ? br.targets
+        : typeof br.targets_json === 'string'
+          ? (() => {
+              try {
+                const parsed = JSON.parse(br.targets_json);
+                return Array.isArray(parsed) ? parsed : [];
+              } catch {
+                return [];
+              }
+            })()
+          : [];
+      const seenTargets = new Set<number>();
+      const remappedTargets: Array<{ scene_id: number; label: string }> = [];
+      for (const item of rawTargets) {
+        if (!isPlainObject(item)) continue;
+        const mappedId = sceneIdMap[String(item.scene_id)];
+        if (!mappedId || mappedId === newFrom || seenTargets.has(mappedId)) continue;
+        seenTargets.add(mappedId);
+        remappedTargets.push({
+          scene_id: mappedId,
+          label: String(item.label || '').trim().slice(0, 120),
+        });
+      }
+      if (remappedTargets.length < 2) continue;
+      await tx.insert(sceneBranches).values({
+        campaignId: newCampId,
+        fromSceneId: newFrom,
+        title: String(br.title || 'Bifurcação').trim().slice(0, 120) || 'Bifurcação',
+        flowX: normalizeInt(br.flow_x, 220),
+        flowY: normalizeInt(br.flow_y, 120),
+        targetsJson: JSON.stringify(remappedTargets),
+      });
+    }
+
     for (const note of Array.isArray(payload.campaign_note_items) ? payload.campaign_note_items : []) {
       if (!isPlainObject(note) || !String(note.title || '').trim()) continue;
       await tx.insert(campaignNoteItems).values({
@@ -2481,6 +2822,99 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
         status: normalizeNoteStatus(note.status),
         metaLabel: String(note.meta_label || '').trim().slice(0, 80),
         sortOrder: normalizeInt(note.sort_order, 0),
+      });
+    }
+
+    const remapImportedParticipants = (rawParticipants: unknown, oldActiveUid: string) => {
+      const parsedList = Array.isArray(rawParticipants)
+        ? rawParticipants
+        : typeof rawParticipants === 'string'
+          ? (() => {
+              try {
+                const parsed = JSON.parse(rawParticipants);
+                return Array.isArray(parsed) ? parsed : [];
+              } catch {
+                return [];
+              }
+            })()
+          : [];
+      const uidMap = new Map<string, string>();
+      const usedUids = new Set<string>();
+      const remapped = parsedList
+        .filter((p) => isPlainObject(p))
+        .map((p, idx) => {
+          const copy = { ...p };
+          const oldUid = typeof copy.uid === 'string' ? copy.uid : '';
+          const sourceType = copy.sourceType;
+          let nextUid = oldUid || `p_imp_${idx + 1}`;
+          if (sourceType === 'agent' || sourceType === 'npc') {
+            const sourceMap = sourceType === 'agent' ? agentIdMap : npcIdMap;
+            const mappedId = sourceMap[String(copy.sourceId)];
+            if (mappedId !== undefined) {
+              copy.sourceId = mappedId;
+              nextUid = copy.isInstanceCopy ? `${sourceType}_${mappedId}_${idx + 1}` : `${sourceType}_${mappedId}`;
+            } else {
+              copy.sourceType = 'custom';
+              copy.sourceId = null;
+              nextUid = `custom_imp_${idx + 1}`;
+            }
+          }
+          while (usedUids.has(nextUid)) {
+            nextUid = `${nextUid}_${usedUids.size + 1}`;
+          }
+          usedUids.add(nextUid);
+          copy.uid = nextUid;
+          if (oldUid) uidMap.set(oldUid, nextUid);
+          return copy;
+        });
+      const nextActiveUid = oldActiveUid ? uidMap.get(oldActiveUid) || '' : '';
+      return {
+        participantsJson: normalizeCombatParticipantsJson(remapped),
+        activeUid: nextActiveUid,
+      };
+    };
+
+    const importedCombats = Array.isArray(payload.campaign_combats) ? payload.campaign_combats : [];
+    for (const combat of importedCombats) {
+      if (!isPlainObject(combat)) continue;
+      const rawParticipants = combat.participants ?? combat.participants_json ?? [];
+      const { participantsJson, activeUid } = remapImportedParticipants(
+        rawParticipants,
+        String(combat.active_uid ?? combat.activeUid ?? ''),
+      );
+      await tx.insert(campaignCombats).values({
+        campaignId: newCampId,
+        name: String(combat.name || 'Combate Importado').trim().slice(0, 120) || 'Combate Importado',
+        status: normalizeCombatStatus(combat.status),
+        round: Math.max(1, normalizeInt(combat.round, 1)),
+        activeUid,
+        started: normalizeBoolean(combat.started ?? 0, 'Estado de início do combate'),
+        participantsJson,
+        notes: String(combat.notes || '').slice(0, 4000),
+      });
+    }
+
+    // Legacy single combat_state compatibility when campaign_combats is absent
+    if (
+      importedCombats.length === 0 &&
+      isPlainObject(payload.combat_state) &&
+      Array.isArray(payload.combat_state.participants) &&
+      payload.combat_state.participants.length > 0
+    ) {
+      const legacy = payload.combat_state;
+      const { participantsJson, activeUid } = remapImportedParticipants(
+        legacy.participants,
+        String(legacy.activeUid || ''),
+      );
+      await tx.insert(campaignCombats).values({
+        campaignId: newCampId,
+        name: 'Combate Principal',
+        status: legacy.started ? 'active' : 'prep',
+        round: Math.max(1, normalizeInt(legacy.round, 1)),
+        activeUid,
+        started: legacy.started ? 1 : 0,
+        participantsJson,
+        notes: '',
       });
     }
 
@@ -2611,6 +3045,30 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
       return { data: { ok: true }, status: 200 };
     }
 
+    if (table === 'campaign_combats') {
+      const [existing] = await db.select().from(campaignCombats).where(eq(campaignCombats.id, recordId)).limit(1);
+      if (!existing) return { data: { error: 'Combate não encontrado.' }, status: 404 };
+      await requireCampaignOwner(existing.campaignId, user);
+      const setPayload: Partial<typeof campaignCombats.$inferInsert> = {
+        updatedAt: new Date(),
+      };
+      if (updates.name !== undefined) {
+        const cleanedName = String(updates.name || '').trim().slice(0, 120);
+        if (!cleanedName) throw new HttpError(400, 'Informe o nome do combate.');
+        setPayload.name = cleanedName;
+      }
+      if (updates.status !== undefined) setPayload.status = normalizeCombatStatus(updates.status);
+      if (updates.round !== undefined) setPayload.round = Math.max(1, normalizeInt(updates.round, existing.round));
+      if (updates.active_uid !== undefined) setPayload.activeUid = String(updates.active_uid || '').slice(0, 80);
+      if (updates.started !== undefined) setPayload.started = normalizeBoolean(updates.started, 'Estado de início do combate');
+      if (updates.participants_json !== undefined) {
+        setPayload.participantsJson = normalizeCombatParticipantsJson(updates.participants_json);
+      }
+      if (updates.notes !== undefined) setPayload.notes = String(updates.notes || '').slice(0, 4000);
+      await db.update(campaignCombats).set(setPayload).where(eq(campaignCombats.id, recordId));
+      return { data: { ok: true }, status: 200 };
+    }
+
     if (table === 'scenes') {
       await assertSceneAccess(recordId, user, true);
       const setPayload: Partial<typeof scenes.$inferInsert> = {};
@@ -2670,6 +3128,45 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
           label: updates.label !== undefined ? String(updates.label || '') : existing.label,
         })
         .where(eq(sceneLinks.id, recordId));
+      return { data: { ok: true }, status: 200 };
+    }
+
+    if (table === 'scene_branches') {
+      const [existing] = await db.select().from(sceneBranches).where(eq(sceneBranches.id, recordId)).limit(1);
+      if (!existing) return { data: { error: 'Registro não encontrado.' }, status: 404 };
+      await requireCampaignOwner(existing.campaignId, user);
+      const campaignId = normalizeId(updates.campaign_id ?? existing.campaignId, 'Campanha');
+      if (campaignId !== existing.campaignId) {
+        throw new HttpError(400, 'Não é permitido mover bifurcações entre campanhas.');
+      }
+      const campaignSceneRows = await db
+        .select({ id: scenes.id })
+        .from(scenes)
+        .where(eq(scenes.campaignId, campaignId));
+      const validSceneIds = new Set(campaignSceneRows.map((s) => s.id));
+      const fromSceneId = updates.from_scene_id !== undefined
+        ? normalizeId(updates.from_scene_id, 'Cena de origem')
+        : existing.fromSceneId;
+      if (!validSceneIds.has(fromSceneId)) {
+        throw new HttpError(400, 'A cena de origem deve pertencer à campanha.');
+      }
+      const nextTargetsJson = updates.targets_json !== undefined
+        ? JSON.stringify(normalizeSceneBranchTargets(updates.targets_json, fromSceneId, validSceneIds))
+        : existing.targetsJson;
+      const setPayload: Partial<typeof sceneBranches.$inferInsert> = {
+        fromSceneId,
+        targetsJson: nextTargetsJson,
+      };
+      if (updates.title !== undefined) {
+        setPayload.title = String(updates.title || '').trim().slice(0, 120) || 'Bifurcação';
+      }
+      if (updates.flow_x !== undefined) {
+        setPayload.flowX = normalizeBoardOffset(updates.flow_x, 'Posição horizontal da bifurcação');
+      }
+      if (updates.flow_y !== undefined) {
+        setPayload.flowY = normalizeBoardOffset(updates.flow_y, 'Posição vertical da bifurcação');
+      }
+      await db.update(sceneBranches).set(setPayload).where(eq(sceneBranches.id, recordId));
       return { data: { ok: true }, status: 200 };
     }
 
@@ -2808,13 +3305,33 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
     if (table === 'npcs') {
       const [existing] = await db.select().from(npcs).where(eq(npcs.id, recordId)).limit(1);
       if (!existing) return { data: { error: 'Registro não encontrado.' }, status: 404 };
-      await getSceneWithAccess(existing.sceneId, user, true);
-      if (updates.scene_id !== undefined && normalizeId(updates.scene_id, 'Cena') !== existing.sceneId) {
-        return { data: { error: 'Não é permitido mover registros entre cenas.' }, status: 400 };
+      let ownerCampaignId = existing.campaignId;
+      if (ownerCampaignId === null && existing.sceneId !== null) {
+        const existingScene = await getSceneWithAccess(existing.sceneId, user, true);
+        ownerCampaignId = existingScene.campaignId;
+      } else if (ownerCampaignId !== null) {
+        await requireCampaignOwner(ownerCampaignId, user);
+      } else {
+        throw new HttpError(404, 'Registro não encontrado.');
       }
-      let resolvedMode = appearanceModeInput || existing.appearanceMode;
+
+      let nextSceneId: number | null = existing.sceneId;
+      const sceneChanged = Object.prototype.hasOwnProperty.call(updates, 'scene_id');
+      if (sceneChanged) {
+        const requestedSceneId = normalizeOptionalId(updates.scene_id, 'Cena');
+        if (requestedSceneId !== null) {
+          const targetScene = await getSceneWithAccess(requestedSceneId, user, true);
+          if (targetScene.campaignId !== ownerCampaignId) {
+            return { data: { error: 'Não é permitido mover NPCs entre campanhas.' }, status: 400 };
+          }
+        }
+        nextSceneId = requestedSceneId;
+      }
+
+      let resolvedMode = nextSceneId === null ? 'scene' : (appearanceModeInput || existing.appearanceMode);
       let validatedStepIds: number[] | null = null;
-      if (hasStepIds || hasAppearanceMode) {
+      const didChangeScene = nextSceneId !== existing.sceneId;
+      if (nextSceneId !== null && (hasStepIds || hasAppearanceMode) && !didChangeScene) {
         let appearanceStepIds: unknown;
         if (hasStepIds) {
           appearanceStepIds = stepIds;
@@ -2827,15 +3344,35 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
             .where(eq(npcStepAppearances.npcId, recordId));
           appearanceStepIds = apps.map((a) => a.stepId);
         }
-        validatedStepIds = await validateNpcStepIds(existing.sceneId, appearanceStepIds);
+        validatedStepIds = await validateNpcStepIds(nextSceneId, appearanceStepIds);
         if (!hasAppearanceMode) {
           resolvedMode = validatedStepIds.length > 0 ? 'steps' : 'scene';
         }
+      } else if (didChangeScene) {
+        resolvedMode = 'scene';
+        validatedStepIds = [];
       }
+
+      const nextImageData =
+        updates.image_data !== undefined
+          ? normalizeImageData(updates.image_data, 'Imagem da criatura')
+          : existing.imageData;
+      const nextImagePosition =
+        updates.image_position !== undefined
+          ? normalizeImagePosition(updates.image_position)
+          : existing.imagePosition;
+      const nextSheetJson =
+        updates.sheet_json !== undefined
+          ? normalizeNpcSheetJson(updates.sheet_json)
+          : existing.sheetJson;
+
       await db.transaction(async (tx) => {
         await tx
           .update(npcs)
           .set({
+            campaignId: ownerCampaignId,
+            sceneId: nextSceneId,
+            appearanceMode: resolvedMode,
             name: updates.name !== undefined ? String(updates.name || '').trim() || existing.name : existing.name,
             role: updates.role !== undefined ? String(updates.role || 'Inimigo') : existing.role,
             element: updates.element !== undefined ? String(updates.element || 'Nenhum') : existing.element,
@@ -2852,10 +3389,15 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
             skillsJson: updates.skills_json !== undefined ? String(updates.skills_json) : existing.skillsJson,
             stats: updates.stats !== undefined ? String(updates.stats || '') : existing.stats,
             actions: updates.actions !== undefined ? String(updates.actions || '') : existing.actions,
+            imageData: nextImageData,
+            imagePosition: nextImagePosition,
+            sheetJson: nextSheetJson,
           })
           .where(eq(npcs.id, recordId));
-        if ((hasStepIds || hasAppearanceMode) && validatedStepIds) {
-          await replaceNpcStepAppearances(recordId, existing.sceneId, validatedStepIds, resolvedMode, tx);
+        if (nextSceneId === null || didChangeScene) {
+          await tx.delete(npcStepAppearances).where(eq(npcStepAppearances.npcId, recordId));
+        } else if ((hasStepIds || hasAppearanceMode) && validatedStepIds) {
+          await replaceNpcStepAppearances(recordId, nextSceneId, validatedStepIds, resolvedMode, tx);
         }
       });
       return { data: { ok: true }, status: 200 };
@@ -3239,7 +3781,11 @@ export async function handleDelete(routePath: string, user: DbUser) {
     if (table === 'npcs') {
       const [npc] = await db.select().from(npcs).where(eq(npcs.id, recordId)).limit(1);
       if (!npc) return { data: { ok: true }, status: 200 };
-      await getSceneWithAccess(npc.sceneId, user, true);
+      if (npc.campaignId !== null) {
+        await requireCampaignOwner(npc.campaignId, user);
+      } else if (npc.sceneId !== null) {
+        await getSceneWithAccess(npc.sceneId, user, true);
+      }
       await db.transaction(async (tx) => {
         await tx.delete(boardTokens).where(and(eq(boardTokens.entityType, 'npc'), eq(boardTokens.entityId, recordId)));
         await tx.delete(npcs).where(eq(npcs.id, recordId));
@@ -3263,6 +3809,14 @@ export async function handleDelete(routePath: string, user: DbUser) {
       if (!link) return { data: { ok: true }, status: 200 };
       await requireCampaignOwner(link.campaignId, user);
       await db.delete(sceneLinks).where(eq(sceneLinks.id, recordId));
+      return { data: { ok: true }, status: 200 };
+    }
+
+    if (table === 'scene_branches') {
+      const [branch] = await db.select().from(sceneBranches).where(eq(sceneBranches.id, recordId)).limit(1);
+      if (!branch) return { data: { ok: true }, status: 200 };
+      await requireCampaignOwner(branch.campaignId, user);
+      await db.delete(sceneBranches).where(eq(sceneBranches.id, recordId));
       return { data: { ok: true }, status: 200 };
     }
 
@@ -3309,6 +3863,14 @@ export async function handleDelete(routePath: string, user: DbUser) {
       if (!existing) return { data: { ok: true }, status: 200 };
       await requireCampaignOwner(existing.campaignId, user);
       await db.delete(campaignNoteItems).where(eq(campaignNoteItems.id, recordId));
+      return { data: { ok: true }, status: 200 };
+    }
+
+    if (table === 'campaign_combats') {
+      const [existing] = await db.select().from(campaignCombats).where(eq(campaignCombats.id, recordId)).limit(1);
+      if (!existing) return { data: { ok: true }, status: 200 };
+      await requireCampaignOwner(existing.campaignId, user);
+      await db.delete(campaignCombats).where(eq(campaignCombats.id, recordId));
       return { data: { ok: true }, status: 200 };
     }
 

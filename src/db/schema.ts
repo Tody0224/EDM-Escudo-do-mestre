@@ -103,6 +103,20 @@ export const sceneLinks = pgTable('scene_links', {
   label: text('label').notNull().default(''),
 });
 
+export const sceneBranches = pgTable('scene_branches', {
+  id: serial('id').primaryKey(),
+  campaignId: integer('campaign_id')
+    .references(() => campaigns.id, { onDelete: 'cascade' })
+    .notNull(),
+  fromSceneId: integer('from_scene_id')
+    .references(() => scenes.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull().default('Bifurcação'),
+  flowX: integer('flow_x').notNull().default(0),
+  flowY: integer('flow_y').notNull().default(0),
+  targetsJson: text('targets_json').notNull().default('[]'),
+});
+
 export const sceneMedia = pgTable('scene_media', {
   id: serial('id').primaryKey(),
   sceneId: integer('scene_id')
@@ -210,9 +224,8 @@ export const tests = pgTable('tests', {
 
 export const npcs = pgTable('npcs', {
   id: serial('id').primaryKey(),
-  sceneId: integer('scene_id')
-    .references(() => scenes.id, { onDelete: 'cascade' })
-    .notNull(),
+  campaignId: integer('campaign_id').references(() => campaigns.id, { onDelete: 'cascade' }),
+  sceneId: integer('scene_id').references(() => scenes.id, { onDelete: 'cascade' }),
   appearanceMode: text('appearance_mode').notNull().default('scene'),
   name: text('name').notNull(),
   role: text('role').notNull().default('Inimigo'),
@@ -230,6 +243,25 @@ export const npcs = pgTable('npcs', {
   skillsJson: text('skills_json').notNull().default('{}'),
   stats: text('stats').notNull().default(''),
   actions: text('actions').notNull().default(''),
+  imageData: text('image_data').notNull().default(''),
+  imagePosition: text('image_position').notNull().default('center'),
+  sheetJson: text('sheet_json').notNull().default('{}'),
+});
+
+export const campaignCombats = pgTable('campaign_combats', {
+  id: serial('id').primaryKey(),
+  campaignId: integer('campaign_id')
+    .references(() => campaigns.id, { onDelete: 'cascade' })
+    .notNull(),
+  name: text('name').notNull().default('Novo Combate'),
+  status: text('status').notNull().default('prep'), // 'prep' | 'active' | 'finished'
+  round: integer('round').notNull().default(1),
+  activeUid: text('active_uid').notNull().default(''),
+  started: integer('started').notNull().default(0),
+  participantsJson: text('participants_json').notNull().default('[]'),
+  notes: text('notes').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const npcStepAppearances = pgTable(

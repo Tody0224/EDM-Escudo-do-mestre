@@ -1,159 +1,283 @@
 /* =========================================================================
-   RASTREADOR DE INICIATIVA & COMBATE INTEGRADO
+   COMBATES DA CAMPANHA & CATALOGO NPCS / CRIATURAS
    ========================================================================= */
-.combat-round-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.combat-round-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 13px;
-  border-radius: var(--radius);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-accent);
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.combat-round-pill strong {
-  font-size: 17px;
-  color: var(--primary);
-}
-
-.combat-scene-selector-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius);
-  padding: 4px 10px;
-}
-
-.combat-scene-selector-label {
-  font-size: 11.5px;
+.combat-title {
+  font-size: 19px;
   font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--primary);
+  letter-spacing: -0.01em;
 }
 
-.combat-scene-select {
-  width: auto;
-  min-width: 175px;
-  max-width: 280px;
-  padding: 4px 8px;
-  font-size: 13px;
-  font-weight: 700;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
-.combat-action-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-
-.combat-turn-banner {
-  font-size: 13px;
-  padding: 4px 10px;
-  border-radius: var(--radius);
-  background: var(--primary-soft);
-  border: 1px solid var(--border-accent);
-  color: var(--primary);
-}
-
-.combat-quick-add-bar {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 10px 14px;
+.combat-topbar {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 10px 14px;
+  gap: 10px;
+}
+
+/* Faixa de seleção de combates da campanha */
+.combat-encounter-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.combat-encounter-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.combat-encounter-tab {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
-}
-
-.combat-quick-label {
-  font-size: 12px;
+  padding: 6px 11px;
+  border-radius: var(--radius);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
   font-weight: 700;
-  color: var(--text-muted);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
 
-.combat-pending-chips {
+.combat-encounter-tab:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-elevated);
+}
+
+.combat-encounter-tab.is-active {
+  background: var(--surface-elevated);
+  border-color: var(--primary);
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+
+.combat-encounter-tab-name {
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.combat-encounter-tab-meta {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.combat-new-btn {
+  white-space: nowrap;
+}
+
+.combat-encounter-manage {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
 
-.combat-chip-btn {
-  padding: 4px 10px;
-  font-size: 12px;
-  border-radius: 6px;
+.combat-inline-name-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.combat-inline-name-form input {
+  width: 190px;
+  padding: 5px 9px;
+  font-size: 13px;
+}
+
+/* Barra de comando tático */
+.combat-command-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.combat-command-left,
+.combat-command-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.combat-round-box {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: var(--radius);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.combat-round-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.combat-round-box strong {
+  font-size: 17px;
+  color: var(--primary);
+}
+
+.combat-status-select {
+  width: auto;
+  min-width: 126px;
+  padding: 6px 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.combat-layout-toggle {
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px;
+  border-radius: var(--radius);
   background: var(--surface-alt);
+  border: 1px solid var(--border);
 }
 
-.combat-chip-btn.agent {
-  border-color: rgba(59, 130, 246, 0.45);
-  color: var(--info);
+.combat-layout-toggle .icon-btn {
+  border-color: transparent;
+  padding: 4px 9px;
+  font-size: 12px;
 }
 
-.combat-chip-btn.npc {
-  border-color: rgba(239, 68, 68, 0.45);
-  color: var(--danger);
+.combat-roster-toggle-mobile,
+.combat-roster-close-mobile {
+  display: none;
 }
 
-/* =========================================================================
-   DIVISÃO EM DUAS COLUNAS: PLAYERS (ESQUERDA) VS MONSTROS / NPCS (DIREITA)
-   ========================================================================= */
-.combat-split-grid {
+/* Workspace principal em 2 colunas: Rastreador + Painel Adicionar */
+.combat-workspace-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) 316px;
   gap: 16px;
   align-items: start;
 }
 
-.combat-side-column {
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
+.combat-main-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.combat-spotlight-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
   border-radius: var(--radius-lg);
-  padding: 12px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--primary);
+}
+
+.combat-spotlight-info {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.combat-spotlight-kicker {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--primary);
+}
+
+.combat-spotlight-info strong {
+  font-size: 15.5px;
+  font-weight: 800;
+}
+
+.combat-spotlight-stats {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.combat-empty-stage {
+  padding: 36px 20px;
+  text-align: center;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.combat-empty-stage h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.combat-empty-stage p {
+  margin: 0;
+  max-width: 460px;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.combat-empty-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+/* Visão em colunas */
+.combat-split-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.combat-side-column {
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
 }
 
-.combat-side-column.players-col {
-  border-top: 3px solid var(--info);
-}
-
-.combat-side-column.monsters-col {
-  border-top: 3px solid var(--danger);
-}
-
 .combat-side-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 8px;
+  padding: 4px 2px 8px;
   border-bottom: 1px solid var(--border);
 }
 
 .combat-side-title {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -165,6 +289,11 @@
 
 .monsters-col .combat-side-title {
   color: var(--danger);
+}
+
+.combat-side-count {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .combat-side-empty {
@@ -180,18 +309,18 @@
 .combat-tracker-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
 }
 
-/* Card compacto dentro da coluna dividida */
+/* Linha de combatente (elevação única, sem bordas laterais grossas) */
 .combat-row {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 11px 12px;
+  padding: 11px 13px;
   display: grid;
-  grid-template-columns: 82px minmax(0, 1fr) auto;
-  gap: 11px;
+  grid-template-columns: 78px minmax(0, 1fr) auto;
+  gap: 12px;
   align-items: start;
   transition: border-color 0.14s ease, background 0.14s ease;
 }
@@ -200,19 +329,6 @@
   background: var(--surface-elevated);
   border-color: var(--primary);
   box-shadow: 0 0 0 1px var(--primary);
-}
-
-.combat-accent-swatch {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  flex-shrink: 0;
-}
-
-.combat-meta-inline {
-  font-size: 12px;
-  color: var(--text-muted);
 }
 
 .combat-row.downed {
@@ -237,12 +353,19 @@
 }
 
 .combat-init-input {
-  width: 58px;
+  width: 56px;
   text-align: center;
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 800;
   padding: 3px 4px;
   background: var(--surface-elevated);
+  font-variant-numeric: tabular-nums;
+}
+
+.combat-roll-init-btn {
+  padding: 2px 5px;
+  font-size: 10.5px;
+  width: 100%;
 }
 
 .combat-init-sub {
@@ -254,14 +377,58 @@
 .combat-identity-col {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
 }
 
-.combat-active-tag {
-  font-size: 10.5px;
+.combat-identity-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.combat-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-alt);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
   font-weight: 800;
-  padding: 2px 7px;
+  color: var(--avatar-accent, var(--text));
+}
+
+.combat-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.combat-identity-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.combat-name-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.combat-active-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
   border-radius: 4px;
   background: var(--primary);
   color: var(--primary-text);
@@ -269,11 +436,11 @@
 }
 
 .combat-name {
-  font-size: 15.5px;
+  font-size: 15px;
   font-weight: 800;
 }
 
-.combat-note {
+.combat-meta-inline {
   font-size: 12px;
   color: var(--text-muted);
 }
@@ -295,15 +462,15 @@
 .combat-no-cond {
   font-size: 11.5px;
   color: var(--text-muted);
-  font-style: italic;
 }
 
 .combat-cond-pill {
   padding: 2px 8px;
   font-size: 11px;
   font-weight: 700;
-  border-radius: 99px;
+  border-radius: 5px;
   border: 1px solid var(--border);
+  background: var(--surface-alt);
 }
 
 .combat-cond-pill.danger {
@@ -313,21 +480,21 @@
 }
 
 .combat-cond-pill.warning {
-  background: rgba(234, 179, 8, 0.16);
-  color: #facc15;
-  border-color: rgba(234, 179, 8, 0.5);
+  background: rgba(217, 119, 6, 0.14);
+  color: var(--warning, #d97706);
+  border-color: rgba(217, 119, 6, 0.45);
 }
 
 .combat-cond-pill.purple {
-  background: rgba(168, 85, 247, 0.18);
-  color: #c084fc;
-  border-color: rgba(168, 85, 247, 0.5);
+  background: rgba(147, 51, 234, 0.14);
+  color: #a855f7;
+  border-color: rgba(147, 51, 234, 0.45);
 }
 
 .combat-cond-pill.info {
-  background: rgba(59, 130, 246, 0.16);
-  color: #60a5fa;
-  border-color: rgba(59, 130, 246, 0.5);
+  background: rgba(37, 99, 235, 0.14);
+  color: var(--info);
+  border-color: rgba(37, 99, 235, 0.45);
 }
 
 .combat-cond-picker {
@@ -340,9 +507,9 @@
   font-size: 11.5px;
   font-weight: 700;
   padding: 2px 8px;
-  border-radius: 99px;
-  background: var(--surface-elevated);
-  border: 1px dashed var(--border-accent);
+  border-radius: 5px;
+  background: var(--surface-alt);
+  border: 1px dashed var(--border-strong);
   color: var(--text-muted);
   user-select: none;
 }
@@ -361,12 +528,12 @@
   left: 0;
   top: calc(100% + 5px);
   z-index: 40;
-  width: 245px;
+  width: 260px;
   padding: 8px;
   border-radius: var(--radius);
   background: var(--surface-elevated);
   border: 1px solid var(--border-accent);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
@@ -385,29 +552,57 @@
   border-color: var(--primary);
 }
 
-.combat-cond-option.custom {
+.combat-cond-custom-form {
   width: 100%;
-  margin-top: 3px;
-  border-style: dashed;
+  display: flex;
+  gap: 5px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
 }
 
+.combat-cond-custom-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 7px;
+  font-size: 12px;
+}
+
+.combat-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.combat-row-actions .icon-btn {
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+
+/* Barras de PV e PD + delta customizado */
 .combat-vitals-col {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  padding-top: 4px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 8px;
   border-top: 1px solid var(--border);
 }
 
 .combat-vital-block {
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 6px 8px;
   display: flex;
   flex-direction: column;
   gap: 5px;
+}
+
+.combat-vital-muted {
+  justify-content: center;
+  align-items: center;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 8px;
 }
 
 .combat-vital-header {
@@ -415,110 +610,913 @@
   justify-content: space-between;
   align-items: center;
   font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
 }
 
-.combat-vital-btns {
+.combat-vital-name {
+  font-weight: 800;
+}
+
+.combat-vital-name.hp {
+  color: var(--danger);
+}
+
+.combat-vital-name.pd {
+  color: var(--info);
+}
+
+.combat-vital-controls {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 3px;
+  grid-template-columns: repeat(2, 34px) minmax(42px, 1fr) auto repeat(2, 34px);
+  gap: 4px;
+  align-items: center;
 }
 
-.combat-vital-btns .icon-btn {
-  padding: 2px 3px;
+.combat-vital-controls .icon-btn {
+  padding: 3px 5px;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
-.combat-row-actions {
+.combat-delta-input {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 5px;
+  font-size: 11.5px;
+  text-align: center;
+}
+
+/* Ficha inline expansível no combate */
+.combat-inline-sheet {
+  grid-column: 1 / -1;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  align-items: flex-end;
+  gap: 8px;
 }
 
-.combat-title {
+.combat-inline-stats {
+  font-size: 12px;
+  color: var(--text-secondary, var(--text-muted));
+}
+
+.combat-inline-defenses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.combat-inline-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.combat-inline-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  color: var(--text);
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.combat-inline-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.combat-notes-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.combat-notes-panel label {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+/* Painel lateral direito: Adicionar ao Combate */
+.combat-roster-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 180px);
+}
+
+.combat-roster-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.combat-roster-head strong {
+  display: block;
+  font-size: 14px;
+}
+
+.combat-roster-sub {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.combat-roster-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.combat-roster-tabs .icon-btn {
+  padding: 6px 6px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.combat-roster-search-row input {
+  width: 100%;
+  padding: 6px 9px;
+  font-size: 12.5px;
+}
+
+.combat-roster-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  min-height: 120px;
+  max-height: 440px;
+  padding-right: 2px;
+}
+
+.combat-roster-toolbar-mini {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.combat-roster-toolbar-mini .icon-btn {
+  width: 100%;
+  font-size: 12px;
+}
+
+.combat-roster-fullbtn {
+  width: 100%;
+  font-size: 12px;
+  padding: 6px 9px;
+}
+
+.combat-roster-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 8px;
+  border-radius: var(--radius);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.combat-roster-item.is-added {
+  opacity: 0.72;
+}
+
+.combat-roster-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.combat-roster-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.combat-roster-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.combat-roster-info strong {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.combat-roster-info span {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.combat-roster-item .icon-btn {
+  padding: 4px 8px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.combat-roster-in {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.combat-roster-empty {
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+}
+
+.combat-roster-quick {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.combat-quick-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.combat-quick-grid {
+  display: grid;
+  grid-template-columns: 1.3fr repeat(3, 1fr);
+  gap: 5px;
+}
+
+/* =========================================================================
+   ABA: NPCS & CRIATURAS (BESTIÁRIO + FICHA DE MONSTRO COM SLOT DE IMAGEM)
+   ========================================================================= */
+.npc-catalog-topbar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 10px 14px;
+  gap: 10px;
+}
+
+.npc-catalog-topbar .scene-title-row {
+  width: 100%;
+}
+
+.npc-catalog-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.npc-catalog-search {
+  flex: 1;
+  min-width: 200px;
+  max-width: 340px;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+.npc-role-segments {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.npc-role-segments .icon-btn {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.npc-origin-select {
+  width: auto;
+  min-width: 170px;
+  max-width: 240px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+}
+
+.npc-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.monster-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  transition: border-color 0.14s ease;
+}
+
+.monster-card:hover {
+  border-color: var(--border-strong);
+}
+
+.monster-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.monster-card-avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-alt);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font-size: 20px;
   font-weight: 800;
 }
 
-@media (max-width: 1040px) {
-  .combat-split-grid {
-    grid-template-columns: 1fr;
+.monster-card-avatar.tone-danger {
+  color: var(--danger);
+}
+
+.monster-card-avatar.tone-success {
+  color: var(--success, #16a34a);
+}
+
+.monster-card-avatar.tone-warning {
+  color: var(--warning, #d97706);
+}
+
+.monster-card-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.monster-card-title-block {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.monster-card-name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.monster-card-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.monster-card-location {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  opacity: 0.85;
+}
+
+.monster-card-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary, var(--text-muted));
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.monster-card-vitals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.monster-vital-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.monster-vital-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.monster-vital-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.monster-vital-label.hp {
+  color: var(--danger);
+}
+
+.monster-vital-label.pd {
+  color: var(--info);
+}
+
+.monster-vital-step {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.monster-vital-step .icon-btn {
+  padding: 1px 5px;
+  font-size: 10.5px;
+}
+
+.monster-card-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.monster-card-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.monster-skill-btn {
+  padding: 2px 7px;
+  font-size: 11px;
+}
+
+.monster-skills-more {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.monster-card-preview {
+  font-size: 12px;
+  line-height: 1.42;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  max-height: 76px;
+  overflow: hidden;
+  padding: 7px 9px;
+  border-radius: var(--radius);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.monster-card-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  margin-top: auto;
+}
+
+.monster-card-footer .icon-btn {
+  font-size: 12px;
+  padding: 5px 9px;
+}
+
+.monster-card-footer .icon-btn.danger {
+  margin-left: auto;
+}
+
+/* Editor Completo da Ficha de Monstro / NPC */
+.monster-sheet-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1180px;
+}
+
+.monster-sheet-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.monster-sheet-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.monster-sheet-heading {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.monster-sheet-sub {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.monster-sheet-bar-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.monster-sheet-top-grid {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.monster-portrait-column {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.monster-portrait-slot {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--radius);
+  border: 1.5px dashed var(--border-strong);
+  background: var(--surface-alt);
+  overflow: hidden;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.monster-portrait-slot:hover,
+.monster-portrait-slot.is-dragover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.monster-portrait-slot.has-image {
+  border-style: solid;
+  border-color: var(--border-strong);
+}
+
+.monster-portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.monster-portrait-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.monster-portrait-placeholder strong {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.monster-portrait-placeholder span {
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.monster-portrait-controls {
+  display: flex;
+  gap: 6px;
+}
+
+.monster-portrait-controls .icon-btn {
+  flex: 1;
+  font-size: 12px;
+}
+
+.monster-portrait-pos-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+.monster-portrait-pos-label span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.monster-identity-column {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.monster-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.monster-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.monster-section-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+}
+
+.monster-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.monster-field label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.monster-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.monster-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.monster-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.monster-grid-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 10px;
+}
+
+.monster-span-2 {
+  grid-column: span 2;
+}
+
+.monster-sheet-editor .skills-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 8px 10px;
+}
+
+.monster-sheet-editor .skill-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.monster-sheet-editor .skill-field label {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.monster-sheet-editor .skill-field select {
+  padding: 5px 8px;
+  font-size: 12.5px;
+}
+
+/* =========================================================================
+   RESPONSIVIDADE (DESKTOP COMPACTO & MOBILE)
+   ========================================================================= */
+@media (max-width: 1120px) {
+  .combat-workspace-grid {
+    grid-template-columns: minmax(0, 1fr) 280px;
   }
 }
 
-@container workbench (max-width: 900px) {
+@media (max-width: 960px) {
+  .combat-workspace-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .combat-roster-toggle-mobile {
+    display: inline-flex;
+  }
+
+  .combat-roster-panel {
+    display: none;
+    position: static;
+    max-height: none;
+  }
+
+  .combat-roster-panel.mobile-open {
+    display: flex;
+    order: -1;
+  }
+
+  .combat-roster-close-mobile {
+    display: inline-flex;
+  }
+
   .combat-split-grid {
     grid-template-columns: 1fr;
   }
-}
 
-@media (max-width: 760px) {
-  .combat-title {
-    font-size: 16.5px;
+  .monster-sheet-top-grid {
+    grid-template-columns: 1fr;
   }
 
-  .combat-scene-selector-wrap {
+  .monster-portrait-slot {
+    max-width: 240px;
+    margin: 0 auto;
+  }
+
+  .monster-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .combat-topbar,
+  .npc-catalog-topbar {
+    padding: 8px 10px;
+  }
+
+  .combat-encounter-strip {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .combat-encounter-tabs {
     width: 100%;
-    padding: 5px 9px;
   }
 
-  .combat-scene-select {
+  .combat-encounter-tab {
+    max-width: 100%;
     min-width: 0;
+  }
+
+  .combat-encounter-tab-name {
     max-width: none;
+    min-width: 0;
     flex: 1;
   }
 
-  .combat-round-controls {
+  .combat-encounter-manage {
     width: 100%;
-    justify-content: space-between;
-  }
-
-  .combat-round-controls button {
-    min-height: 36px;
-  }
-
-  .combat-action-bar {
-    padding: 8px 0 10px;
-  }
-
-  .combat-action-bar .icon-btn {
-    min-height: 34px;
-  }
-
-  .combat-side-column {
-    padding: 10px;
+    justify-content: flex-start;
   }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 640px) {
   .combat-row {
-    grid-template-columns: 68px minmax(0, 1fr) auto;
-    gap: 8px;
-    padding: 9px;
+    grid-template-columns: 68px minmax(0, 1fr);
+    gap: 9px;
+    padding: 10px;
+  }
+
+  .combat-row-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .combat-vitals-col {
+    grid-template-columns: 1fr;
   }
 
   .combat-init-input {
     width: 50px;
-    font-size: 15px;
-  }
-
-  .combat-name {
     font-size: 14.5px;
   }
 
   .combat-cond-menu {
-    width: min(245px, calc(100vw - 48px));
+    width: min(250px, calc(100vw - 44px));
   }
 
-  .combat-vital-btns .icon-btn {
-    min-height: 32px;
-    padding: 4px 2px;
-    font-size: 11.5px;
-  }
-}
-
-@media (max-width: 440px) {
-  .combat-vitals-col {
+  .monster-grid-2,
+  .monster-grid-3,
+  .monster-grid-4 {
     grid-template-columns: 1fr;
+  }
+
+  .monster-sheet-editor .skills-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .monster-span-2 {
+    grid-column: span 1;
+  }
+
+  .npc-catalog-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .npc-catalog-search {
+    min-width: 100%;
+    max-width: none;
   }
 }

@@ -468,6 +468,7 @@ async function addNpc() {
   });
 
   await api("/api/npcs", "POST", {
+    campaign_id: state.activeCampaignId,
     scene_id: scene.id,
     name,
     role: $("npcRole").value,
@@ -563,11 +564,14 @@ async function deleteEntity(table, id) {
 
 
 // =========================================================================
-// EXPORTAR & IMPORTAR CAMPANHA EM JSON (INTEGRAÇÃO COM IA / BACKUP)
+// EXPORTAR & IMPORTAR CAMPANHA EM JSON (COMPLETO E SEM BITS DE MÍDIA)
 // =========================================================================
 function cleanForAiPayload(value) {
+  if (typeof stripBinaryMediaFromCampaignJson === "function") {
+    return stripBinaryMediaFromCampaignJson(value);
+  }
   if (typeof value === "string") {
-    if (value.startsWith("data:image/")) return undefined;
+    if (/^data:(image|video|audio|application)\//i.test(value.trim())) return undefined;
     return value === "" ? undefined : value;
   }
   if (Array.isArray(value)) {
@@ -579,7 +583,23 @@ function cleanForAiPayload(value) {
   if (value && typeof value === "object") {
     const obj = {};
     for (const [k, v] of Object.entries(value)) {
-      if (k === "portrait_data" || k === "portraitImage" || k === "portrait" || k === "avatar") {
+      if (
+        k === "portrait_data" ||
+        k === "portraitImage" ||
+        k === "portrait" ||
+        k === "avatar" ||
+        k === "image_data" ||
+        k === "map_image_data" ||
+        k === "data_url" ||
+        k === "video_data" ||
+        k === "audio_data" ||
+        k === "image_url" ||
+        k === "file_url" ||
+        k === "video_url" ||
+        k === "has_map" ||
+        k === "has_image" ||
+        k === "has_custom_image"
+      ) {
         continue;
       }
       const cleaned = cleanForAiPayload(v);
@@ -592,11 +612,28 @@ function cleanForAiPayload(value) {
   return value;
 }
 
-function buildCampaignJsonObject(
-  campaignId,
-  includePortraits = false,
-  boardAssets = {}
-) {
+function serializeNpcForCampaignJson(n, includeStepIds = true) {
+  const {
+    image_data,
+    image_url,
+    has_image,
+    ...rest
+  } = n;
+  return {
+    ...rest,
+    ...(includeStepIds
+      ? {
+          step_ids: state.npc_step_appearances
+            .filter((appearance) => appearance.npc_id === n.id)
+            .map((appearance) => appearance.step_id)
+        }
+      : {}),
+    skills_json: parseSkills(n.skills_json),
+    sheet_json: typeof parseNpcSheetData === "function" ? parseNpcSheetData(n.sheet_json) : undefined
+  };
+}
+
+function buildCampaignJsonObject(campaignId) {
   const camp = state.campaigns.find((c) => c.id === campaignId);
   if (!camp) return null;
 
@@ -621,67 +658,81 @@ function buildCampaignJsonObject(
       }));
     const scNpcs = state.npcs
       .filter((n) => n.scene_id === sc.id)
-      .map((n) => ({
-        ...n,
-        step_ids: state.npc_step_appearances
-          .filter((appearance) => appearance.npc_id === n.id)
-          .map((appearance) => appearance.step_id),
-        skills_json: parseSkills(n.skills_json)
-      }));
-    const { has_map, ...sceneData } = sc;
-    const scBoardTokens = state.board_tokens.filter(
-      (token) => token.scene_id === sc.id
-    ).map((token) => ({
-      ...token,
-      image_data: includePortraits
-        ? boardAssets.token_images?.[String(token.id)] || ""
-        : ""
-    }));
+      .map((n) => serializeNpcForCampaignJson(n, true));
+    const { has_map, map_image_data, map_url, ...sceneData } = sc;
+    const scBoardTokens = state.board_tokens
+      .filter((token) => token.scene_id === sc.id)
+      .map(({ image_data, image_url, has_custom_image, ...token }) => token);
     const scBoardMarkers = state.board_markers.filter(
       (marker) => marker.scene_id === sc.id
     );
-    const scMediaFolders = (state.media_folders || []).filter(
-      (folder) => folder.scene_id === sc.id
-    );
-    const scBoardProps = (state.board_props || [])
+    const scMediaFolders = (state.media_folders || [])
+      .filter((folder) => folder.scene_id === sc.id)
+      .map(({ id, name }) => ({ id, name }));
+    const scMediaMeta = (state.scene_media || [])
+      .filter((media) => media.scene_id === sc.id)
+      .map(({ id, title, kind, folder }) => ({ id, title, kind, folder }));
+    const scBoardPropsMeta = (state.board_props || [])
       .filter((prop) => prop.scene_id === sc.id)
-      .map((prop) => ({
-        ...prop,
-        image_data: includePortraits
-          ? boardAssets.prop_images?.[String(prop.id)] || ""
-          : ""
+      .map(({ id, label, x, y, scale, facing_mode, locked, is_hidden }) => ({
+        id,
+        label,
+        x,
+        y,
+        scale,
+        facing_mode,
+        locked,
+        is_hidden
       }));
 
     return {
       ...sceneData,
-      map_image_data: includePortraits
-        ? boardAssets.scene_maps?.[String(sc.id)] || ""
-        : "",
       steps: scSteps,
       pois: scPois,
       tests: scTests,
       items: scItems,
       npcs: scNpcs,
       media_folders: scMediaFolders,
-      scene_media: includePortraits
-        ? (boardAssets.scene_media || []).filter((media) => media.scene_id === sc.id)
-        : [],
+      scene_media: scMediaMeta,
       board_tokens: scBoardTokens,
       board_markers: scBoardMarkers,
-      board_props: includePortraits ? scBoardProps : []
+      board_props: scBoardPropsMeta
     };
   });
 
+  const campaignWideNpcs = state.npcs
+    .filter((n) => n.campaign_id === campaignId && (n.scene_id === null || n.scene_id === undefined))
+    .map((n) => serializeNpcForCampaignJson(n, false));
+
+  const campCombats = getCampaignCombats(campaignId).map((c) => ({
+    id: c.id,
+    name: c.name,
+    status: c.status || "prep",
+    round: Math.max(1, Number(c.round) || 1),
+    active_uid: c.active_uid || "",
+    started: Boolean(c.started),
+    notes: c.notes || "",
+    participants: typeof parseCombatParticipants === "function"
+      ? parseCombatParticipants(c._participants || c.participants_json)
+      : []
+  }));
+
   const campLinks = state.scene_links.filter((l) => l.campaign_id === campaignId);
+  const campBranches = (state.scene_branches || [])
+    .filter((b) => b.campaign_id === campaignId)
+    .map((b) => ({
+      id: b.id,
+      from_scene_id: b.from_scene_id,
+      title: b.title || "Bifurcação",
+      flow_x: Number(b.flow_x) || 0,
+      flow_y: Number(b.flow_y) || 0,
+      targets: typeof parseSceneBranchTargets === "function"
+        ? parseSceneBranchTargets(b.targets_json)
+        : []
+    }));
   const campAgents = state.agents
     .filter((a) => a.campaign_id === campaignId)
     .map((a) => {
-      if (includePortraits) {
-        return {
-          ...a,
-          data_json: parseAgentData(a.data_json)
-        };
-      }
       const { portrait_data, ...agentWithoutPortrait } = a;
       return {
         ...agentWithoutPortrait,
@@ -689,76 +740,53 @@ function buildCampaignJsonObject(
       };
     });
 
+  const campSoundsMeta = (state.campaign_sounds || [])
+    .filter((s) => s.campaign_id === campaignId)
+    .map(({ id, title }) => ({ id, title }));
+
   const payload = {
-    schema_version: "ordem_paranormal_2_escudo_v3",
+    schema_version: "ordem_paranormal_2_escudo_v4",
+    exported_at: new Date().toISOString(),
     campaign: {
       name: camp.name,
       system: camp.system || "ordem_v2",
       season_mechanics: camp.season_mechanics || "",
       general_notes: camp.general_notes || "",
       scenes: scenesPayload,
+      npcs: campaignWideNpcs,
+      campaign_combats: campCombats,
       scene_links: campLinks,
+      scene_branches: campBranches,
       agents: campAgents,
       campaign_note_items: (state.campaign_note_items || []).filter((n) => n.campaign_id === campaignId),
-      combat_state: getCombatStateForCampaign(campaignId),
+      campaign_sounds: campSoundsMeta,
       termo_games: getTermoGamesForCampaign(campaignId)
     }
   };
 
-  if (includePortraits) {
-    payload.exported_at = new Date().toISOString();
-    return payload;
-  }
-
   return cleanForAiPayload(payload);
 }
 
-async function downloadCampaignJsonFile(includePortraits = false) {
+async function downloadCampaignJsonFile() {
   if (!state.activeCampaignId) {
     alert("Selecione uma campanha ativa para exportar.");
     return null;
   }
-  if (includePortraits && state.scene_media.some((media) =>
-    media.kind === "video" && state.scenes.some((scene) =>
-      scene.id === media.scene_id && scene.campaign_id === state.activeCampaignId
-    )
-  ) && !confirm("Os vídeos não são incluídos no arquivo exportado. Eles permanecem salvos apenas nesta mesa e precisarão ser adicionados novamente após importar. Continuar?")) {
-    return null;
-  }
-  let boardAssets = {};
-  if (includePortraits) {
-    try {
-      boardAssets = await api(
-        `/api/campaigns/${state.activeCampaignId}/board_assets`
-      );
-    } catch (error) {
-      alert(`Não foi possível carregar as imagens do tabuleiro: ${error.message}`);
-      return null;
-    }
-  }
-  const exportObj = buildCampaignJsonObject(
-    state.activeCampaignId,
-    includePortraits,
-    boardAssets
-  );
+  const exportObj = buildCampaignJsonObject(state.activeCampaignId);
   if (!exportObj) return null;
 
-  // Compacto para IA (sem indentação nem Base64) e formatado para backup completo
-  const jsonText = includePortraits
-    ? JSON.stringify(exportObj, null, 2)
-    : JSON.stringify(exportObj);
+  const jsonText = JSON.stringify(exportObj, null, 2);
 
   const slug = exportObj.campaign.name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_|_$/g, "") || "campanha";
 
-  const suffix = includePortraits ? "_completo" : "_texto";
   const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${slug}${suffix}.json`;
+  a.download = `${slug}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -768,7 +796,7 @@ async function downloadCampaignJsonFile(includePortraits = false) {
 }
 
 async function exportCampaignJson() {
-  const jsonText = await downloadCampaignJsonFile(false);
+  const jsonText = await downloadCampaignJsonFile();
   if (!jsonText) return;
   showCampaignJsonModal("export", jsonText);
 }
@@ -815,8 +843,8 @@ function showCampaignJsonModal(mode, initialText) {
       <div style="padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;">
         <p style="font-size: 13px; color: var(--text-muted); line-height: 1.45;">
           ${isExport
-            ? "O arquivo de texto da campanha já foi baixado. Se quiser incluir também os mapas e retratos dos personagens, use o botão abaixo."
-            : "Selecione um arquivo de campanha salvo no seu computador ou cole o conteúdo abaixo para criar a campanha na sua mesa."}
+            ? "O arquivo JSON completo da campanha (cenas, etapas, pontos, testes, pistas, fichas de agentes, NPCs e criaturas, combates, notas e estrutura do tabuleiro — sem dados binários de imagens, vídeos ou áudios) já foi baixado."
+            : "Selecione um arquivo JSON de campanha salvo no seu computador ou cole o conteúdo abaixo para importar tudo na sua mesa."}
         </p>
 
         ${!isExport ? `
@@ -827,10 +855,10 @@ function showCampaignJsonModal(mode, initialText) {
 
         <textarea
           id="campaignJsonTextarea"
-          rows="10"
+          rows="12"
           class="mono"
-          style="font-size: 12.5px; line-height: 1.45; resize: vertical;"
-          placeholder="Cole aqui o conteúdo do arquivo da campanha para importar..."
+          style="font-size: 12px; line-height: 1.45; resize: vertical;"
+          placeholder="Cole aqui o conteúdo JSON da campanha para importar..."
         >${esc(initialText)}</textarea>
       </div>
 
@@ -840,8 +868,8 @@ function showCampaignJsonModal(mode, initialText) {
         display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap;
       ">
         ${isExport ? `
-          <button onclick="downloadCampaignJsonFile(true)" title="Inclui mapas, retratos e imagens (vídeos e áudios não vão no arquivo)">↓ Salvar com mapas e retratos</button>
-          <button class="primary" onclick="copyExportedCampaignJson()">Copiar texto</button>
+          <button onclick="downloadCampaignJsonFile()">↓ Baixar novamente</button>
+          <button class="primary" onclick="copyExportedCampaignJson()">Copiar JSON</button>
           <button onclick="$('campaignJsonModal').remove()">Fechar</button>
         ` : `
           <button onclick="$('campaignJsonModal').remove()">Cancelar</button>
@@ -859,7 +887,8 @@ function copyExportedCampaignJson() {
   if (!ta) return;
   ta.select();
   navigator.clipboard.writeText(ta.value).then(() => {
-    alert("Conteúdo da campanha copiado!");
+    const status = $("saveStatus");
+    if (status) status.textContent = "JSON copiado!";
   });
 }
 
@@ -1033,13 +1062,14 @@ async function submitImportCampaignJson() {
     state.activeStepId = null;
     try {
       const idMaps = res.id_maps || {};
-      const combatState = remapImportedCombatState(
-        importCampaign.combat_state,
-        idMaps
-      );
-      if (combatState) {
-        state.combatByCampaign[res.id] = combatState;
-        localStorage.setItem(`em_combat_${res.id}`, JSON.stringify(combatState));
+      if (!Array.isArray(importCampaign.campaign_combats) && importCampaign.combat_state) {
+        const combatState = remapImportedCombatState(
+          importCampaign.combat_state,
+          idMaps
+        );
+        if (combatState) {
+          state.combatByCampaign[res.id] = combatState;
+        }
       }
 
       const termoGames = remapImportedTermoGames(
@@ -1197,6 +1227,7 @@ function resetClientDataOnSignOut() {
   state.campaigns = [];
   state.scenes = [];
   state.scene_links = [];
+  state.scene_branches = [];
   state.scene_media = [];
   state.media_folders = [];
   state.campaign_sounds = [];
@@ -1212,6 +1243,11 @@ function resetClientDataOnSignOut() {
   state.board_markers = [];
   state.board_props = [];
   state.campaign_note_items = [];
+  state.campaign_combats = [];
+  state.activeCombatIdByCampaign = {};
+  state.npcCatalogEditorMode = null;
+  state.npcCatalogSelectedId = null;
+  state.npcFormImageDraft = { dataUrl: null, removed: false, position: "center" };
   state.rulesSystemOverride = null;
   state.rulesCategoryFilter = "Todas";
   state.sheetWizardDraft = null;

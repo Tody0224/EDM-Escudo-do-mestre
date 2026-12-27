@@ -272,3 +272,195 @@ export function normalizeNoteStatus(value: unknown): 'open' | 'done' | 'key' {
   if (raw === 'open' || raw === 'done' || raw === 'key') return raw;
   throw new HttpError(400, 'Status da nota inválido.');
 }
+
+export function normalizeImagePosition(value: unknown): 'center' | 'top' | 'bottom' | 'left' | 'right' {
+  const raw = String(value ?? 'center').trim().toLowerCase();
+  if (raw === 'center' || raw === 'top' || raw === 'bottom' || raw === 'left' || raw === 'right') {
+    return raw;
+  }
+  return 'center';
+}
+
+export function normalizeCombatStatus(value: unknown): 'prep' | 'active' | 'finished' {
+  const raw = String(value ?? 'prep').trim().toLowerCase();
+  if (raw === 'prep' || raw === 'preparacao') return 'prep';
+  if (raw === 'active' || raw === 'ativo') return 'active';
+  if (raw === 'finished' || raw === 'encerrado') return 'finished';
+  throw new HttpError(400, 'Status de combate inválido.');
+}
+
+export function normalizeCombatParticipantsJson(value: unknown): string {
+  let list: unknown;
+  if (value === null || value === undefined || value === '') {
+    return '[]';
+  }
+  if (typeof value === 'string') {
+    if (value.length > 512 * 1024) {
+      throw new HttpError(400, 'Lista de participantes excede o limite permitido.');
+    }
+    try {
+      list = JSON.parse(value);
+    } catch {
+      throw new HttpError(400, 'Lista de participantes do combate inválida.');
+    }
+  } else {
+    list = value;
+  }
+  if (!Array.isArray(list)) {
+    throw new HttpError(400, 'Os participantes do combate devem ser enviados como lista.');
+  }
+  if (list.length > 200) {
+    throw new HttpError(400, 'O combate suporta no máximo 200 participantes.');
+  }
+  const sanitized = list
+    .filter((entry) => isPlainObject(entry))
+    .map((entry, idx) => {
+      const uid = typeof entry.uid === 'string' && entry.uid.trim() ? entry.uid.trim().slice(0, 80) : `p_${idx + 1}`;
+      const sourceType =
+        entry.sourceType === 'agent' || entry.sourceType === 'npc' || entry.sourceType === 'custom'
+          ? entry.sourceType
+          : 'custom';
+      const sourceId =
+        sourceType === 'custom' || entry.sourceId === null || entry.sourceId === undefined || entry.sourceId === ''
+          ? null
+          : normalizeOptionalId(entry.sourceId, 'ID do participante');
+      const side =
+        entry.side === 'player' || entry.side === 'ally' || entry.side === 'neutral' || entry.side === 'enemy'
+          ? entry.side
+          : sourceType === 'agent'
+            ? 'player'
+            : 'enemy';
+      const hpMax = Math.max(1, normalizeInt(entry.hp_max ?? entry.hpMax, 10));
+      const hpCurrent = Math.max(0, Math.min(hpMax * 4, normalizeInt(entry.hp_current ?? entry.hpCurrent, hpMax)));
+      const pdMax = Math.max(0, normalizeInt(entry.pd_max ?? entry.pdMax, 0));
+      const pdCurrent = Math.max(
+        0,
+        Math.min(Math.max(pdMax * 4, 999), normalizeInt(entry.pd_current ?? entry.pdCurrent, pdMax)),
+      );
+      const conditions = Array.isArray(entry.conditions)
+        ? Array.from(
+            new Set(
+              entry.conditions
+                .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+                .map((c) => c.trim().slice(0, 48)),
+            ),
+          ).slice(0, 24)
+        : [];
+      const initVal =
+        entry.initiative === null || entry.initiative === undefined || entry.initiative === ''
+          ? 0
+          : Math.max(-99, Math.min(999, normalizeInt(entry.initiative, 0)));
+      const attrDie = Math.max(4, Math.min(20, normalizeInt(entry.attrDie ?? entry.attr_fisico, 6)));
+      const skillDie = Math.max(4, Math.min(20, normalizeInt(entry.skillDie ?? entry.percepcao, 4)));
+      const accentRaw = typeof entry.accent === 'string' ? entry.accent.trim() : '';
+      const accent = /^#[0-9a-fA-F]{3,8}$/.test(accentRaw) ? accentRaw : '';
+      const defesaRaw = entry.defesa !== undefined && entry.defesa !== null ? String(entry.defesa).trim().slice(0, 32) : '';
+      return {
+        uid,
+        sourceType,
+        sourceId,
+        isInstanceCopy: Boolean(entry.isInstanceCopy),
+        side,
+        name: String(entry.name || 'Participante').trim().slice(0, 120) || 'Participante',
+        subtitle: String(entry.subtitle || '').trim().slice(0, 120),
+        role: String(entry.role || (side === 'player' ? 'Agente' : 'Inimigo')).trim().slice(0, 40),
+        element: String(entry.element || 'Nenhum').trim().slice(0, 40),
+        ...(accent ? { accent } : {}),
+        hp_current: hpCurrent,
+        hp_max: hpMax,
+        pd_current: pdCurrent,
+        pd_max: pdMax,
+        rd: Math.max(0, normalizeInt(entry.rd, 0)),
+        defesa: defesaRaw,
+        attrDie,
+        skillDie,
+        initiative: initVal,
+        initDetail: String(entry.initDetail || entry.lastInitDetail || '').slice(0, 80),
+        conditions,
+        note: String(entry.note || entry.notes || '').slice(0, 400),
+      };
+    });
+  return JSON.stringify(sanitized);
+}
+
+export function normalizeNpcSheetJson(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '{}';
+  let obj: unknown;
+  if (typeof value === 'string') {
+    if (value.length > 64 * 1024) {
+      throw new HttpError(400, 'Dados da ficha da criatura excedem o limite.');
+    }
+    try {
+      obj = JSON.parse(value);
+    } catch {
+      return '{}';
+    }
+  } else {
+    obj = value;
+  }
+  if (!isPlainObject(obj)) return '{}';
+  const cleanStr = (v: unknown, max = 600) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const cleanObj: Record<string, unknown> = {
+    vd: cleanStr(obj.vd, 32),
+    defesa: cleanStr(obj.defesa, 32),
+    deslocamento: cleanStr(obj.deslocamento, 48),
+    tamanho: cleanStr(obj.tamanho, 32),
+    sentidos: cleanStr(obj.sentidos, 160),
+    imunidades: cleanStr(obj.imunidades, 240),
+    resistencias: cleanStr(obj.resistencias, 240),
+    vulnerabilidades: cleanStr(obj.vulnerabilidades, 240),
+    enigma_medo: cleanStr(obj.enigma_medo, 1200),
+    ataques: cleanStr(obj.ataques, 2000),
+    habilidades: cleanStr(obj.habilidades, 2000),
+    notas: cleanStr(obj.notas, 2000),
+  };
+  return JSON.stringify(cleanObj);
+}
+
+export interface NormalizedSceneBranchTarget {
+  scene_id: number;
+  label: string;
+}
+
+export function normalizeSceneBranchTargets(
+  value: unknown,
+  fromSceneId: number,
+  validCampaignSceneIds: Set<number>,
+): NormalizedSceneBranchTarget[] {
+  let rawList: unknown = value;
+  if (typeof value === 'string') {
+    if (value.length > 32 * 1024) {
+      throw new HttpError(400, 'Os destinos da bifurcação excedem o limite permitido.');
+    }
+    try {
+      rawList = JSON.parse(value);
+    } catch {
+      throw new HttpError(400, 'Lista de destinos da bifurcação inválida.');
+    }
+  }
+  if (!Array.isArray(rawList)) {
+    throw new HttpError(400, 'Informe ao menos duas cenas de destino para a bifurcação.');
+  }
+  const seen = new Set<number>();
+  const targets: NormalizedSceneBranchTarget[] = [];
+  for (const item of rawList.slice(0, 12)) {
+    if (!isPlainObject(item)) continue;
+    const sceneId = normalizeId(item.scene_id, 'Cena de destino');
+    if (sceneId === fromSceneId) {
+      throw new HttpError(400, 'A bifurcação não pode apontar para a própria cena de origem.');
+    }
+    if (!validCampaignSceneIds.has(sceneId)) {
+      throw new HttpError(400, 'Todas as cenas da bifurcação devem pertencer à campanha.');
+    }
+    if (seen.has(sceneId)) continue;
+    seen.add(sceneId);
+    targets.push({
+      scene_id: sceneId,
+      label: String(item.label || '').trim().slice(0, 120),
+    });
+  }
+  if (targets.length < 2) {
+    throw new HttpError(400, 'Um ponto de bifurcação precisa levar a pelo menos duas cenas diferentes.');
+  }
+  return targets;
+}

@@ -166,6 +166,8 @@ function renderAll() {
 
   if (state.viewMode === "combat") {
     renderCombatWorkspace();
+  } else if (state.viewMode === "npcs") {
+    renderNpcsCatalogWorkspace();
   } else if (state.viewMode === "board") {
     renderBoardWorkspace();
   } else if (state.viewMode === "rules") {
@@ -190,6 +192,9 @@ function updateTopNavButtons() {
     $("navCombatBtn").classList.toggle("hidden", playerMode);
     $("navCombatBtn").classList.toggle("primary", state.viewMode === "combat");
   }
+  if ($("navNpcsBtn")) {
+    $("navNpcsBtn").classList.toggle("primary", state.viewMode === "npcs");
+  }
   if ($("navRulesBtn")) {
     $("navRulesBtn").classList.toggle("primary", state.viewMode === "rules");
   }
@@ -198,7 +203,6 @@ function updateTopNavButtons() {
     $("navMechanicsBtn").classList.toggle("primary", state.viewMode === "mechanics");
   }
   $("navSheetsBtn").classList.toggle("primary", state.viewMode === "sheets");
-
 }
 
 function updateTopBreadcrumb() {
@@ -210,8 +214,18 @@ function updateTopBreadcrumb() {
     return;
   }
   if (state.viewMode === "combat") {
-    const cs = getCombatState();
-    el.textContent = `${camp.name} / Rastreador de Combate • Rodada ${cs.round || 1} (${cs.participants.length} combatentes)`;
+    const activeCombat = typeof getActiveCampaignCombat === "function" ? getActiveCampaignCombat() : null;
+    if (activeCombat) {
+      const count = (activeCombat.participants || []).length;
+      el.textContent = `${camp.name} / ${activeCombat.name} · Rodada ${activeCombat.round || 1} (${count})`;
+    } else {
+      el.textContent = `${camp.name} / Combates da Campanha`;
+    }
+    return;
+  }
+  if (state.viewMode === "npcs") {
+    const count = getCampaignNpcs(camp.id).length;
+    el.textContent = `${camp.name} / NPCs & Criaturas (${count})`;
     return;
   }
   if (state.viewMode === "board") {

@@ -357,16 +357,23 @@ function renderNpcCardHtml(n) {
     ? formatNpcMetaText(n, playerView)
     : [n.role, n.element && n.element !== "Nenhum" ? n.element : "", !playerView ? `RD ${n.rd || 0}` : "", n.location].filter(Boolean).join(" · ");
 
+  const npcImgSrc = n.image_url ? authMediaUrl(n.image_url) : "";
+
   return `
     <div class="npc-dossier-card ${roleCls}" id="npc-card-${n.id}">
       <div class="npc-dossier-header">
-        <div class="npc-dossier-title-group">
-          <strong class="npc-dossier-name">${esc(n.name)}</strong>
-          ${npcMeta ? `<div class="npc-dossier-meta">${esc(npcMeta)}</div>` : ""}
+        <div class="npc-dossier-title-group" style="display:flex; align-items:center; gap:10px;">
+          ${npcImgSrc ? `<img src="${esc(npcImgSrc)}" alt="${esc(n.name)}" style="width:40px; height:40px; border-radius:8px; object-fit:cover; object-position:${esc(n.image_position || "center")}; border:1px solid var(--border); flex-shrink:0;" loading="lazy" />` : ""}
+          <div style="min-width:0;">
+            <strong class="npc-dossier-name">${esc(n.name)}</strong>
+            ${npcMeta ? `<div class="npc-dossier-meta">${esc(npcMeta)}</div>` : ""}
+          </div>
         </div>
         ${!playerView ? `
-          <div style="display:flex; gap:6px;">
-            <button class="icon-btn" onclick="toggleEditNpc(${n.id})">${isEditing ? "Fechar Edição" : "Editar Ficha"}</button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="icon-btn" onclick="sendNpcToActiveCombat(${n.id}, false)" title="Adicionar ao combate ativo">+ Combate</button>
+            <button class="icon-btn" onclick="openEditCatalogNpcSheet(${n.id})" title="Abrir ficha completa com imagem e estatísticas">Ficha</button>
+            <button class="icon-btn" onclick="toggleEditNpc(${n.id})">${isEditing ? "Fechar Edição" : "Editar Rápido"}</button>
             <button class="icon-btn danger" onclick="deleteEntity('npcs', ${n.id})">✕</button>
           </div>
         ` : ""}

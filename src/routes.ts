@@ -84,7 +84,7 @@ export interface ApiDependencies {
     user: DbUser,
   ) => Promise<MediaStreamPayload>;
   getBoardBinaryImage: (
-    kind: 'scene_map' | 'scene_media' | 'board_prop' | 'board_token',
+    kind: 'scene_map' | 'scene_media' | 'board_prop' | 'board_token' | 'npc_image',
     rawId: string,
     user: DbUser,
   ) => Promise<BinaryImagePayload>;
@@ -411,6 +411,15 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
     authMediaStream,
     wrap(async (req, res) => {
       const image = await deps.getBoardBinaryImage('board_token', String(req.params.id), req.dbUser!);
+      sendBinaryImage(req, res, image);
+    }),
+  );
+
+  router.get(
+    '/npcs/:id/image',
+    authMediaStream,
+    wrap(async (req, res) => {
+      const image = await deps.getBoardBinaryImage('npc_image', String(req.params.id), req.dbUser!);
       sendBinaryImage(req, res, image);
     }),
   );

@@ -123,7 +123,101 @@ function clampBoardTilt(tiltDeg) {
 
 function computeDioramaStandeePitch(tiltDeg) {
   const tilt = clampBoardTilt(tiltDeg);
-  return tilt >= 24 ? -90 : -tilt;
+  return -tilt;
+}
+
+function stepBoardZoom(currentZoom, delta, min = 0.5, max = 3) {
+  const base = Number.isFinite(Number(currentZoom)) ? Number(currentZoom) : 1;
+  const step = Number.isFinite(Number(delta)) ? Number(delta) : 0;
+  const next = Math.round((base + step) * 100) / 100;
+  return Math.max(min, Math.min(max, next));
+}
+
+function parseSceneBranchTargets(raw) {
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      list = [];
+    }
+  }
+  const seen = new Set();
+  const normalized = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== "object") continue;
+    const sceneId = Number(entry.scene_id);
+    if (!Number.isInteger(sceneId) || sceneId <= 0 || seen.has(sceneId)) continue;
+    seen.add(sceneId);
+    normalized.push({
+      scene_id: sceneId,
+      label: String(entry.label || "").trim().slice(0, 120)
+    });
+  }
+  return normalized;
+}
+
+function computeFlowEdgeCurve(fromRect, toRect) {
+  const fx = Number(fromRect?.x) || 0;
+  const fy = Number(fromRect?.y) || 0;
+  const fw = Math.max(1, Number(fromRect?.w) || 240);
+  const fh = Math.max(1, Number(fromRect?.h) || 136);
+  const tx = Number(toRect?.x) || 0;
+  const ty = Number(toRect?.y) || 0;
+  const tw = Math.max(1, Number(toRect?.w) || 240);
+  const th = Math.max(1, Number(toRect?.h) || 136);
+
+  const fcx = fx + fw / 2;
+  const fcy = fy + fh / 2;
+  const tcx = tx + tw / 2;
+  const tcy = ty + th / 2;
+  const dx = tcx - fcx;
+  const dy = tcy - fcy;
+
+  let sx = fcx;
+  let sy = fcy;
+  let ex = tcx;
+  let ey = tcy;
+  let c1x = fcx;
+  let c1y = fcy;
+  let c2x = tcx;
+  let c2y = tcy;
+
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    const dir = dx >= 0 ? 1 : -1;
+    sx = fcx + dir * (fw / 2);
+    sy = fcy;
+    ex = tcx - dir * (tw / 2 + 4);
+    ey = tcy;
+    const bend = Math.max(44, Math.min(180, Math.abs(ex - sx) * 0.45));
+    c1x = sx + dir * bend;
+    c1y = sy;
+    c2x = ex - dir * bend;
+    c2y = ey;
+  } else {
+    const dir = dy >= 0 ? 1 : -1;
+    sx = fcx;
+    sy = fcy + dir * (fh / 2);
+    ex = tcx;
+    ey = tcy - dir * (th / 2 + 4);
+    const bend = Math.max(40, Math.min(160, Math.abs(ey - sy) * 0.45));
+    c1x = sx;
+    c1y = sy + dir * bend;
+    c2x = ex;
+    c2y = ey - dir * bend;
+  }
+
+  const r = (n) => Math.round(n * 10) / 10;
+  const midX = r(0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * ex);
+  const midY = r(0.125 * sy + 0.375 * c1y + 0.375 * c2y + 0.125 * ey);
+  return {
+    path: `M ${r(sx)} ${r(sy)} C ${r(c1x)} ${r(c1y)}, ${r(c2x)} ${r(c2y)}, ${r(ex)} ${r(ey)}`,
+    midX,
+    midY
+  };
 }
 
 function computeBoardDioramaDepth(xPct, yPct, yawDeg = 0, isSelected = false, isMarker = false) {
@@ -468,6 +562,184 @@ function computeTightPropBoxMetrics(naturalWidth, naturalHeight, bounds = null) 
   };
 }
 
+function sortCombatantsByInitiative(participants) {
+  const list = Array.isArray(participants) ? [...participants] : [];
+  return list.sort((a, b) => {
+    const ai = a && a.initiative !== null && a.initiative !== undefined && a.initiative !== "" ? Number(a.initiative) : -9999;
+    const bi = b && b.initiative !== null && b.initiative !== undefined && b.initiative !== "" ? Number(b.initiative) : -9999;
+    if (bi !== ai) return bi - ai;
+    if ((a?.side === "player") !== (b?.side === "player")) {
+      return a?.side === "player" ? -1 : 1;
+    }
+    return String(a?.name || "").localeCompare(String(b?.name || ""), "pt-BR");
+  });
+}
+
+function advanceCombatTurn(participants, activeUid, round = 1, direction = 1) {
+  const list = Array.isArray(participants) ? participants : [];
+  const safeRound = Math.max(1, Number(round) || 1);
+  if (!list.length) {
+    return { activeUid: "", round: safeRound, started: false };
+  }
+  const idx = list.findIndex((p) => p && p.uid === activeUid);
+  if (idx < 0) {
+    return { activeUid: list[0].uid, round: safeRound, started: true };
+  }
+  if (direction >= 0) {
+    const nextIdx = (idx + 1) % list.length;
+    return {
+      activeUid: list[nextIdx].uid,
+      round: nextIdx === 0 ? safeRound + 1 : safeRound,
+      started: true
+    };
+  }
+  if (idx === 0) {
+    return {
+      activeUid: list[list.length - 1].uid,
+      round: Math.max(1, safeRound - 1),
+      started: true
+    };
+  }
+  return {
+    activeUid: list[idx - 1].uid,
+    round: safeRound,
+    started: true
+  };
+}
+
+function buildUniqueCombatantCopyName(baseName, existingParticipants = []) {
+  const cleanBase = String(baseName || "Criatura").trim() || "Criatura";
+  const used = new Set(
+    (Array.isArray(existingParticipants) ? existingParticipants : []).map((p) =>
+      String(p?.name || "").trim().toLowerCase()
+    )
+  );
+  if (!used.has(cleanBase.toLowerCase())) {
+    return cleanBase;
+  }
+  let n = 2;
+  while (used.has(`${cleanBase} #${n}`.toLowerCase())) {
+    n += 1;
+  }
+  return `${cleanBase} #${n}`;
+}
+
+function parseNpcSheetData(raw) {
+  const defaults = {
+    vd: "",
+    defesa: "",
+    deslocamento: "",
+    tamanho: "",
+    sentidos: "",
+    imunidades: "",
+    resistencias: "",
+    vulnerabilidades: "",
+    enigma_medo: "",
+    ataques: "",
+    habilidades: "",
+    notas: ""
+  };
+  if (!raw) return defaults;
+  try {
+    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return defaults;
+    return {
+      vd: String(parsed.vd || ""),
+      defesa: String(parsed.defesa || ""),
+      deslocamento: String(parsed.deslocamento || ""),
+      tamanho: String(parsed.tamanho || ""),
+      sentidos: String(parsed.sentidos || ""),
+      imunidades: String(parsed.imunidades || ""),
+      resistencias: String(parsed.resistencias || ""),
+      vulnerabilidades: String(parsed.vulnerabilidades || ""),
+      enigma_medo: String(parsed.enigma_medo || ""),
+      ataques: String(parsed.ataques || ""),
+      habilidades: String(parsed.habilidades || ""),
+      notas: String(parsed.notas || "")
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function filterCampaignNpcs(npcsList, filters = {}) {
+  const list = Array.isArray(npcsList) ? npcsList : [];
+  const norm = (s) =>
+    String(s || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+  const q = norm(filters.query);
+  const role = filters.role && filters.role !== "all" ? String(filters.role) : null;
+  const sceneFilter = filters.sceneId !== undefined && filters.sceneId !== "all" ? String(filters.sceneId) : null;
+
+  return list.filter((npc) => {
+    if (!npc) return false;
+    if (role && String(npc.role || "") !== role) return false;
+    if (sceneFilter === "__general__") {
+      if (npc.scene_id !== null && npc.scene_id !== undefined) return false;
+    } else if (sceneFilter !== null) {
+      if (String(npc.scene_id ?? "") !== sceneFilter) return false;
+    }
+    if (q) {
+      const sheet = parseNpcSheetData(npc.sheet_json);
+      const hay = norm(
+        `${npc.name || ""} ${npc.role || ""} ${npc.element || ""} ${npc.location || ""} ${npc.description || ""} ${npc.actions || ""} ${sheet.vd} ${sheet.ataques} ${sheet.habilidades}`
+      );
+      if (!q.split(/\s+/).every((tok) => hay.includes(tok))) return false;
+    }
+    return true;
+  });
+}
+
+function stripBinaryMediaFromCampaignJson(value) {
+  const BINARY_KEYS = new Set([
+    "portrait_data",
+    "portraitImage",
+    "portrait",
+    "avatar",
+    "image_data",
+    "map_image_data",
+    "data_url",
+    "video_data",
+    "audio_data",
+    "image_url",
+    "map_url",
+    "file_url",
+    "video_url",
+    "has_map",
+    "has_image",
+    "has_custom_image"
+  ]);
+  const BINARY_DATA_URI_RE = /^data:(image|video|audio|application)\//i;
+
+  function clean(node) {
+    if (typeof node === "string") {
+      if (BINARY_DATA_URI_RE.test(node.trim())) return undefined;
+      return node === "" ? undefined : node;
+    }
+    if (Array.isArray(node)) {
+      const arr = node.map(clean).filter((item) => item !== undefined);
+      return arr.length ? arr : undefined;
+    }
+    if (node && typeof node === "object") {
+      const obj = {};
+      for (const [k, v] of Object.entries(node)) {
+        if (BINARY_KEYS.has(k)) continue;
+        const cleaned = clean(v);
+        if (cleaned !== undefined) {
+          obj[k] = cleaned;
+        }
+      }
+      return Object.keys(obj).length ? obj : undefined;
+    }
+    return node;
+  }
+
+  return clean(value);
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     computeBoardRulerMetrics,
@@ -480,6 +752,9 @@ if (typeof module !== "undefined" && module.exports) {
     normalizeBoardYaw,
     clampBoardTilt,
     computeDioramaStandeePitch,
+    stepBoardZoom,
+    parseSceneBranchTargets,
+    computeFlowEdgeCurve,
     computeBoardDioramaDepth,
     computeStandeeFacingTowardAgents,
     collectMediaFolderNames,
@@ -499,8 +774,15 @@ if (typeof module !== "undefined" && module.exports) {
     filterDndSpells,
     computeBoardDeltaPercent,
     computePropResizeScale,
-    computeTightPropBoxMetrics
+    computeTightPropBoxMetrics,
+    sortCombatantsByInitiative,
+    advanceCombatTurn,
+    buildUniqueCombatantCopyName,
+    parseNpcSheetData,
+    filterCampaignNpcs,
+    stripBinaryMediaFromCampaignJson
   };
 }
+
 
 

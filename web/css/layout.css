@@ -558,7 +558,7 @@ main > * {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1 1 140px;
+  flex: 1 1 110px;
   min-width: 0;
   padding-bottom: 5px;
 }
@@ -583,7 +583,7 @@ main > * {
 
 .topbar-actions {
   display: flex;
-  gap: 2px;
+  gap: 1px;
   align-items: flex-end;
   justify-content: flex-end;
   flex: 0 1 auto;
@@ -612,8 +612,8 @@ main > * {
   color: var(--text-muted);
   white-space: nowrap;
   flex-shrink: 0;
-  padding: 6px 10px 6px;
-  font-size: 12px;
+  padding: 6px 9px 6px;
+  font-size: 11.5px;
   font-weight: 600;
   border-radius: 7px 7px 0 0;
   position: relative;

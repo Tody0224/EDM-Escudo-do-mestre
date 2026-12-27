@@ -5,6 +5,7 @@ let state = {
   campaigns: [],
   scenes: [],
   scene_links: [],
+  scene_branches: [],
   scene_media: [],
   media_folders: [],
   campaign_sounds: [],
@@ -20,6 +21,7 @@ let state = {
   board_markers: [],
   board_props: [],
   campaign_note_items: [],
+  campaign_combats: [],
   boardSceneAssets: {},
   authUser: null,
   authReady: false,
@@ -37,6 +39,9 @@ let state = {
   viewMode: "scene", // "scene" | "board" | "combat" | "rules" | "mechanics" | "sheets"
   boardMode: "overview",
   boardGameMode: false,
+  boardPlayerHudHidden: false,
+  boardOverviewPanelTab: "branches",
+  boardBranchDraft: null,
   boardZoom: 1,
   boardOverviewOffsets: {},
   boardToolbarCollapsed: true,
@@ -67,6 +72,16 @@ let state = {
   boardCropModal: null,
   playerDrawerOpen: true,
   combatByCampaign: {},
+  activeCombatIdByCampaign: {},
+  combatViewLayout: "order", // "order" | "split"
+  combatPickerTab: "npcs", // "agents" | "npcs"
+  combatPickerQuery: "",
+  combatRosterOpen: false,
+  combatExpandedUid: null,
+  npcCatalogFilter: { query: "", role: "all", sceneId: "all" },
+  npcCatalogEditorMode: null, // null | "new" | "edit"
+  npcCatalogSelectedId: null,
+  npcFormImageDraft: { dataUrl: null, removed: false, position: "center" },
   rulesSearchQuery: "",
   rulesCategoryFilter: "Todas",
   rulesSystemOverride: null, // null = segue sistema da campanha ativa
@@ -406,6 +421,7 @@ async function loadAllData() {
   state.campaigns = data.campaigns;
   state.scenes = data.scenes;
   state.scene_links = data.scene_links || [];
+  state.scene_branches = data.scene_branches || [];
   state.scene_media = data.scene_media || [];
   state.media_folders = data.media_folders || [];
   state.campaign_sounds = data.campaign_sounds || [];
@@ -421,6 +437,7 @@ async function loadAllData() {
   state.board_markers = data.board_markers || [];
   state.board_props = data.board_props || [];
   state.campaign_note_items = data.campaign_note_items || [];
+  state.campaign_combats = data.campaign_combats || [];
 
   const searchParams = new URLSearchParams(window.location.search);
   const requestedGameSceneId = Number(searchParams.get("board_game_scene"));
@@ -487,6 +504,21 @@ function getSceneSteps(sceneId) {
 
 function getCampaignAgents() {
   return state.agents.filter((a) => a.campaign_id === state.activeCampaignId);
+}
+
+function getCampaignNpcs(campId = state.activeCampaignId) {
+  if (!campId) return [];
+  const campSceneIds = new Set(
+    state.scenes.filter((s) => s.campaign_id === campId).map((s) => s.id)
+  );
+  return state.npcs.filter(
+    (n) => n.campaign_id === campId || (n.scene_id !== null && n.scene_id !== undefined && campSceneIds.has(n.scene_id))
+  );
+}
+
+function getCampaignCombats(campId = state.activeCampaignId) {
+  if (!campId) return [];
+  return (state.campaign_combats || []).filter((c) => c.campaign_id === campId);
 }
 
 // =========================================================================

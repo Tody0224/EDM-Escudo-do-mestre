@@ -25,6 +25,7 @@ function createOverview() {
       { id: 2, campaign_id: 1, position: 1, flow_x: 400, flow_y: 60, title: "Cena 2" }
     ],
     scene_links: [{ id: 1, campaign_id: 1, from_scene_id: 1, to_scene_id: 2 }],
+    scene_branches: [],
     campaign_sounds: [],
     boardSceneHistory: [],
     boardDice: { attribute: 6, skill: 6, target: 0 },
@@ -33,16 +34,18 @@ function createOverview() {
   };
   const writes = [];
   const context = vm.createContext({
-    state, URL, URLSearchParams, Math,
+    state, URL, URLSearchParams, Math, Number, String, Array, Boolean, Object, Set, Map, JSON,
     document: {
       addEventListener(name, callback) { listeners.set(name, callback); },
-      removeEventListener(name) { listeners.delete(name); }
+      removeEventListener(name) { listeners.delete(name); },
+      body: { classList: { toggle() {} } }
     },
     window: { addEventListener() {} },
     $: () => main,
     esc: (value) => String(value),
     api: async (...args) => { writes.push(args); }
   });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "js", "workspace_helpers.js"), "utf8"), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "js", "board.js"), "utf8"), context);
   return { context, state, stage, scroll, main, listeners, classes, writes };
 }
@@ -245,3 +248,60 @@ test("video and image panels render only their own files and upload formats", ()
   assert.match(image, /Importar e cortar/);
   assert.doesNotMatch(image, /id="boardVideoControls"/);
 });
+
+test("flowchart bifurcation nodes render, drag with persistence, and feed scene navigation", async () => {
+  const { context, state, stage, main, listeners, writes } = createOverview();
+  state.scenes.push({ id: 3, campaign_id: 1, position: 2, flow_x: 400, flow_y: 260, title: "Cena 3" });
+  state.scene_links = [];
+  state.scene_branches = [
+    {
+      id: 10,
+      campaign_id: 1,
+      from_scene_id: 1,
+      title: "Escolha na encruzilhada",
+      flow_x: 240,
+      flow_y: 120,
+      targets_json: JSON.stringify([
+        { scene_id: 2, label: "Pela estrada" },
+        { scene_id: 3, label: "Pela floresta" }
+      ])
+    }
+  ];
+
+  context.renderCampaignBoard();
+  assert.match(main.innerHTML, /board-branch-node/);
+  assert.match(main.innerHTML, /Escolha na encruzilhada/);
+  assert.match(main.innerHTML, /Pela estrada/);
+  assert.match(main.innerHTML, /Pela floresta/);
+  assert.match(main.innerHTML, /board-overview-link is-branch-in/);
+  assert.match(main.innerHTML, /board-overview-link is-branch-out/);
+
+  assert.deepEqual(Array.from(context.getNextBoardScenes(1), (entry) => entry.scene.id), [2, 3]);
+  assert.deepEqual(Array.from(context.getPreviousBoardScenes(3), (entry) => entry.scene.id), [1]);
+
+  const branchNode = {
+    parentElement: stage,
+    style: {},
+    getBoundingClientRect: () => ({ left: 380, top: 180 })
+  };
+  context.startBranchNodeDrag(
+    {
+      button: 0,
+      currentTarget: branchNode,
+      target: { closest: () => null },
+      clientX: 390,
+      clientY: 190
+    },
+    10
+  );
+  listeners.get("pointermove")({ clientX: 430, clientY: 220, movementX: 40, movementY: 30 });
+  vm.runInContext("renderBoardWorkspace = () => {}", context);
+  await context.stopBoardElement();
+  assert.equal(state.scene_branches[0].flow_x, 280);
+  assert.equal(state.scene_branches[0].flow_y, 150);
+  assert.equal(writes[0][0], "/api/scene_branches/10");
+  assert.equal(writes[0][1], "PUT");
+  assert.equal(writes[0][2].flow_x, 280);
+  assert.equal(writes[0][2].flow_y, 150);
+});
+

@@ -5,7 +5,7 @@ const vm = require("node:vm");
 const path = require("node:path");
 
 function loadWorkspaceHelpers() {
-  const context = vm.createContext({ Math, Number, String, Array, Boolean, Object });
+  const context = vm.createContext({ Math, Number, String, Array, Boolean, Object, Set, JSON });
   vm.runInContext(
     fs.readFileSync(path.join(__dirname, "..", "web", "js", "workspace_helpers.js"), "utf8"),
     context
@@ -43,7 +43,16 @@ const {
   filterDndSpells,
   computeBoardDeltaPercent,
   computePropResizeScale,
-  computeTightPropBoxMetrics
+  computeTightPropBoxMetrics,
+  sortCombatantsByInitiative,
+  advanceCombatTurn,
+  buildUniqueCombatantCopyName,
+  parseNpcSheetData,
+  filterCampaignNpcs,
+  stripBinaryMediaFromCampaignJson,
+  stepBoardZoom,
+  parseSceneBranchTargets,
+  computeFlowEdgeCurve
 } = loadWorkspaceHelpers();
 
 test("computeBoardRulerMetrics calculates grid squares, meters, midpoint, and pt-BR label", () => {
@@ -118,6 +127,7 @@ test("board renders hidden token/marker flags and toggles interactive ruler over
   };
   const stageStub = {
     style: { setProperty() {} },
+    classList: { toggle() {} },
     offsetWidth: 800,
     offsetHeight: 600,
     clientWidth: 800,
@@ -194,8 +204,10 @@ test("board renders hidden token/marker flags and toggles interactive ruler over
 
   context.toggleBoardDiorama();
   assert.equal(state.boardDioramaMode, true);
+  assert.match(main.innerHTML, /id="boardMapGround"[\s\S]*class="board-map-ground is-diorama has-grid"/);
+  assert.match(main.innerHTML, /id="boardStageGrid" class="board-stage-grid"\s+aria-hidden="true"/);
   assert.match(main.innerHTML, /class="board-map-stage is-diorama has-grid"/);
-  assert.match(main.innerHTML, /--board-standee-pitch:-90deg/);
+  assert.match(main.innerHTML, /--board-standee-pitch:-54deg/);
   assert.match(main.innerHTML, /z-index:140;/);
   assert.match(main.innerHTML, /z-index:161;/);
   assert.match(main.innerHTML, /id="boardDioramaYawSlider"/);
@@ -235,8 +247,8 @@ test("diorama yaw, tilt, perpendicular pitch, and rotated depth sorting behave l
   assert.equal(normalizeBoardYaw(405), 45);
   assert.equal(clampBoardTilt(10), 24);
   assert.equal(clampBoardTilt(90), 72);
-  assert.equal(computeDioramaStandeePitch(54), -90);
-  assert.equal(computeDioramaStandeePitch(30), -90);
+  assert.equal(computeDioramaStandeePitch(54), -54);
+  assert.equal(computeDioramaStandeePitch(30), -30);
 
   // At 0 deg yaw, higher Y is closer to camera
   assert.ok(computeBoardDioramaDepth(50, 80, 0) > computeBoardDioramaDepth(50, 20, 0));
@@ -464,3 +476,282 @@ test("computeTightPropBoxMetrics trims transparent margins and adapts box ratio 
   assert.equal(full.cropped, false);
   assert.equal(full.widthRatio, full.heightRatio);
 });
+
+test("combat initiative sorting, turn cycling, and unique monster copy naming work cleanly", () => {
+  const sorted = sortCombatantsByInitiative([
+    { uid: "n1", name: "Zumbi", side: "enemy", initiative: 12 },
+    { uid: "a1", name: "Arthur", side: "player", initiative: 12 },
+    { uid: "n2", name: "Chefe", side: "enemy", initiative: 18 }
+  ]);
+  assert.deepEqual(
+    Array.from(sorted.map((p) => p.uid)),
+    ["n2", "a1", "n1"],
+    "higher initiative first, players win ties over threats"
+  );
+
+  const step1 = advanceCombatTurn(sorted, "n2", 1, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(step1)), { activeUid: "a1", round: 1, started: true });
+  const wrapNext = advanceCombatTurn(sorted, "n1", 1, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(wrapNext)), { activeUid: "n2", round: 2, started: true });
+  const wrapPrev = advanceCombatTurn(sorted, "n2", 2, -1);
+  assert.deepEqual(JSON.parse(JSON.stringify(wrapPrev)), { activeUid: "n1", round: 1, started: true });
+
+  assert.equal(buildUniqueCombatantCopyName("Cultista", []), "Cultista");
+  assert.equal(buildUniqueCombatantCopyName("Cultista", [{ name: "Cultista" }]), "Cultista #2");
+  assert.equal(
+    buildUniqueCombatantCopyName("Cultista", [{ name: "Cultista" }, { name: "Cultista #2" }]),
+    "Cultista #3"
+  );
+});
+
+test("NPC sheet parsing and campaign-wide bestiary filtering handle general and scene NPCs", () => {
+  const sheet = parseNpcSheetData(
+    JSON.stringify({ vd: "VD 40", defesa: "18", deslocamento: "9 m", ataques: "Garras 2d8" })
+  );
+  assert.equal(sheet.vd, "VD 40");
+  assert.equal(sheet.defesa, "18");
+  assert.equal(sheet.enigma_medo, "");
+  assert.equal(parseNpcSheetData("{bad json").vd, "");
+
+  const npcs = [
+    { id: 1, name: "Bestial de Sangue", role: "Criatura", element: "Sangue", scene_id: null, sheet_json: JSON.stringify({ vd: "VD 60", ataques: "Mordida" }) },
+    { id: 2, name: "Delegado Silva", role: "Aliado", element: "Nenhum", scene_id: 10, sheet_json: "{}" },
+    { id: 3, name: "Cultista Mascarado", role: "Inimigo", element: "Conhecimento", scene_id: 10, sheet_json: "{}" }
+  ];
+
+  assert.equal(filterCampaignNpcs(npcs, { role: "Criatura" }).length, 1);
+  assert.equal(filterCampaignNpcs(npcs, { sceneId: "__general__" }).map((n) => n.id)[0], 1);
+  assert.equal(filterCampaignNpcs(npcs, { sceneId: "10" }).length, 2);
+  assert.equal(filterCampaignNpcs(npcs, { query: "mordida vd 60" }).map((n) => n.id)[0], 1);
+});
+
+test("stripBinaryMediaFromCampaignJson removes all binary image/video/audio bits while preserving campaign structure", () => {
+  const dirty = {
+    schema_version: "ordem_paranormal_2_escudo_v4",
+    campaign: {
+      name: "Déjà Vu",
+      npcs: [
+        {
+          id: 9,
+          name: "Aberração",
+          image_data: "data:image/png;base64,AAAA",
+          image_url: "/api/npcs/9/image?v=123",
+          has_image: 1,
+          image_position: "top",
+          sheet_json: { vd: "VD 80", defesa: "20" }
+        }
+      ],
+      campaign_combats: [
+        {
+          id: 4,
+          name: "Emboscada",
+          status: "ativo",
+          round: 2,
+          participants: [{ uid: "npc_9", name: "Aberração", initiative: 15 }]
+        }
+      ],
+      agents: [
+        {
+          id: 2,
+          name: "Arthur",
+          portrait_data: "data:image/webp;base64,BBBB",
+          data_json: { pvMax: "18", customNote: "data:video/mp4;base64,CCCC" }
+        }
+      ],
+      scenes: [
+        {
+          id: 1,
+          title: "Fazenda",
+          map_image_data: "data:image/jpeg;base64,DDDD",
+          map_url: "/api/scenes/1/map",
+          has_map: 1,
+          scene_media: [
+            { id: 5, title: "Intro.mp4", kind: "video", folder: "Cinematografia", data_url: "data:video/mp4;base64,EEEE" }
+          ],
+          board_props: [
+            { id: 7, label: "Cerca", x: 40, y: 55, image_data: "data:image/png;base64,FFFF" }
+          ]
+        }
+      ],
+      campaign_sounds: [
+        { id: 3, title: "Chuva", audio_data: "data:audio/mpeg;base64,GGGG" }
+      ]
+    }
+  };
+
+  const cleaned = stripBinaryMediaFromCampaignJson(dirty);
+  const serialized = JSON.stringify(cleaned);
+  assert.equal(/data:(image|video|audio|application)\//i.test(serialized), false);
+  assert.equal(serialized.includes("image_data"), false);
+  assert.equal(serialized.includes("portrait_data"), false);
+  assert.equal(serialized.includes("map_image_data"), false);
+  assert.equal(serialized.includes("data_url"), false);
+  assert.equal(serialized.includes("audio_data"), false);
+  assert.equal(serialized.includes("image_url"), false);
+  assert.equal(serialized.includes("map_url"), false);
+
+  assert.equal(cleaned.campaign.npcs[0].name, "Aberração");
+  assert.equal(cleaned.campaign.npcs[0].sheet_json.vd, "VD 80");
+  assert.equal(cleaned.campaign.campaign_combats[0].name, "Emboscada");
+  assert.equal(cleaned.campaign.scenes[0].scene_media[0].title, "Intro.mp4");
+  assert.equal(cleaned.campaign.scenes[0].board_props[0].label, "Cerca");
+  assert.equal(cleaned.campaign.campaign_sounds[0].title, "Chuva");
+});
+
+test("stepBoardZoom increments and decrements cleanly in 10% steps without float drift", () => {
+  assert.equal(stepBoardZoom(1, 0.1), 1.1);
+  assert.equal(stepBoardZoom(1.1, 0.1), 1.2);
+  assert.equal(stepBoardZoom(1.2, 0.1), 1.3);
+  assert.equal(stepBoardZoom(1, -0.1), 0.9);
+  assert.equal(stepBoardZoom(0.5, -0.1), 0.5);
+  assert.equal(stepBoardZoom(3, 0.1), 3);
+  assert.equal(stepBoardZoom(1.15, 0.1), 1.25);
+});
+
+test("parseSceneBranchTargets and computeFlowEdgeCurve handle bifurcation destinations and edge anchors", () => {
+  const parsed = parseSceneBranchTargets(
+    JSON.stringify([
+      { scene_id: 2, label: "Caminho da mata" },
+      { scene_id: 3, label: "Porão trancado" },
+      { scene_id: 2, label: "Duplicado" },
+      { scene_id: "invalid", label: "Ignorar" }
+    ])
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(parsed)), [
+    { scene_id: 2, label: "Caminho da mata" },
+    { scene_id: 3, label: "Porão trancado" }
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(parseSceneBranchTargets("bad json"))), []);
+
+  const horizontal = computeFlowEdgeCurve(
+    { x: 40, y: 100, w: 220, h: 120 },
+    { x: 420, y: 120, w: 220, h: 120 }
+  );
+  assert.match(horizontal.path, /^M 260 160 C /);
+  assert.ok(horizontal.midX > 260 && horizontal.midX < 420);
+
+  const vertical = computeFlowEdgeCurve(
+    { x: 100, y: 40, w: 220, h: 120 },
+    { x: 110, y: 340, w: 220, h: 120 }
+  );
+  assert.match(vertical.path, /^M 210 160 C /);
+  assert.ok(vertical.midY > 160 && vertical.midY < 340);
+});
+
+test("player/game view hides POIs, lock indicators, and prop names, and supports toggling player HUD", () => {
+  const main = {
+    innerHTML: "",
+    querySelector: () => ({
+      dataset: {},
+      style: { setProperty() {} },
+      offsetWidth: 800,
+      offsetHeight: 600,
+      scrollLeft: 0,
+      scrollTop: 0
+    })
+  };
+  const stageStub = {
+    style: { setProperty() {} },
+    classList: { toggle() {} },
+    offsetWidth: 800,
+    offsetHeight: 600,
+    clientWidth: 800,
+    clientHeight: 600
+  };
+  const bodyClasses = new Set();
+  const state = {
+    activeCampaignId: 1,
+    boardMode: "map",
+    boardSceneId: 1,
+    boardGameMode: true,
+    boardPlayerHudHidden: false,
+    boardZoom: 1,
+    boardOverviewOffsets: {},
+    boardSceneAssets: { 1: { map_image_data: "" } },
+    boardSceneHistory: [],
+    boardDice: { attribute: 6, skill: 6, target: 0 },
+    campaigns: [{ id: 1, name: "Teste" }],
+    scenes: [{ id: 1, campaign_id: 1, position: 0, title: "Fazenda", grid_size: 48, grid_enabled: 1 }],
+    scene_links: [],
+    scene_branches: [],
+    scene_media: [],
+    campaign_sounds: [],
+    npcs: [{ id: 7, scene_id: 1, name: "Monstro" }],
+    agents: [{ id: 1, campaign_id: 1, name: "Arthur" }],
+    pois: [{ id: 9, scene_id: 1, title: "Ponto Secreto" }],
+    items: [{ id: 15, scene_id: 1, name: "Diário", found: 1 }],
+    board_tokens: [
+      { id: 11, scene_id: 1, entity_type: "npc", entity_id: 7, x: 30, y: 40, locked: 1, is_hidden: 0 }
+    ],
+    board_props: [
+      { id: 21, scene_id: 1, label: "Cerca Secreta", x: 45, y: 50, scale: 1, locked: 1, is_hidden: 0 }
+    ],
+    board_markers: [
+      { id: 12, scene_id: 1, target_type: "poi", target_id: 9, x: 60, y: 50, locked: 1, is_hidden: 0 },
+      { id: 13, scene_id: 1, target_type: "item", target_id: 15, x: 70, y: 55, locked: 1, is_hidden: 0 }
+    ],
+    viewMode: "board"
+  };
+  const context = vm.createContext({
+    state,
+    URL,
+    URLSearchParams,
+    Math,
+    Number,
+    String,
+    Date,
+    Set,
+    Map,
+    document: {
+      addEventListener() {},
+      removeEventListener() {},
+      querySelector: () => main.querySelector(),
+      body: {
+        classList: {
+          toggle(cls, force) {
+            if (force) bodyClasses.add(cls);
+            else bodyClasses.delete(cls);
+          }
+        }
+      }
+    },
+    window: {
+      addEventListener() {},
+      devicePixelRatio: 1,
+      getComputedStyle: () => ({
+        borderLeftWidth: "0",
+        borderRightWidth: "0",
+        borderTopWidth: "0",
+        borderBottomWidth: "0",
+        paddingLeft: "0",
+        paddingRight: "0",
+        paddingTop: "0",
+        paddingBottom: "0"
+      })
+    },
+    getCampaignAgents: () => state.agents,
+    $: (id) => (id === "mainWorkspace" ? main : stageStub),
+    esc: (v) => String(v),
+    api: async () => ({})
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "js", "workspace_helpers.js"), "utf8"), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "js", "board.js"), "utf8"), context);
+
+  context.renderSceneBoard(state.scenes[0]);
+  assert.doesNotMatch(main.innerHTML, /marker-poi|Ponto Secreto/);
+  assert.doesNotMatch(main.innerHTML, /board-lock-badge|is-locked|posição travada/);
+  assert.doesNotMatch(main.innerHTML, /Cerca Secreta/);
+  assert.match(main.innerHTML, /Diário/);
+  assert.match(main.innerHTML, /Ocultar interface/);
+
+  context.toggleBoardPlayerHud(true);
+  assert.equal(state.boardPlayerHudHidden, true);
+  assert.equal(bodyClasses.has("board-player-hud-hidden"), true);
+  assert.match(main.innerHTML, /Mostrar interface/);
+
+  context.toggleBoardPlayerHud(false);
+  assert.equal(state.boardPlayerHudHidden, false);
+  assert.equal(bodyClasses.has("board-player-hud-hidden"), false);
+});
+
+

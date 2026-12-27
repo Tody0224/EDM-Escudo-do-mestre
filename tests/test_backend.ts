@@ -19,11 +19,16 @@ import {
   MAX_IMAGE_BYTES,
   normalizeBoardOffset,
   normalizeBoolean,
+  normalizeCombatParticipantsJson,
+  normalizeCombatStatus,
   normalizeCoordinate,
   normalizeGridSize,
   normalizeId,
   normalizeImageData,
+  normalizeImagePosition,
+  normalizeNpcSheetJson,
   normalizeOptionalId,
+  normalizeSceneBranchTargets,
   validSoundSignature,
   validVideoSignature,
 } from '../src/validation.ts';
@@ -815,8 +820,87 @@ test('Binary board image route streams cached bytes with ETag 304 and safe attac
     );
     assert.equal(downloaded.status, 200);
     assert.match(String(downloaded.headers['content-disposition'] || ''), /attachment; filename="Cerca Teste\.png"/);
+
+    const npcPortrait = await request(server, 'GET', '/api/npcs/99/image', null, {
+      Authorization: 'Bearer master-tok',
+    });
+    assert.equal(npcPortrait.status, 200);
+    assert.equal(receivedKind, 'npc_image');
+    assert.equal(receivedId, '99');
+    assert.deepEqual(npcPortrait.body, pngBytes);
   } finally {
     server.close();
   }
 });
+
+test('combat and NPC sheet validation helpers normalize and reject invalid payloads', () => {
+  assert.equal(normalizeCombatStatus('active'), 'active');
+  assert.equal(normalizeCombatStatus('finished'), 'finished');
+  assert.equal(normalizeCombatStatus('ativo'), 'active');
+  assert.throws(() => normalizeCombatStatus('invalid'), HttpError);
+
+  assert.equal(normalizeImagePosition('top'), 'top');
+  assert.equal(normalizeImagePosition('unknown'), 'center');
+
+  const sheetJson = normalizeNpcSheetJson({ vd: 'VD 40', defesa: '18', ataques: 'Garras 2d8' });
+  const parsedSheet = JSON.parse(sheetJson);
+  assert.equal(parsedSheet.vd, 'VD 40');
+  assert.equal(parsedSheet.defesa, '18');
+  assert.equal(parsedSheet.ataques, 'Garras 2d8');
+  assert.equal(normalizeNpcSheetJson('{broken'), '{}');
+  assert.equal(normalizeNpcSheetJson(['not-an-object']), '{}');
+
+  const participantsJson = normalizeCombatParticipantsJson([
+    { uid: 'npc_1', name: 'Bestial', initiative: 15, hpCurrent: 35, hpMax: 40, side: 'enemy' },
+  ]);
+  const parsedParts = JSON.parse(participantsJson);
+  assert.equal(parsedParts[0].name, 'Bestial');
+  assert.equal(parsedParts[0].hp_current, 35);
+  assert.equal(parsedParts[0].hp_max, 40);
+  assert.throws(() => normalizeCombatParticipantsJson('{broken'), HttpError);
+  assert.throws(() => normalizeCombatParticipantsJson({ not: 'array' }), HttpError);
+});
+
+test('normalizeSceneBranchTargets enforces at least two distinct valid destination scenes', () => {
+  const validScenes = new Set([1, 2, 3, 4]);
+  const parsed = normalizeSceneBranchTargets(
+    [
+      { scene_id: 2, label: 'Pela estrada' },
+      { scene_id: '3', label: 'Pelo porão' },
+      { scene_id: 2, label: 'Duplicado' },
+    ],
+    1,
+    validScenes,
+  );
+  assert.deepEqual(parsed, [
+    { scene_id: 2, label: 'Pela estrada' },
+    { scene_id: 3, label: 'Pelo porão' },
+  ]);
+
+  const fromString = normalizeSceneBranchTargets(
+    JSON.stringify([{ scene_id: 2 }, { scene_id: 4, label: 'Alternativa' }]),
+    1,
+    validScenes,
+  );
+  assert.equal(fromString.length, 2);
+  assert.equal(fromString[0].label, '');
+  assert.equal(fromString[1].scene_id, 4);
+
+  // Reject fewer than 2 distinct targets
+  assert.throws(() => normalizeSceneBranchTargets([{ scene_id: 2 }], 1, validScenes), HttpError);
+  // Reject target equal to origin scene
+  assert.throws(
+    () => normalizeSceneBranchTargets([{ scene_id: 1 }, { scene_id: 2 }], 1, validScenes),
+    HttpError,
+  );
+  // Reject target outside campaign
+  assert.throws(
+    () => normalizeSceneBranchTargets([{ scene_id: 2 }, { scene_id: 99 }], 1, validScenes),
+    HttpError,
+  );
+  // Reject malformed JSON
+  assert.throws(() => normalizeSceneBranchTargets('{bad', 1, validScenes), HttpError);
+});
+
+
 

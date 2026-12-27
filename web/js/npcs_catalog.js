@@ -1,0 +1,955 @@
+// =========================================================================
+// ABA: NPCS & CRIATURAS (BESTIÁRIO DA CAMPANHA + FICHA DE MONSTRO)
+// =========================================================================
+const NPC_IMAGE_POSITIONS = [
+  { value: "center", label: "Centro" },
+  { value: "top", label: "Topo" },
+  { value: "bottom", label: "Base" },
+  { value: "left", label: "Esquerda" },
+  { value: "right", label: "Direita" }
+];
+
+const NPC_ROLE_FILTERS = [
+  { key: "all", label: "Todos" },
+  { key: "Criatura", label: "Criaturas" },
+  { key: "Inimigo", label: "Inimigos" },
+  { key: "Neutro", label: "Neutros" },
+  { key: "Aliado", label: "Aliados" }
+];
+
+function getNpcImageSrc(npc) {
+  if (!npc || !npc.image_url) return "";
+  return authMediaUrl(npc.image_url);
+}
+
+function getNpcInitials(name) {
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .map((p) => p.replace(/^[^A-Za-zÀ-ÿ0-9]+/, ""))
+    .filter(Boolean);
+  if (!parts.length) return "?";
+  return parts
+    .slice(0, 2)
+    .map((p) => p[0] || "")
+    .join("")
+    .toUpperCase();
+}
+
+function getNpcSceneTitle(npc) {
+  if (!npc || npc.scene_id === null || npc.scene_id === undefined) {
+    return "Geral da campanha";
+  }
+  const sc = state.scenes.find((s) => s.id === npc.scene_id);
+  return sc ? sc.title : "Cena";
+}
+
+function getNpcRoleTone(role) {
+  if (role === "Criatura" || role === "Inimigo") return "danger";
+  if (role === "Aliado") return "success";
+  return "warning";
+}
+
+function openNewCatalogNpcSheet(defaultSceneId = null) {
+  if (isPlayerView()) return;
+  state.npcCatalogEditorMode = "new";
+  state.npcCatalogSelectedId = defaultSceneId !== null ? Number(defaultSceneId) : null;
+  state.npcFormImageDraft = { dataUrl: null, removed: false, position: "center" };
+  if (state.viewMode !== "npcs") {
+    state.viewMode = "npcs";
+    renderAll();
+  } else {
+    renderNpcsCatalogWorkspace();
+  }
+  requestAnimationFrame(() => {
+    $("catNpcName")?.focus();
+  });
+}
+
+function openEditCatalogNpcSheet(npcId) {
+  if (isPlayerView()) return;
+  const npc = state.npcs.find((n) => n.id === npcId);
+  if (!npc) return;
+  state.npcCatalogEditorMode = "edit";
+  state.npcCatalogSelectedId = npc.id;
+  state.npcFormImageDraft = {
+    dataUrl: null,
+    removed: false,
+    position: npc.image_position || "center"
+  };
+  if (state.viewMode !== "npcs") {
+    state.viewMode = "npcs";
+    renderAll();
+  } else {
+    renderNpcsCatalogWorkspace();
+  }
+}
+
+function closeCatalogNpcSheet() {
+  state.npcCatalogEditorMode = null;
+  state.npcCatalogSelectedId = null;
+  state.npcFormImageDraft = { dataUrl: null, removed: false, position: "center" };
+  renderNpcsCatalogWorkspace();
+}
+
+function setNpcCatalogFilter(patch) {
+  state.npcCatalogFilter = {
+    ...(state.npcCatalogFilter || { query: "", role: "all", sceneId: "all" }),
+    ...patch
+  };
+  const activeEl = document.activeElement;
+  const keepSearchFocus = activeEl && activeEl.id === "npcCatalogSearchInput";
+  const caretPos = keepSearchFocus ? activeEl.selectionStart : null;
+  renderNpcsCatalogWorkspace();
+  if (keepSearchFocus) {
+    const nextInput = $("npcCatalogSearchInput");
+    if (nextInput) {
+      nextInput.focus();
+      if (caretPos !== null) {
+        try {
+          nextInput.setSelectionRange(caretPos, caretPos);
+        } catch {}
+      }
+    }
+  }
+}
+
+function showNpcSheetError(message) {
+  const errEl = $("catNpcFormError");
+  if (!errEl) return;
+  if (!message) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  } else {
+    errEl.textContent = message;
+    errEl.classList.remove("hidden");
+  }
+}
+
+function updateNpcPortraitSlotDom() {
+  const stage = $("catNpcPortraitPreviewStage");
+  if (!stage) return;
+  const editingNpc = state.npcCatalogEditorMode === "edit"
+    ? state.npcs.find((n) => n.id === state.npcCatalogSelectedId) || null
+    : null;
+  const draft = state.npcFormImageDraft || { dataUrl: null, removed: false, position: "center" };
+  const previewSrc = draft.removed
+    ? ""
+    : draft.dataUrl || (editingNpc ? getNpcImageSrc(editingNpc) : "");
+  const pos = draft.position || "center";
+
+  if (previewSrc) {
+    stage.innerHTML = `
+      <img
+        src="${esc(previewSrc)}"
+        alt="Retrato da criatura"
+        class="monster-portrait-img"
+        style="object-position:${esc(pos)};"
+      />
+    `;
+    stage.classList.add("has-image");
+  } else {
+    stage.innerHTML = `
+      <div class="monster-portrait-placeholder">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2"/>
+          <circle cx="8.5" cy="9.5" r="1.5"/>
+          <path d="m21 15-5-5L5 20"/>
+        </svg>
+        <strong>Imagem do Monstro / NPC</strong>
+        <span>Clique ou arraste PNG, JPG ou WebP</span>
+      </div>
+    `;
+    stage.classList.remove("has-image");
+  }
+
+  const removeBtn = $("catNpcPortraitRemoveBtn");
+  if (removeBtn) {
+    removeBtn.classList.toggle("hidden", !previewSrc);
+  }
+  const posSelect = $("catNpcPortraitPosition");
+  if (posSelect) {
+    posSelect.value = pos;
+  }
+}
+
+function triggerNpcPortraitFilePicker() {
+  $("catNpcPortraitFileInput")?.click();
+}
+
+function handleNpcPortraitFile(file) {
+  if (!file) return;
+  showNpcSheetError("");
+  const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
+  if (!allowedTypes.has(String(file.type || "").toLowerCase())) {
+    showNpcSheetError("Use uma imagem PNG, JPEG ou WebP para o retrato.");
+    return;
+  }
+  if (file.size > 32 * 1024 * 1024) {
+    showNpcSheetError("A imagem deve ter no máximo 32 MB.");
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const result = typeof reader.result === "string" ? reader.result : "";
+    if (!result.startsWith("data:image/")) {
+      showNpcSheetError("Não foi possível ler a imagem selecionada.");
+      return;
+    }
+    state.npcFormImageDraft = {
+      ...(state.npcFormImageDraft || { position: "center" }),
+      dataUrl: result,
+      removed: false
+    };
+    updateNpcPortraitSlotDom();
+  };
+  reader.onerror = () => {
+    showNpcSheetError("Falha ao carregar o arquivo de imagem.");
+  };
+  reader.readAsDataURL(file);
+}
+
+function onNpcPortraitInputChange(event) {
+  const file = event?.target?.files?.[0];
+  if (file) handleNpcPortraitFile(file);
+  if (event?.target) event.target.value = "";
+}
+
+function onNpcPortraitDragOver(event) {
+  event.preventDefault();
+  event.currentTarget?.classList.add("is-dragover");
+}
+
+function onNpcPortraitDragLeave(event) {
+  event.currentTarget?.classList.remove("is-dragover");
+}
+
+function onNpcPortraitDrop(event) {
+  event.preventDefault();
+  event.currentTarget?.classList.remove("is-dragover");
+  const file = event.dataTransfer?.files?.[0];
+  if (file) handleNpcPortraitFile(file);
+}
+
+function clearNpcPortraitDraft() {
+  state.npcFormImageDraft = {
+    ...(state.npcFormImageDraft || { position: "center" }),
+    dataUrl: null,
+    removed: true
+  };
+  updateNpcPortraitSlotDom();
+}
+
+function setNpcPortraitPosition(pos) {
+  const valid = NPC_IMAGE_POSITIONS.some((p) => p.value === pos) ? pos : "center";
+  state.npcFormImageDraft = {
+    ...(state.npcFormImageDraft || { dataUrl: null, removed: false }),
+    position: valid
+  };
+  updateNpcPortraitSlotDom();
+}
+
+function resetCatalogNpcSkillsToD4() {
+  ORDEM_SKILLS_META.forEach((s) => {
+    const sel = $(`catNpcSkill_${s.key}`);
+    if (sel) sel.value = "4";
+  });
+}
+
+async function saveCatalogNpcSheet(event) {
+  if (event) event.preventDefault();
+  if (isPlayerView() || !state.activeCampaignId) return;
+  showNpcSheetError("");
+
+  const name = ($("catNpcName")?.value || "").trim();
+  if (!name) {
+    showNpcSheetError("Informe o nome do monstro ou NPC.");
+    $("catNpcName")?.focus();
+    return;
+  }
+
+  const isEdit = state.npcCatalogEditorMode === "edit";
+  const existing = isEdit
+    ? state.npcs.find((n) => n.id === state.npcCatalogSelectedId) || null
+    : null;
+
+  const rawScene = $("catNpcSceneId")?.value ?? "";
+  const sceneId = rawScene === "" ? null : Number(rawScene);
+  const hpMax = Math.max(1, parseInt($("catNpcHpMax")?.value, 10) || 20);
+  const rawHpCur = parseInt($("catNpcHpCur")?.value, 10);
+  const hpCurrent = isEdit && !Number.isNaN(rawHpCur)
+    ? Math.max(0, Math.min(hpMax, rawHpCur))
+    : hpMax;
+  const rawPdMax = parseInt($("catNpcPdMax")?.value, 10);
+  const pdMax = Number.isNaN(rawPdMax) ? 10 : Math.max(0, rawPdMax);
+  const rawPdCur = parseInt($("catNpcPdCur")?.value, 10);
+  const pdCurrent = isEdit && !Number.isNaN(rawPdCur)
+    ? Math.max(0, Math.min(pdMax, rawPdCur))
+    : pdMax;
+
+  const skillsObj = {};
+  ORDEM_SKILLS_META.forEach((s) => {
+    skillsObj[s.key] = Number($(`catNpcSkill_${s.key}`)?.value) || 4;
+  });
+
+  const sheetData = {
+    vd: ($("catNpcVd")?.value || "").trim(),
+    defesa: ($("catNpcDefesa")?.value || "").trim(),
+    deslocamento: ($("catNpcDeslocamento")?.value || "").trim(),
+    tamanho: ($("catNpcTamanho")?.value || "").trim(),
+    sentidos: ($("catNpcSentidos")?.value || "").trim(),
+    imunidades: ($("catNpcImunidades")?.value || "").trim(),
+    resistencias: ($("catNpcResistencias")?.value || "").trim(),
+    vulnerabilidades: ($("catNpcVulnerabilidades")?.value || "").trim(),
+    enigma_medo: ($("catNpcEnigma")?.value || "").trim(),
+    ataques: ($("catNpcAtaques")?.value || "").trim(),
+    habilidades: ($("catNpcHabilidades")?.value || "").trim(),
+    notas: ($("catNpcNotas")?.value || "").trim()
+  };
+
+  // Mantém o campo `actions` sincronizado com ataques/habilidades para exibição rápida em cenas e combate
+  const combinedActions = [
+    sheetData.ataques ? `Ataques:\n${sheetData.ataques}` : "",
+    sheetData.habilidades ? `Habilidades:\n${sheetData.habilidades}` : "",
+    sheetData.enigma_medo ? `Enigma de Medo:\n${sheetData.enigma_medo}` : ""
+  ].filter(Boolean).join("\n\n");
+
+  const payload = {
+    campaign_id: state.activeCampaignId,
+    scene_id: sceneId,
+    name,
+    role: $("catNpcRole")?.value || "Criatura",
+    element: $("catNpcElement")?.value || "Nenhum",
+    location: ($("catNpcLocation")?.value || "").trim(),
+    description: ($("catNpcDescription")?.value || "").trim(),
+    hp_max: hpMax,
+    hp_current: hpCurrent,
+    pd_max: pdMax,
+    pd_current: pdCurrent,
+    rd: Number($("catNpcRd")?.value) || 0,
+    attr_fisico: Number($("catNpcAttrFisico")?.value) || 4,
+    attr_mente: Number($("catNpcAttrMente")?.value) || 4,
+    attr_emocao: Number($("catNpcAttrEmocao")?.value) || 4,
+    skills_json: skillsObj,
+    actions: combinedActions,
+    sheet_json: sheetData,
+    image_position: state.npcFormImageDraft?.position || "center"
+  };
+
+  if (state.npcFormImageDraft?.removed) {
+    payload.image_data = "";
+  } else if (state.npcFormImageDraft?.dataUrl) {
+    payload.image_data = state.npcFormImageDraft.dataUrl;
+  }
+
+  const saveBtn = $("catNpcSaveBtn");
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = "Salvando...";
+  }
+
+  try {
+    if (isEdit && existing) {
+      await api(`/api/npcs/${existing.id}`, "PUT", payload);
+    } else {
+      await api("/api/npcs", "POST", payload);
+    }
+    state.npcCatalogEditorMode = null;
+    state.npcCatalogSelectedId = null;
+    state.npcFormImageDraft = { dataUrl: null, removed: false, position: "center" };
+    await loadAllData();
+  } catch (error) {
+    showNpcSheetError(error?.message || "Não foi possível salvar a ficha.");
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = isEdit ? "Salvar alterações" : "Criar ficha";
+    }
+  }
+}
+
+async function duplicateCatalogNpc(npcId) {
+  if (isPlayerView()) return;
+  const npc = state.npcs.find((n) => n.id === npcId);
+  if (!npc) return;
+
+  let imageData = "";
+  if (npc.has_image && npc.image_url) {
+    try {
+      const resp = await fetch(authMediaUrl(npc.image_url), { credentials: "same-origin" });
+      if (resp.ok) {
+        const blob = await resp.blob();
+        imageData = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+          reader.onerror = () => resolve("");
+          reader.readAsDataURL(blob);
+        });
+      }
+    } catch {}
+  }
+
+  const payload = {
+    campaign_id: npc.campaign_id || state.activeCampaignId,
+    scene_id: npc.scene_id ?? null,
+    name: `${npc.name} (Cópia)`,
+    role: npc.role || "Criatura",
+    element: npc.element || "Nenhum",
+    location: npc.location || "",
+    description: npc.description || "",
+    hp_current: npc.hp_max || 10,
+    hp_max: npc.hp_max || 10,
+    pd_current: npc.pd_max ?? 10,
+    pd_max: npc.pd_max ?? 10,
+    rd: npc.rd || 0,
+    attr_fisico: npc.attr_fisico || 4,
+    attr_mente: npc.attr_mente || 4,
+    attr_emocao: npc.attr_emocao || 4,
+    skills_json: parseSkills(npc.skills_json),
+    actions: npc.actions || "",
+    sheet_json: parseNpcSheetData(npc.sheet_json),
+    image_position: npc.image_position || "center",
+    ...(imageData ? { image_data: imageData } : {})
+  };
+
+  await api("/api/npcs", "POST", payload);
+  await loadAllData();
+}
+
+async function deleteCatalogNpc(npcId) {
+  if (isPlayerView()) return;
+  const npc = state.npcs.find((n) => n.id === npcId);
+  if (!npc) return;
+  if (!confirm(`Excluir "${npc.name}" da campanha?`)) return;
+  await api(`/api/npcs/${npcId}`, "DELETE");
+  if (state.npcCatalogSelectedId === npcId) {
+    state.npcCatalogEditorMode = null;
+    state.npcCatalogSelectedId = null;
+  }
+  await loadAllData();
+}
+
+async function adjustCatalogNpcVital(npcId, field, delta) {
+  if (isPlayerView()) return;
+  const npc = state.npcs.find((n) => n.id === npcId);
+  if (!npc) return;
+  const maxField = field === "hp_current" ? "hp_max" : "pd_max";
+  const maxVal = Math.max(0, Number(npc[maxField] ?? 0));
+  const next = Math.max(0, Math.min(maxVal, (Number(npc[field]) || 0) + delta));
+  npc[field] = next;
+  renderNpcsCatalogWorkspace();
+  await api(`/api/npcs/${npcId}`, "PUT", { [field]: next });
+}
+
+function renderNpcSheetEditorHtml(npc, campScenes) {
+  const isEdit = Boolean(npc);
+  const sheet = isEdit ? parseNpcSheetData(npc.sheet_json) : parseNpcSheetData(null);
+  const skills = isEdit ? parseSkills(npc.skills_json) : parseSkills(null);
+  const draft = state.npcFormImageDraft || { dataUrl: null, removed: false, position: npc?.image_position || "center" };
+  const previewSrc = draft.removed
+    ? ""
+    : draft.dataUrl || (isEdit ? getNpcImageSrc(npc) : "");
+  const selectedSceneId = isEdit
+    ? (npc.scene_id !== null && npc.scene_id !== undefined ? String(npc.scene_id) : "")
+    : (state.npcCatalogSelectedId ? String(state.npcCatalogSelectedId) : "");
+
+  // Fallback para NPCs antigos que só tinham texto em `actions`
+  const fallbackHabilidades = !sheet.ataques && !sheet.habilidades && isEdit && npc.actions
+    ? npc.actions
+    : sheet.habilidades;
+
+  return `
+    <form class="monster-sheet-editor" onsubmit="saveCatalogNpcSheet(event)">
+      <div class="monster-sheet-bar">
+        <div class="monster-sheet-bar-left">
+          <button type="button" class="icon-btn" onclick="closeCatalogNpcSheet()">&larr; Voltar</button>
+          <div>
+            <h2 class="monster-sheet-heading">${isEdit ? `Editar: ${esc(npc.name)}` : "Nova Ficha de Monstro / NPC"}</h2>
+            <p class="monster-sheet-sub">Preencha imagem, atributos, defesas, ataques e habilidades para usar em cenas, tabuleiro e combates.</p>
+          </div>
+        </div>
+        <div class="monster-sheet-bar-actions">
+          <button type="button" class="icon-btn" onclick="closeCatalogNpcSheet()">Cancelar</button>
+          <button type="submit" id="catNpcSaveBtn" class="primary">${isEdit ? "Salvar alterações" : "Criar ficha"}</button>
+        </div>
+      </div>
+
+      <div id="catNpcFormError" class="app-modal-error hidden" role="alert"></div>
+
+      <div class="monster-sheet-top-grid">
+        <!-- SLOT DE IMAGEM DO MONSTRO / NPC -->
+        <div class="monster-portrait-column">
+          <input
+            id="catNpcPortraitFileInput"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            class="hidden"
+            onchange="onNpcPortraitInputChange(event)"
+          />
+          <div
+            id="catNpcPortraitPreviewStage"
+            class="monster-portrait-slot ${previewSrc ? "has-image" : ""}"
+            role="button"
+            tabindex="0"
+            onclick="triggerNpcPortraitFilePicker()"
+            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();triggerNpcPortraitFilePicker();}"
+            ondragover="onNpcPortraitDragOver(event)"
+            ondragleave="onNpcPortraitDragLeave(event)"
+            ondrop="onNpcPortraitDrop(event)"
+            title="Clique ou arraste uma imagem PNG, JPG ou WebP"
+          >
+            ${previewSrc ? `
+              <img
+                src="${esc(previewSrc)}"
+                alt="Retrato da criatura"
+                class="monster-portrait-img"
+                style="object-position:${esc(draft.position || "center")};"
+              />
+            ` : `
+              <div class="monster-portrait-placeholder">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2"/>
+                  <circle cx="8.5" cy="9.5" r="1.5"/>
+                  <path d="m21 15-5-5L5 20"/>
+                </svg>
+                <strong>Imagem do Monstro / NPC</strong>
+                <span>Clique ou arraste PNG, JPG ou WebP</span>
+              </div>
+            `}
+          </div>
+
+          <div class="monster-portrait-controls">
+            <button type="button" class="icon-btn" onclick="triggerNpcPortraitFilePicker()">Escolher imagem</button>
+            <button
+              type="button"
+              id="catNpcPortraitRemoveBtn"
+              class="icon-btn danger ${previewSrc ? "" : "hidden"}"
+              onclick="clearNpcPortraitDraft()"
+            >Remover</button>
+          </div>
+
+          <label class="monster-portrait-pos-label">
+            <span>Enquadramento</span>
+            <select id="catNpcPortraitPosition" onchange="setNpcPortraitPosition(this.value)">
+              ${NPC_IMAGE_POSITIONS.map((p) => `
+                <option value="${p.value}" ${(draft.position || "center") === p.value ? "selected" : ""}>${p.label}</option>
+              `).join("")}
+            </select>
+          </label>
+        </div>
+
+        <!-- IDENTIDADE & COMBATE -->
+        <div class="monster-identity-column">
+          <section class="monster-section">
+            <h3 class="monster-section-title">Identidade &amp; Origem</h3>
+            <div class="monster-grid-3">
+              <div class="monster-field monster-span-2">
+                <label for="catNpcName">Nome *</label>
+                <input id="catNpcName" value="${esc(isEdit ? npc.name : "")}" placeholder="Ex: Zumbi de Sangue Bestial, Cultista Líder..." required />
+              </div>
+              <div class="monster-field">
+                <label for="catNpcVd">VD / Nível de Ameaça</label>
+                <input id="catNpcVd" value="${esc(sheet.vd)}" placeholder="Ex: VD 40, ND 3..." />
+              </div>
+            </div>
+
+            <div class="monster-grid-4">
+              <div class="monster-field">
+                <label for="catNpcRole">Categoria</label>
+                <select id="catNpcRole">
+                  <option value="Criatura" ${(!isEdit || npc.role === "Criatura") ? "selected" : ""}>Criatura</option>
+                  <option value="Inimigo" ${(isEdit && npc.role === "Inimigo") ? "selected" : ""}>Inimigo</option>
+                  <option value="Neutro" ${(isEdit && npc.role === "Neutro") ? "selected" : ""}>Neutro</option>
+                  <option value="Aliado" ${(isEdit && npc.role === "Aliado") ? "selected" : ""}>Aliado</option>
+                </select>
+              </div>
+              <div class="monster-field">
+                <label for="catNpcElement">Elemento</label>
+                <select id="catNpcElement">
+                  ${ELEMENTOS.map((el) => `<option value="${el}" ${el === (isEdit ? (npc.element || "Nenhum") : "Nenhum") ? "selected" : ""}>${el}</option>`).join("")}
+                </select>
+              </div>
+              <div class="monster-field">
+                <label for="catNpcTamanho">Tamanho</label>
+                <input id="catNpcTamanho" value="${esc(sheet.tamanho)}" placeholder="Ex: Médio, Grande..." />
+              </div>
+              <div class="monster-field">
+                <label for="catNpcSceneId">Vínculo</label>
+                <select id="catNpcSceneId">
+                  <option value="" ${selectedSceneId === "" ? "selected" : ""}>Geral da campanha</option>
+                  ${campScenes.map((sc, idx) => `
+                    <option value="${sc.id}" ${selectedSceneId === String(sc.id) ? "selected" : ""}>
+                      ${String(idx + 1).padStart(2, "0")} — ${esc(sc.title)}
+                    </option>
+                  `).join("")}
+                </select>
+              </div>
+            </div>
+
+            <div class="monster-grid-2">
+              <div class="monster-field">
+                <label for="catNpcLocation">Localização / Habitat</label>
+                <input id="catNpcLocation" value="${esc(isEdit ? (npc.location || "") : "")}" placeholder="Ex: Celeiro, Porão, Fazenda Picadilho..." />
+              </div>
+              <div class="monster-field">
+                <label for="catNpcSentidos">Sentidos &amp; Percepção</label>
+                <input id="catNpcSentidos" value="${esc(sheet.sentidos)}" placeholder="Ex: Percepção às cegas, Visão no escuro..." />
+              </div>
+            </div>
+          </section>
+
+          <section class="monster-section">
+            <h3 class="monster-section-title">Combate, Vida &amp; Defesas</h3>
+            <div class="monster-grid-stats">
+              <div class="monster-field">
+                <label for="catNpcHpMax">PV Máximo</label>
+                <input id="catNpcHpMax" class="mono" type="number" min="1" value="${isEdit ? (npc.hp_max || 20) : 40}" />
+              </div>
+              ${isEdit ? `
+                <div class="monster-field">
+                  <label for="catNpcHpCur">PV Atual</label>
+                  <input id="catNpcHpCur" class="mono" type="number" min="0" value="${npc.hp_current ?? npc.hp_max ?? 20}" />
+                </div>
+              ` : ""}
+              <div class="monster-field">
+                <label for="catNpcPdMax">PD / Determinação</label>
+                <input id="catNpcPdMax" class="mono" type="number" min="0" value="${isEdit ? (npc.pd_max ?? 10) : 10}" />
+              </div>
+              ${isEdit ? `
+                <div class="monster-field">
+                  <label for="catNpcPdCur">PD Atual</label>
+                  <input id="catNpcPdCur" class="mono" type="number" min="0" value="${npc.pd_current ?? npc.pd_max ?? 10}" />
+                </div>
+              ` : ""}
+              <div class="monster-field">
+                <label for="catNpcDefesa">Defesa / CA</label>
+                <input id="catNpcDefesa" class="mono" value="${esc(sheet.defesa)}" placeholder="Ex: 18" />
+              </div>
+              <div class="monster-field">
+                <label for="catNpcRd">RD</label>
+                <input id="catNpcRd" class="mono" type="number" min="0" value="${isEdit ? (npc.rd || 0) : 0}" />
+              </div>
+              <div class="monster-field">
+                <label for="catNpcDeslocamento">Deslocamento</label>
+                <input id="catNpcDeslocamento" value="${esc(sheet.deslocamento)}" placeholder="Ex: 9 m / 6 q" />
+              </div>
+            </div>
+
+            <div class="monster-grid-3" style="margin-top:10px;">
+              <div class="monster-field">
+                <label for="catNpcImunidades">Imunidades</label>
+                <input id="catNpcImunidades" value="${esc(sheet.imunidades)}" placeholder="Ex: Dano de Sangue, Condições mentais..." />
+              </div>
+              <div class="monster-field">
+                <label for="catNpcResistencias">Resistências</label>
+                <input id="catNpcResistencias" value="${esc(sheet.resistencias)}" placeholder="Ex: Balístico 5, Corte 5..." />
+              </div>
+              <div class="monster-field">
+                <label for="catNpcVulnerabilidades">Vulnerabilidades</label>
+                <input id="catNpcVulnerabilidades" value="${esc(sheet.vulnerabilidades)}" placeholder="Ex: Morte, Fogo..." />
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- ATRIBUTOS & PERÍCIAS -->
+      <section class="monster-section">
+        <div class="monster-section-head">
+          <h3 class="monster-section-title">Atributos &amp; Perícias</h3>
+          <button type="button" class="icon-btn" onclick="resetCatalogNpcSkillsToD4()">Resetar perícias para d4</button>
+        </div>
+
+        <div class="monster-grid-3" style="margin-bottom:12px;">
+          <div class="monster-field">
+            <label for="catNpcAttrFisico">Físico</label>
+            <select id="catNpcAttrFisico">
+              ${DIE_LEVELS.map((d) => `<option value="${d.value}" ${d.value === (isEdit ? (npc.attr_fisico || 4) : 6) ? "selected" : ""}>${d.label}</option>`).join("")}
+            </select>
+          </div>
+          <div class="monster-field">
+            <label for="catNpcAttrMente">Mente</label>
+            <select id="catNpcAttrMente">
+              ${DIE_LEVELS.map((d) => `<option value="${d.value}" ${d.value === (isEdit ? (npc.attr_mente || 4) : 4) ? "selected" : ""}>${d.label}</option>`).join("")}
+            </select>
+          </div>
+          <div class="monster-field">
+            <label for="catNpcAttrEmocao">Emoção</label>
+            <select id="catNpcAttrEmocao">
+              ${DIE_LEVELS.map((d) => `<option value="${d.value}" ${d.value === (isEdit ? (npc.attr_emocao || 4) : 4) ? "selected" : ""}>${d.label}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+
+        <div class="skills-grid">
+          ${ORDEM_SKILLS_META.map((s) => `
+            <div class="skill-field">
+              <label for="catNpcSkill_${s.key}">${s.key} <span style="opacity:0.7;">(${s.attr.slice(0, 3)})</span></label>
+              <select id="catNpcSkill_${s.key}">
+                ${DIE_LEVELS.map((d) => `<option value="${d.value}" ${d.value === (skills[s.key] || 4) ? "selected" : ""}>${d.label}</option>`).join("")}
+              </select>
+            </div>
+          `).join("")}
+        </div>
+      </section>
+
+      <!-- ATAQUES, HABILIDADES, ENIGMA & DESCRIÇÃO -->
+      <div class="monster-grid-2">
+        <section class="monster-section">
+          <h3 class="monster-section-title">Ataques &amp; Ações</h3>
+          <div class="monster-field">
+            <label for="catNpcAtaques">Ataques (padrão / completos / reações)</label>
+            <textarea id="catNpcAtaques" rows="5" placeholder="Ex: Garras (Ação Padrão) — Luta d10+d8 · Dano 2d8+4 corte&#10;Mordida Voraz — Agarre + 2d6 Sangue...">${esc(sheet.ataques)}</textarea>
+          </div>
+          <div class="monster-field" style="margin-top:10px;">
+            <label for="catNpcHabilidades">Habilidades &amp; Poderes Paranormais</label>
+            <textarea id="catNpcHabilidades" rows="5" placeholder="Ex: Presença Perturbadora (DT 16), Regeneração, Fúria Sanguinária...">${esc(fallbackHabilidades)}</textarea>
+          </div>
+        </section>
+
+        <section class="monster-section">
+          <h3 class="monster-section-title">Aparência, Enigma de Medo &amp; Notas</h3>
+          <div class="monster-field">
+            <label for="catNpcDescription">Descrição / Aparência &amp; Comportamento</label>
+            <textarea id="catNpcDescription" rows="3" placeholder="Como os agentes percebem a criatura ou o NPC ao encontrá-lo...">${esc(isEdit ? (npc.description || "") : "")}</textarea>
+          </div>
+          <div class="monster-field" style="margin-top:10px;">
+            <label for="catNpcEnigma">Enigma de Medo / Fraqueza Narrativa</label>
+            <textarea id="catNpcEnigma" rows="3" placeholder="Condição especial para enfraquecer ou encerrar a criatura...">${esc(sheet.enigma_medo)}</textarea>
+          </div>
+          <div class="monster-field" style="margin-top:10px;">
+            <label for="catNpcNotas">Notas do Mestre</label>
+            <textarea id="catNpcNotas" rows="2" placeholder="Segredos, táticas, recompensas ou pistas associadas...">${esc(sheet.notas)}</textarea>
+          </div>
+        </section>
+      </div>
+    </form>
+  `;
+}
+
+function renderCatalogNpcCardHtml(npc, playerView) {
+  const sheet = parseNpcSheetData(npc.sheet_json);
+  const skills = parseSkills(npc.skills_json);
+  const trainedSkills = ORDEM_SKILLS_META.filter((s) => (skills[s.key] || 4) > 4);
+  const imgSrc = getNpcImageSrc(npc);
+  const roleTone = getNpcRoleTone(npc.role);
+  const originLabel = getNpcSceneTitle(npc);
+  const hpPct = npc.hp_max > 0 ? Math.max(0, Math.min(100, Math.round((npc.hp_current / npc.hp_max) * 100))) : 0;
+  const pdPct = npc.pd_max > 0 ? Math.max(0, Math.min(100, Math.round((npc.pd_current / npc.pd_max) * 100))) : 0;
+
+  const metaParts = [
+    npc.role || "NPC",
+    npc.element && npc.element !== "Nenhum" ? npc.element : "",
+    !playerView && sheet.vd ? sheet.vd : "",
+    originLabel
+  ].filter(Boolean);
+
+  const defenseBits = [
+    sheet.defesa ? `Def ${sheet.defesa}` : "",
+    `RD ${Number(npc.rd) || 0}`,
+    sheet.deslocamento ? sheet.deslocamento : "",
+    sheet.tamanho ? sheet.tamanho : ""
+  ].filter(Boolean);
+
+  const attackPreview = sheet.ataques || sheet.habilidades || npc.actions || "";
+
+  return `
+    <article class="monster-card" id="catalog-npc-${npc.id}">
+      <div class="monster-card-head">
+        <div class="monster-card-avatar ${imgSrc ? "has-image" : `tone-${roleTone}`}">
+          ${imgSrc
+            ? `<img src="${esc(imgSrc)}" alt="${esc(npc.name)}" style="object-position:${esc(npc.image_position || "center")};" loading="lazy" />`
+            : `<span class="mono">${esc(getNpcInitials(npc.name))}</span>`}
+        </div>
+
+        <div class="monster-card-title-block">
+          <div class="monster-card-name-row">
+            <h3 class="monster-card-name" title="${esc(npc.name)}">${esc(npc.name)}</h3>
+          </div>
+          <div class="monster-card-meta">${esc(metaParts.join(" · "))}</div>
+          ${npc.location ? `<div class="monster-card-location">${esc(npc.location)}</div>` : ""}
+        </div>
+      </div>
+
+      ${npc.description ? `<p class="monster-card-desc">${esc(npc.description)}</p>` : ""}
+
+      ${!playerView ? `
+        <div class="monster-card-vitals">
+          <div class="monster-vital-row">
+            <div class="monster-vital-top">
+              <span class="mono monster-vital-label hp">PV ${npc.hp_current}/${npc.hp_max}</span>
+              <div class="monster-vital-step">
+                <button type="button" class="icon-btn danger" onclick="adjustCatalogNpcVital(${npc.id}, 'hp_current', -5)" title="-5 PV">-5</button>
+                <button type="button" class="icon-btn danger" onclick="adjustCatalogNpcVital(${npc.id}, 'hp_current', -1)" title="-1 PV">-1</button>
+                <button type="button" class="icon-btn" onclick="adjustCatalogNpcVital(${npc.id}, 'hp_current', 1)" title="+1 PV">+1</button>
+              </div>
+            </div>
+            <div class="npc-vital-bar-track"><div class="npc-vital-bar-fill hp" style="width:${hpPct}%;"></div></div>
+          </div>
+
+          <div class="monster-vital-row">
+            <div class="monster-vital-top">
+              <span class="mono monster-vital-label pd">PD ${npc.pd_current}/${npc.pd_max}</span>
+              <div class="monster-vital-step">
+                <button type="button" class="icon-btn danger" onclick="adjustCatalogNpcVital(${npc.id}, 'pd_current', -1)" title="-1 PD">-1</button>
+                <button type="button" class="icon-btn" onclick="adjustCatalogNpcVital(${npc.id}, 'pd_current', 1)" title="+1 PD">+1</button>
+              </div>
+            </div>
+            <div class="npc-vital-bar-track"><div class="npc-vital-bar-fill pd" style="width:${pdPct}%;"></div></div>
+          </div>
+        </div>
+
+        <div class="monster-card-stats mono">
+          <span>FÍS d${npc.attr_fisico || 4}</span>
+          <span>MEN d${npc.attr_mente || 4}</span>
+          <span>EMO d${npc.attr_emocao || 4}</span>
+          ${defenseBits.map((b) => `<span class="monster-stat-sep">· ${esc(b)}</span>`).join("")}
+        </div>
+
+        ${trainedSkills.length ? `
+          <div class="monster-card-skills">
+            ${trainedSkills.slice(0, 6).map((s) => {
+              const attrVal = s.attr === "Físico" ? (npc.attr_fisico || 4) : s.attr === "Mente" ? (npc.attr_mente || 4) : (npc.attr_emocao || 4);
+              const skillVal = skills[s.key];
+              return `<button type="button" class="icon-btn mono monster-skill-btn" onclick="rollNpcSkillById(${npc.id}, '${s.key}', ${attrVal}, ${skillVal})" title="Rolar ${esc(npc.name)}: ${s.key} (d${attrVal}+d${skillVal})">${s.key} d${skillVal}</button>`;
+            }).join("")}
+            ${trainedSkills.length > 6 ? `<span class="monster-skills-more mono">+${trainedSkills.length - 6}</span>` : ""}
+          </div>
+        ` : ""}
+
+        ${attackPreview ? `
+          <div class="monster-card-preview">${esc(attackPreview)}</div>
+        ` : ""}
+
+        <div class="monster-card-footer">
+          <button type="button" class="icon-btn primary" onclick="sendNpcToActiveCombat(${npc.id}, false)" title="Adicionar este monstro/NPC ao combate ativo da campanha">+ Combate</button>
+          <button type="button" class="icon-btn" onclick="openEditCatalogNpcSheet(${npc.id})">Editar Ficha</button>
+          <button type="button" class="icon-btn" onclick="duplicateCatalogNpc(${npc.id})" title="Duplicar ficha">Duplicar</button>
+          <button type="button" class="icon-btn danger" onclick="deleteCatalogNpc(${npc.id})" title="Excluir ficha">✕</button>
+        </div>
+      ` : ""}
+    </article>
+  `;
+}
+
+function renderNpcsCatalogWorkspace() {
+  const main = $("mainWorkspace");
+  if (!main) return;
+
+  if (!state.activeCampaignId) {
+    main.innerHTML = `
+      <div class="empty-state">
+        <h2>NENHUMA CAMPANHA ATIVA</h2>
+        <p>Crie ou selecione uma campanha na barra lateral para gerenciar NPCs e criaturas.</p>
+        ${!isPlayerView() ? `<button class="primary" onclick="createCampaign()">+ Criar Primeira Campanha</button>` : ""}
+      </div>
+    `;
+    return;
+  }
+
+  const playerView = isPlayerView();
+  const campNpcs = getCampaignNpcs(state.activeCampaignId);
+  const campScenes = state.scenes
+    .filter((s) => s.campaign_id === state.activeCampaignId)
+    .sort((a, b) => (a.position - b.position) || (a.id - b.id));
+
+  const isEditing = !playerView && (state.npcCatalogEditorMode === "new" || state.npcCatalogEditorMode === "edit");
+  const editingNpc = state.npcCatalogEditorMode === "edit"
+    ? campNpcs.find((n) => n.id === state.npcCatalogSelectedId) || null
+    : null;
+
+  if (state.npcCatalogEditorMode === "edit" && !editingNpc) {
+    state.npcCatalogEditorMode = null;
+    state.npcCatalogSelectedId = null;
+  }
+
+  const filter = state.npcCatalogFilter || { query: "", role: "all", sceneId: "all" };
+  const filteredNpcs = typeof filterCampaignNpcs === "function"
+    ? filterCampaignNpcs(campNpcs, filter)
+    : campNpcs;
+
+  _lastRenderContext = {
+    viewMode: "npcs",
+    campaignId: state.activeCampaignId,
+    sceneId: null,
+    stepId: null,
+    sectionFilter: null,
+    sheetFilter: null
+  };
+
+  preserveScrollAround(() => {
+    main.innerHTML = `
+      <div class="scene-topbar npc-catalog-topbar" style="flex-shrink:0;">
+        <div class="scene-title-row" style="justify-content:space-between; flex-wrap:wrap; gap:10px;">
+          <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
+            <strong class="combat-title">NPCs &amp; Criaturas</strong>
+            <span class="mono" style="font-size:12.5px; color:var(--text-muted);">${campNpcs.length} ${campNpcs.length === 1 ? "registro" : "registros"} na campanha</span>
+          </div>
+          ${!playerView ? `
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              ${!isEditing ? `
+                <button type="button" class="icon-btn" onclick="setMainView('combat')">Ir para Combates</button>
+                <button type="button" class="primary" onclick="openNewCatalogNpcSheet()">+ Novo Monstro / NPC</button>
+              ` : ""}
+            </div>
+          ` : ""}
+        </div>
+
+        ${!isEditing ? `
+          <div class="npc-catalog-filters">
+            <input
+              id="npcCatalogSearchInput"
+              type="search"
+              class="npc-catalog-search"
+              value="${esc(filter.query || "")}"
+              placeholder="Buscar por nome, elemento, VD ou ataque..."
+              oninput="setNpcCatalogFilter({ query: this.value })"
+              aria-label="Buscar NPCs e criaturas"
+            />
+            <div class="npc-role-segments" role="group" aria-label="Filtrar por categoria">
+              ${NPC_ROLE_FILTERS.map((rf) => `
+                <button
+                  type="button"
+                  class="icon-btn ${filter.role === rf.key ? "primary" : ""}"
+                  onclick="setNpcCatalogFilter({ role: '${rf.key}' })"
+                >${rf.label}</button>
+              `).join("")}
+            </div>
+            <select
+              class="npc-origin-select"
+              onchange="setNpcCatalogFilter({ sceneId: this.value })"
+              aria-label="Filtrar por origem"
+            >
+              <option value="all" ${filter.sceneId === "all" ? "selected" : ""}>Todas as origens</option>
+              <option value="__general__" ${filter.sceneId === "__general__" ? "selected" : ""}>Geral da campanha</option>
+              ${campScenes.map((sc, idx) => `
+                <option value="${sc.id}" ${String(filter.sceneId) === String(sc.id) ? "selected" : ""}>
+                  ${String(idx + 1).padStart(2, "0")} — ${esc(sc.title)}
+                </option>
+              `).join("")}
+            </select>
+          </div>
+        ` : ""}
+      </div>
+
+      <div class="scene-scroll-body">
+        ${isEditing
+          ? renderNpcSheetEditorHtml(editingNpc, campScenes)
+          : filteredNpcs.length
+            ? `<div class="npc-catalog-grid">${filteredNpcs.map((n) => renderCatalogNpcCardHtml(n, playerView)).join("")}</div>`
+            : `
+              <div class="empty-state" style="min-height: 280px;">
+                <h2>${campNpcs.length ? "NENHUM RESULTADO NO FILTRO" : "BESTIÁRIO DA CAMPANHA VAZIO"}</h2>
+                <p>
+                  ${campNpcs.length
+                    ? "Limpe a busca ou ajuste os filtros de categoria e cena para ver os registros."
+                    : "Crie monstros, ameaças e NPCs com ficha completa e retrato para usar nas cenas, no tabuleiro e nos combates da campanha."}
+                </p>
+                ${campNpcs.length
+                  ? `<button type="button" class="icon-btn" onclick="setNpcCatalogFilter({ query: '', role: 'all', sceneId: 'all' })">Limpar filtros</button>`
+                  : (!playerView ? `<button type="button" class="primary" onclick="openNewCatalogNpcSheet()">+ Criar Primeiro Monstro / NPC</button>` : "")}
+              </div>
+            `}
+      </div>
+    `;
+  }, { keepSceneScroll: !isEditing, keepSheetsScroll: false, keepSidebarScroll: false, keepDiceScroll: false });
+}
