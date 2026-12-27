@@ -228,8 +228,74 @@ function roundToDevicePixel(value) {
 
 function getBoardGridStep(scene, zoom = state.boardZoom) {
   const sourceSize = Number(scene?.grid_size) || 48;
-  const step = roundToDevicePixel(sourceSize * boardMapGridScale * zoom);
-  return Math.max(1, step);
+  const safeScale = Number(boardMapGridScale) > 0 ? Number(boardMapGridScale) : 1;
+  const safeZoom = Number(zoom) > 0 ? Number(zoom) : 1;
+  const step = roundToDevicePixel(sourceSize * safeScale * safeZoom);
+  return Math.max(1, Number.isFinite(step) ? step : sourceSize);
+}
+
+function getBoardGridMeters(scene) {
+  if (typeof normalizeClientGridMeters === "function") {
+    return normalizeClientGridMeters(scene?.grid_meters);
+  }
+  const num = Number(scene?.grid_meters);
+  if (!Number.isFinite(num) || num <= 0) return 1;
+  return Math.round(Math.max(0.25, Math.min(100, num)) * 100) / 100;
+}
+
+function computeBoardGridLayout(stageWidth, stageHeight, gridStepPx, isDiorama, tiltDeg) {
+  if (typeof computeAdaptiveBoardGridMetrics === "function") {
+    return computeAdaptiveBoardGridMetrics(stageWidth, stageHeight, gridStepPx, isDiorama, tiltDeg);
+  }
+  const width = Math.max(1, Number(stageWidth) || 1);
+  const height = Math.max(1, Number(stageHeight) || 1);
+  const rawStep = Math.max(8, Number(gridStepPx) || 48);
+  const tilt = Math.max(24, Math.min(72, Number(tiltDeg) || 54));
+  const cols = isDiorama ? Math.max(2, Math.min(80, Math.round(width / rawStep))) : Math.max(1, Math.min(120, Math.floor(width / rawStep)));
+  const rows = isDiorama ? Math.max(2, Math.min(80, Math.round(height / rawStep))) : Math.max(1, Math.min(120, Math.floor(height / rawStep)));
+  const cellW = isDiorama ? width / cols : rawStep;
+  const cellH = isDiorama ? height / rows : rawStep;
+  const verticalLines = [];
+  for (let c = 1; c < (isDiorama ? cols : cols + 1); c += 1) {
+    const x = c * cellW;
+    if (x < width - 0.5) verticalLines.push({ x: Math.round(x * 100) / 100, major: c % 5 === 0 });
+  }
+  const horizontalLines = [];
+  for (let r = 1; r < (isDiorama ? rows : rows + 1); r += 1) {
+    const y = r * cellH;
+    if (y < height - 0.5) horizontalLines.push({ y: Math.round(y * 100) / 100, major: r % 5 === 0 });
+  }
+  const strokeWidth = isDiorama ? Math.round(Math.max(1.05, Math.min(1.9, 1.05 + ((tilt - 24) / 48) * 0.7)) * 100) / 100 : 1;
+  const majorStrokeWidth = isDiorama ? Math.round((strokeWidth + 0.55) * 100) / 100 : 1.25;
+  return { width, height, cols, rows, cellW, cellH, strokeWidth, majorStrokeWidth, verticalLines, horizontalLines };
+}
+
+function buildBoardStageGridSvgMarkup(stageWidth, stageHeight, gridStepPx, isDiorama = false, tiltDeg = 54) {
+  const metrics = computeBoardGridLayout(stageWidth, stageHeight, gridStepPx, Boolean(isDiorama), tiltDeg);
+  const verticals = metrics.verticalLines.map((line) =>
+    `<line x1="${line.x}" y1="0" x2="${line.x}" y2="${metrics.height}" stroke-width="${line.major ? metrics.majorStrokeWidth : metrics.strokeWidth}"${line.major ? ' class="is-major"' : ""} />`
+  ).join("");
+  const horizontals = metrics.horizontalLines.map((line) =>
+    `<line x1="0" y1="${line.y}" x2="${metrics.width}" y2="${line.y}" stroke-width="${line.major ? metrics.majorStrokeWidth : metrics.strokeWidth}"${line.major ? ' class="is-major"' : ""} />`
+  ).join("");
+  return `<svg id="boardStageGridSvg" class="board-stage-grid-svg" viewBox="0 0 ${metrics.width} ${metrics.height}" preserveAspectRatio="none" aria-hidden="true">${verticals}${horizontals}</svg>`;
+}
+
+function refreshBoardStageGridSvg(scene, stageWidth, stageHeight, gridStepPx) {
+  const gridEl = typeof document !== "undefined" ? document.getElementById?.("boardStageGrid") : null;
+  if (!gridEl) return;
+  const enabled = Number(scene?.grid_enabled) === 1;
+  gridEl.hidden = !enabled;
+  if (!enabled) return;
+  const w = Math.max(1, Math.round(Number(stageWidth) || 1));
+  const h = Math.max(1, Math.round(Number(stageHeight) || 1));
+  const step = Math.max(8, Math.round((Number(gridStepPx) || 48) * 100) / 100);
+  const isDiorama = Boolean(state.boardDioramaMode);
+  const tilt = typeof clampBoardTilt === "function" ? clampBoardTilt(state.boardDioramaTilt) : (Number(state.boardDioramaTilt) || 54);
+  const sig = `${w}|${h}|${step}|${isDiorama ? 1 : 0}|${tilt}`;
+  if (gridEl.dataset && gridEl.dataset.gridSig === sig && gridEl.innerHTML) return;
+  if (gridEl.dataset) gridEl.dataset.gridSig = sig;
+  gridEl.innerHTML = buildBoardStageGridSvgMarkup(w, h, step, isDiorama, tilt);
 }
 
 function openSceneBoard(sceneId, preserveHistory = false) {
@@ -1167,6 +1233,7 @@ function renderSceneBoard(scene) {
     : state.boardToolbarTab;
   const gridSizePx = Math.max(8, Math.min(256, Math.round(Number(scene.grid_size) || 48)));
   const gridEnabled = Number(scene.grid_enabled) === 1;
+  const gridMeters = getBoardGridMeters(scene);
 
   main.innerHTML = `
     <section class="board-workspace board-scene-workspace ${diorama ? "is-diorama" : ""} ${hidePlayerHud ? "is-hud-hidden" : ""}">
@@ -1269,6 +1336,11 @@ function renderSceneBoard(scene) {
               <span>Quadro</span>
               <input id="boardGridSizeInput" type="number" min="8" max="256" step="4" value="${gridSizePx}" onchange="updateBoardSettings(${scene.id}, 'grid_size', this.value)" />
               <span>px</span>
+            </label>
+            <label class="board-grid-size board-grid-size-scale" title="Metros representados por cada quadrado da grade (padrão: 1 m)">
+              <span>Escala</span>
+              <input id="boardGridMetersInput" type="number" min="0.25" max="100" step="0.25" value="${gridMeters}" onchange="updateBoardSettings(${scene.id}, 'grid_meters', this.value)" />
+              <span>m/q</span>
             </label>
             <button type="button" class="icon-btn board-grid-fit-token" onclick="setBoardGridToTokenSize(${scene.id})" title="Ajustar uma célula da grade ao diâmetro do token">Grade = token</button>
             <label class="board-grid-toggle">
@@ -2695,8 +2767,9 @@ function moveBoardElement(event) {
   const scene = state.scenes.find((entry) => entry.id === state.boardSceneId);
   if (scene?.snap_to_grid && Number(scene.grid_size) > 0) {
     const gridSize = getBoardGridStep(scene);
-    const stepX = (gridSize / drag.stageW) * 100;
-    const stepY = (gridSize / drag.stageH) * 100;
+    const gridLayout = computeBoardGridLayout(drag.stageW, drag.stageH, gridSize, Boolean(state.boardDioramaMode), state.boardDioramaTilt || 54);
+    const stepX = (gridLayout.cellW / drag.stageW) * 100;
+    const stepY = (gridLayout.cellH / drag.stageH) * 100;
     if (stepX > 0) x = Math.max(0, Math.min(100, Math.round(x / stepX) * stepX));
     if (stepY > 0) y = Math.max(0, Math.min(100, Math.round(y / stepY) * stepY));
   }
@@ -2966,9 +3039,23 @@ function publishBoardRulerSync(immediate = false) {
   boardRulerSyncTimer = window.setTimeout(emit, 24);
 }
 
+function publishBoardGridSync(scene = null) {
+  if (state.boardGameMode) return;
+  const target = scene || state.scenes.find((entry) => entry.id === state.boardSceneId);
+  if (!target) return;
+  sendBoardSilentSync("grid-sync", {
+    sceneId: target.id,
+    gridEnabled: Number(target.grid_enabled) === 1 ? 1 : 0,
+    gridSize: Math.max(8, Math.min(256, Math.round(Number(target.grid_size) || 48))),
+    gridMeters: getBoardGridMeters(target),
+    snapToGrid: Number(target.snap_to_grid) === 1 ? 1 : 0
+  });
+}
+
 function publishBoardLiveState() {
   if (state.boardGameMode || state.viewMode !== "board" || state.boardMode !== "map") return;
   publishBoardDioramaSync(true);
+  publishBoardGridSync();
   publishBoardRulerSync(true);
 }
 
@@ -3491,6 +3578,24 @@ async function handleBoardPresentation(message) {
     }
     return;
   }
+  if (message.action === "grid-sync") {
+    const targetSceneId = Number(message.sceneId || state.boardSceneId);
+    const targetScene = state.scenes.find((entry) => entry.id === targetSceneId);
+    if (!targetScene) return;
+    if (message.gridEnabled !== undefined) targetScene.grid_enabled = Number(message.gridEnabled) ? 1 : 0;
+    if (message.gridSize !== undefined) {
+      const parsedSize = Math.round(Number(message.gridSize));
+      targetScene.grid_size = Number.isFinite(parsedSize) ? Math.max(8, Math.min(256, parsedSize)) : 48;
+    }
+    if (message.gridMeters !== undefined) {
+      targetScene.grid_meters = getBoardGridMeters({ grid_meters: message.gridMeters });
+    }
+    if (message.snapToGrid !== undefined) targetScene.snap_to_grid = Number(message.snapToGrid) ? 1 : 0;
+    if (Number(state.boardSceneId) === targetSceneId) {
+      syncBoardGridDom(targetScene);
+    }
+    return;
+  }
   if (message.action === "ruler-sync") {
     if (message.sceneId && Number(message.sceneId) !== Number(state.boardSceneId)) return;
     if (message.active && message.start && message.current) {
@@ -3628,7 +3733,12 @@ function syncBoardGridDom(scene) {
   if (enabledInput) enabledInput.checked = enabled;
   const sizeInput = typeof document !== "undefined" ? document.getElementById?.("boardGridSizeInput") : null;
   if (sizeInput) sizeInput.value = String(Math.max(8, Math.min(256, Math.round(Number(scene.grid_size) || 48))));
-  fitBoardMapImage();
+  const metersInput = typeof document !== "undefined" ? document.getElementById?.("boardGridMetersInput") : null;
+  if (metersInput) metersInput.value = String(getBoardGridMeters(scene));
+  if (typeof fitBoardMapImage === "function" && typeof window !== "undefined" && typeof document !== "undefined" && document.querySelector?.(".board-map-scroll")) {
+    fitBoardMapImage();
+  }
+  refreshBoardRulerOverlay();
 }
 
 async function updateBoardSettings(sceneId, field, value) {
@@ -3636,6 +3746,7 @@ async function updateBoardSettings(sceneId, field, value) {
   if (!scene || state.boardGameMode) return;
   const prevGridEnabled = scene.grid_enabled;
   const prevGridSize = scene.grid_size;
+  const prevGridMeters = scene.grid_meters;
   const prevSnap = scene.snap_to_grid;
   const payload = {};
   if (field === "grid_size") {
@@ -3645,19 +3756,26 @@ async function updateBoardSettings(sceneId, field, value) {
     payload.grid_enabled = 1;
     scene.grid_size = clamped;
     scene.grid_enabled = 1;
+  } else if (field === "grid_meters") {
+    const normalized = getBoardGridMeters({ grid_meters: value });
+    payload.grid_meters = normalized;
+    scene.grid_meters = normalized;
   } else {
     const flag = Number(value) ? 1 : 0;
     payload[field] = flag;
     scene[field] = flag;
   }
   syncBoardGridDom(scene);
+  publishBoardGridSync(scene);
   try {
     await api(`/api/scenes/${sceneId}`, "PUT", payload);
   } catch (error) {
     scene.grid_enabled = prevGridEnabled;
     scene.grid_size = prevGridSize;
+    scene.grid_meters = prevGridMeters;
     scene.snap_to_grid = prevSnap;
     syncBoardGridDom(scene);
+    publishBoardGridSync(scene);
     alert(error.message || "Não foi possível atualizar as configurações da grade.");
   }
 }
@@ -3675,6 +3793,7 @@ async function setBoardGridToTokenSize(sceneId) {
   scene.grid_size = gridSize;
   scene.grid_enabled = 1;
   syncBoardGridDom(scene);
+  publishBoardGridSync(scene);
   try {
     await api(`/api/scenes/${sceneId}`, "PUT", {
       grid_size: gridSize,
@@ -3684,6 +3803,7 @@ async function setBoardGridToTokenSize(sceneId) {
     scene.grid_enabled = prevGridEnabled;
     scene.grid_size = prevGridSize;
     syncBoardGridDom(scene);
+    publishBoardGridSync(scene);
     alert(error.message || "Não foi possível ajustar a grade ao tamanho do token.");
   }
 }
@@ -3853,6 +3973,7 @@ function fitBoardMapImage() {
   stage.style.setProperty("--board-marker-icon-size", `${15 * zoom}px`);
   const zoomLabel = $("boardZoomLabel");
   if (zoomLabel) zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+  refreshBoardStageGridSvg(scene, stageWidth, stageHeight, gridSize);
   refreshBoardRulerOverlay();
 }
 
@@ -3977,8 +4098,9 @@ function moveSelectedBoardTokenByGrid(dx, dy) {
   }
   const width = stage.clientWidth;
   const height = stage.clientHeight;
-  const pixelX = token.x / 100 * width + dx * gridSize;
-  const pixelY = token.y / 100 * height + dy * gridSize;
+  const gridLayout = computeBoardGridLayout(width, height, gridSize, Boolean(state.boardDioramaMode), state.boardDioramaTilt || 54);
+  const pixelX = token.x / 100 * width + dx * gridLayout.cellW;
+  const pixelY = token.y / 100 * height + dy * gridLayout.cellH;
   const next = {
     x: Math.max(0, Math.min(100, pixelX / width * 100)),
     y: Math.max(0, Math.min(100, pixelY / height * 100))
@@ -4316,12 +4438,30 @@ function computeBoardRulerData(scene, start, current, stageWidth, stageHeight) {
   const startPx = { x: (s.xPct / 100) * stageWidth, y: (s.yPct / 100) * stageHeight };
   const endPx = { x: (c.xPct / 100) * stageWidth, y: (c.yPct / 100) * stageHeight };
   const gridStep = getBoardGridStep(scene);
+  const metersPerSquare = getBoardGridMeters(scene);
+  let effStart = startPx;
+  let effEnd = endPx;
+  let effStep = gridStep;
+  if (state.boardDioramaMode && stageWidth > 0 && stageHeight > 0) {
+    const gridLayout = computeBoardGridLayout(stageWidth, stageHeight, gridStep, true, state.boardDioramaTilt || 54);
+    const dxSq = gridLayout.cellW > 0 ? (endPx.x - startPx.x) / gridLayout.cellW : 0;
+    const dySq = gridLayout.cellH > 0 ? (endPx.y - startPx.y) / gridLayout.cellH : 0;
+    effStart = { x: 0, y: 0 };
+    effEnd = { x: dxSq, y: dySq };
+    effStep = 1;
+  }
   if (typeof computeBoardRulerMetrics === "function") {
-    return computeBoardRulerMetrics(startPx, endPx, gridStep, 1.5);
+    const metrics = computeBoardRulerMetrics(effStart, effEnd, effStep, metersPerSquare);
+    return {
+      ...metrics,
+      distancePx: Math.hypot(endPx.x - startPx.x, endPx.y - startPx.y),
+      midX: (startPx.x + endPx.x) / 2,
+      midY: (startPx.y + endPx.y) / 2
+    };
   }
   const distancePx = Math.hypot(endPx.x - startPx.x, endPx.y - startPx.y);
-  const squares = gridStep > 0 ? distancePx / gridStep : 0;
-  const meters = squares * 1.5;
+  const squares = effStep > 0 ? Math.hypot(effEnd.x - effStart.x, effEnd.y - effStart.y) / effStep : 0;
+  const meters = squares * metersPerSquare;
   return {
     distancePx,
     squares,
@@ -4526,6 +4666,14 @@ function applyBoardDioramaVars() {
   if (tiltSlider) {
     tiltSlider.value = String(tilt);
     tiltSlider.title = `Inclinação (${tilt}°)`;
+  }
+  if (stage) {
+    const activeScene = state.scenes.find((entry) => entry.id === state.boardSceneId);
+    const stageW = stage.clientWidth || parseFloat(stage.style?.width) || 0;
+    const stageH = stage.clientHeight || parseFloat(stage.style?.height) || 0;
+    if (activeScene && stageW > 0 && stageH > 0) {
+      refreshBoardStageGridSvg(activeScene, stageW, stageH, getBoardGridStep(activeScene));
+    }
   }
 }
 

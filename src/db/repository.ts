@@ -42,6 +42,7 @@ import {
   normalizeCoordinate,
   normalizeFacingMode,
   normalizeFolderName,
+  normalizeGridMeters,
   normalizeGridSize,
   normalizeId,
   normalizeImageData,
@@ -94,6 +95,7 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
     'map_media_id',
     'grid_enabled',
     'grid_size',
+    'grid_meters',
     'snap_to_grid',
   ]),
   scene_links: new Set(['campaign_id', 'from_scene_id', 'to_scene_id', 'label']),
@@ -790,6 +792,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
           flow_y: s.flowY,
           grid_enabled: s.gridEnabled,
           grid_size: s.gridSize,
+          grid_meters: Number.isFinite(Number(s.gridMeters)) && Number(s.gridMeters) > 0 ? Number(s.gridMeters) : 1,
           snap_to_grid: s.snapToGrid,
           has_map: s.mapImageData ? 1 : 0,
         };
@@ -1883,6 +1886,7 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
           mapImageData: '',
           gridEnabled: 0,
           gridSize: 48,
+          gridMeters: 1,
           snapToGrid: 0,
         })
         .returning({ id: scenes.id });
@@ -2579,6 +2583,7 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
           mapImageData: normalizeImageData(sc.map_image_data || '', 'Imagem do mapa'),
           gridEnabled: normalizeBoolean(sc.grid_enabled ?? 0, 'Ativação da grade'),
           gridSize: normalizeGridSize(sc.grid_size ?? 48),
+          gridMeters: normalizeGridMeters(sc.grid_meters ?? 1),
           snapToGrid: normalizeBoolean(sc.snap_to_grid ?? 0, 'Encaixe na grade'),
         })
         .returning({ id: scenes.id });
@@ -3350,6 +3355,7 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
       if (updates.grid_enabled !== undefined) setPayload.gridEnabled = normalizeBoolean(updates.grid_enabled, 'Ativação da grade');
       if (updates.snap_to_grid !== undefined) setPayload.snapToGrid = normalizeBoolean(updates.snap_to_grid, 'Encaixe na grade');
       if (updates.grid_size !== undefined) setPayload.gridSize = normalizeGridSize(updates.grid_size);
+      if (updates.grid_meters !== undefined) setPayload.gridMeters = normalizeGridMeters(updates.grid_meters);
       await db.update(scenes).set(setPayload).where(eq(scenes.id, recordId));
       const mapUrl =
         setPayload.mapImageData !== undefined

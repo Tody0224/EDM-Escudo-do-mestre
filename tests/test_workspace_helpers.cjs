@@ -68,7 +68,10 @@ const {
   filterSceneMarkerCandidates,
   shouldReplaceMapOnDrop,
   computeMaqueteDiceLayout,
-  buildBoardDiceRollPayload
+  buildBoardDiceRollPayload,
+  normalizeClientGridMeters,
+  formatGridMetersLabel,
+  computeAdaptiveBoardGridMetrics
 } = loadWorkspaceHelpers();
 
 test("computeBoardRulerMetrics calculates grid squares, meters, midpoint, and pt-BR label", () => {
@@ -88,8 +91,8 @@ test("computeBoardRulerMetrics guards zero/invalid inputs cleanly", () => {
 
   const fallbackStep = computeBoardRulerMetrics({ x: 0, y: 0 }, { x: 48, y: 0 }, 0);
   assert.equal(fallbackStep.squares, 1);
-  assert.equal(fallbackStep.meters, 1.5);
-  assert.equal(fallbackStep.label, "1,5 m · 1,0 q");
+  assert.equal(fallbackStep.meters, 1);
+  assert.equal(fallbackStep.label, "1,0 m · 1,0 q");
 });
 
 test("formatTestMetaText builds clean separated attribute/skill and non-default mechanic metadata", () => {
@@ -959,6 +962,31 @@ test("scene marker picker scopes strictly to current map scene, map layer drops 
   assert.equal(singlePayload.dice[0].sides, 20);
   assert.equal(singlePayload.dice[0].value, 15);
   assert.equal(singlePayload.total, 18);
+});
+
+test("grid meters normalization/formatting and adaptive Maquete SVG grid metrics", () => {
+  assert.equal(normalizeClientGridMeters(undefined), 1);
+  assert.equal(normalizeClientGridMeters(""), 1);
+  assert.equal(normalizeClientGridMeters("1,5"), 1.5);
+  assert.equal(normalizeClientGridMeters(0.1), 0.25);
+  assert.equal(normalizeClientGridMeters(250), 100);
+  assert.equal(formatGridMetersLabel(1), "1 m");
+  assert.equal(formatGridMetersLabel("2,5"), "2,5 m");
+
+  const flat = computeAdaptiveBoardGridMetrics(900, 500, 48, false, 54);
+  assert.equal(flat.cellW, 48);
+  assert.equal(flat.cellH, 48);
+  assert.equal(flat.strokeWidth, 1);
+
+  const maqueteLow = computeAdaptiveBoardGridMetrics(900, 500, 48, true, 24);
+  const maqueteHigh = computeAdaptiveBoardGridMetrics(900, 500, 48, true, 72);
+  assert.equal(Math.round(maqueteLow.cols * maqueteLow.cellW), 900);
+  assert.equal(Math.round(maqueteLow.rows * maqueteLow.cellH), 500);
+  assert.equal(maqueteLow.verticalLines.length, maqueteLow.cols - 1);
+  assert.equal(maqueteLow.horizontalLines.length, maqueteLow.rows - 1);
+  assert.equal(maqueteLow.verticalLines.some((l) => l.major), true);
+  assert.ok(maqueteHigh.strokeWidth > maqueteLow.strokeWidth);
+  assert.ok(maqueteHigh.majorStrokeWidth > maqueteHigh.strokeWidth);
 });
 
 

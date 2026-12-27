@@ -207,6 +207,17 @@ export function normalizeGridSize(value: unknown): number {
   return gridSize;
 }
 
+export function normalizeGridMeters(value: unknown): number {
+  if (typeof value === 'boolean' || value === null || value === undefined || value === '') {
+    throw new HttpError(400, 'A metrificação da grade deve ser um número entre 0,25 e 100 metros.');
+  }
+  const normalized = Number(typeof value === 'string' ? value.replace(',', '.').trim() : value);
+  if (!Number.isFinite(normalized) || normalized < 0.25 || normalized > 100) {
+    throw new HttpError(400, 'A metrificação da grade deve ser um número entre 0,25 e 100 metros.');
+  }
+  return Math.round(normalized * 100) / 100;
+}
+
 export function normalizeBoolean(value: unknown, label: string): number {
   if (value === true || value === 1 || value === '1') return 1;
   if (value === false || value === 0 || value === '0') return 0;

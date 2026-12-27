@@ -1,7 +1,7 @@
 // =========================================================================
 // UTILITÁRIOS PUROS DO WORKSPACE E RÉGUA DO TABULEIRO
 // =========================================================================
-function computeBoardRulerMetrics(start, end, gridStepPx, metersPerSquare = 1.5) {
+function computeBoardRulerMetrics(start, end, gridStepPx, metersPerSquare = 1) {
   if (
     !start ||
     !end ||
@@ -28,7 +28,7 @@ function computeBoardRulerMetrics(start, end, gridStepPx, metersPerSquare = 1.5)
   const dy = end.y - start.y;
   const distancePx = Math.hypot(dx, dy);
   const safeStep = Number.isFinite(gridStepPx) && gridStepPx > 0 ? gridStepPx : 48;
-  const safeScale = Number.isFinite(metersPerSquare) && metersPerSquare > 0 ? metersPerSquare : 1.5;
+  const safeScale = Number.isFinite(metersPerSquare) && metersPerSquare > 0 ? metersPerSquare : 1;
   const squares = distancePx / safeStep;
   const meters = squares * safeScale;
   const formatDecimal = (value) => value.toFixed(1).replace(".", ",");
@@ -1078,6 +1078,77 @@ function buildBoardDiceRollPayload(rollResult, rollId = "") {
   };
 }
 
+function normalizeClientGridMeters(value) {
+  if (value === null || value === undefined || value === "" || typeof value === "boolean") return 1;
+  const num = Number(typeof value === "string" ? value.replace(",", ".").trim() : value);
+  if (!Number.isFinite(num) || num <= 0) return 1;
+  return Math.round(Math.max(0.25, Math.min(100, num)) * 100) / 100;
+}
+
+function formatGridMetersLabel(meters) {
+  const safe = normalizeClientGridMeters(meters);
+  return `${String(safe).replace(".", ",")} m`;
+}
+
+function computeAdaptiveBoardGridMetrics(stageWidth, stageHeight, gridStepPx, isDiorama = false, tiltDeg = 54) {
+  const width = Math.max(1, Number(stageWidth) || 1);
+  const height = Math.max(1, Number(stageHeight) || 1);
+  const rawStep = Math.max(8, Number(gridStepPx) || 48);
+  const tilt = clampBoardTilt(tiltDeg);
+
+  let cols;
+  let rows;
+  let cellW;
+  let cellH;
+  if (isDiorama) {
+    // Na maquete 2.5D, ajusta o número de células para fechar inteiro nas bordas do tabuleiro
+    cols = Math.max(2, Math.min(80, Math.round(width / rawStep)));
+    rows = Math.max(2, Math.min(80, Math.round(height / rawStep)));
+    cellW = width / cols;
+    cellH = height / rows;
+  } else {
+    cellW = rawStep;
+    cellH = rawStep;
+    cols = Math.max(1, Math.min(120, Math.floor(width / cellW)));
+    rows = Math.max(1, Math.min(120, Math.floor(height / cellH)));
+  }
+
+  const verticalLines = [];
+  for (let c = 1; c < (isDiorama ? cols : cols + 1); c += 1) {
+    const x = c * cellW;
+    if (x < width - 0.5) {
+      verticalLines.push({ x: Math.round(x * 100) / 100, major: c % 5 === 0 });
+    }
+  }
+  const horizontalLines = [];
+  for (let r = 1; r < (isDiorama ? rows : rows + 1); r += 1) {
+    const y = r * cellH;
+    if (y < height - 0.5) {
+      horizontalLines.push({ y: Math.round(y * 100) / 100, major: r % 5 === 0 });
+    }
+  }
+
+  const strokeWidth = isDiorama
+    ? Math.round(Math.max(1.05, Math.min(1.9, 1.05 + ((tilt - 24) / 48) * 0.7)) * 100) / 100
+    : 1;
+  const majorStrokeWidth = isDiorama
+    ? Math.round((strokeWidth + 0.55) * 100) / 100
+    : 1.25;
+
+  return {
+    width,
+    height,
+    cols,
+    rows,
+    cellW,
+    cellH,
+    strokeWidth,
+    majorStrokeWidth,
+    verticalLines,
+    horizontalLines
+  };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     computeBoardRulerMetrics,
@@ -1135,7 +1206,10 @@ if (typeof module !== "undefined" && module.exports) {
     filterSceneMarkerCandidates,
     shouldReplaceMapOnDrop,
     computeMaqueteDiceLayout,
-    buildBoardDiceRollPayload
+    buildBoardDiceRollPayload,
+    normalizeClientGridMeters,
+    formatGridMetersLabel,
+    computeAdaptiveBoardGridMetrics
   };
 }
 

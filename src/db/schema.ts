@@ -86,6 +86,7 @@ export const scenes = pgTable('scenes', {
   mapImageData: text('map_image_data').notNull().default(''),
   gridEnabled: integer('grid_enabled').notNull().default(0),
   gridSize: integer('grid_size').notNull().default(48),
+  gridMeters: doublePrecision('grid_meters').notNull().default(1),
   snapToGrid: integer('snap_to_grid').notNull().default(0),
 });
 

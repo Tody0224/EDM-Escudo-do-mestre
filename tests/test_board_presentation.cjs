@@ -860,4 +860,64 @@ test("diorama mode, yaw/tilt, ruler, and 3D dice rolls sync silently from master
   assert.equal(master.alerts.length, 0);
 });
 
+test("grid-sync updates game mode scale and ruler uses 1 m default or custom grid_meters", async () => {
+  const master = createBoardContext();
+  const game = createBoardContext();
+  master.state.boardGameMode = false;
+  master.state.scenes = [{ id: 1, campaign_id: 1, title: "Cena 1", grid_enabled: 1, grid_size: 50, grid_meters: 1, snap_to_grid: 1 }];
+  game.state.scenes = [{ id: 1, campaign_id: 1, title: "Cena 1", grid_enabled: 1, grid_size: 48, grid_meters: 1, snap_to_grid: 0 }];
+  master.context.document.removeEventListener = () => {};
+  game.context.document.removeEventListener = () => {};
 
+  // Default 1 m per square
+  const rulerDefault = game.context.computeBoardRulerData(
+    game.state.scenes[0],
+    { xPct: 0, yPct: 0 },
+    { xPct: 10, yPct: 0 },
+    480,
+    270
+  );
+  assert.equal(rulerDefault.label, "1,0 m · 1,0 q");
+
+  // Master publishes custom scale (2.5 m per square)
+  master.state.scenes[0].grid_meters = 2.5;
+  master.context.publishBoardGridSync(master.state.scenes[0]);
+  const gridMsg = master.messages.findLast((m) => m.action === "grid-sync");
+  assert.equal(gridMsg.silent, true);
+  assert.equal(gridMsg.gridMeters, 2.5);
+  assert.equal(gridMsg.gridSize, 50);
+  await game.context.handleBoardPresentation(gridMsg);
+  assert.equal(game.state.scenes[0].grid_meters, 2.5);
+  assert.equal(game.state.scenes[0].grid_size, 50);
+  assert.equal(game.state.scenes[0].snap_to_grid, 1);
+
+  const rulerCustom = game.context.computeBoardRulerData(
+    game.state.scenes[0],
+    { xPct: 0, yPct: 0 },
+    { xPct: 10, yPct: 0 },
+    500,
+    270
+  );
+  assert.equal(rulerCustom.label, "2,5 m · 1,0 q");
+
+  // Adaptive SVG markup builds crisp lines with major accent and whole cells in Maquete mode
+  const svg = master.context.buildBoardStageGridSvgMarkup(900, 500, 48, true, 54);
+  assert.match(svg, /id="boardStageGridSvg"/);
+  assert.match(svg, /class="is-major"/);
+  assert.match(svg, /preserveAspectRatio="none"/);
+
+  // Maquete ruler measures in adapted cells (cols=Math.round(900/48)=19 => 1 col = 100/19 %)
+  game.state.boardDioramaMode = true;
+  game.state.boardDioramaTilt = 54;
+  game.state.scenes[0].grid_size = 48;
+  game.state.scenes[0].grid_meters = 1;
+  const cols = Math.round(900 / 48);
+  const rulerMaquete = game.context.computeBoardRulerData(
+    game.state.scenes[0],
+    { xPct: 0, yPct: 0 },
+    { xPct: 100 / cols, yPct: 0 },
+    900,
+    500
+  );
+  assert.equal(rulerMaquete.label, "1,0 m · 1,0 q");
+});
