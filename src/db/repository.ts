@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
-import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   agents,
   boardMarkers,
   boardProps,
+  boardRolls,
   boardTokens,
   campaignCombats,
   campaignMembers,
@@ -35,11 +36,13 @@ import {
   MAX_STREAMED_VIDEO_BYTES,
   normalizeBoardLayer,
   normalizeBoardOffset,
+  normalizeBoardRollPayload,
   normalizeBoolean,
   normalizeCampaignSystem,
   normalizeCombatParticipantsJson,
   normalizeCombatStatus,
   normalizeCoordinate,
+  normalizeDiceColor,
   normalizeFacingMode,
   normalizeFolderName,
   normalizeGridMeters,
@@ -1178,6 +1181,123 @@ export async function unlinkAgentFromCampaign(rawAgentId: string, user: DbUser) 
     };
   } catch (error) {
     wrapDbError('unlinkAgentFromCampaign', error);
+  }
+}
+
+export async function createCampaignBoardRoll(
+  rawCampaignId: string,
+  body: unknown,
+  user: DbUser,
+) {
+  try {
+    const campaignId = normalizeId(rawCampaignId, 'Campanha');
+    const access = await getCampaignAccess(campaignId, user);
+    const inputObj = isPlainObject(body) ? body : {};
+    const sceneId = inputObj.scene_id !== undefined && inputObj.scene_id !== null && inputObj.scene_id !== ''
+      ? normalizeOptionalId(inputObj.scene_id, 'Cena')
+      : null;
+    if (sceneId !== null) {
+      const [scene] = await db
+        .select({ id: scenes.id })
+        .from(scenes)
+        .where(and(eq(scenes.id, sceneId), eq(scenes.campaignId, campaignId)))
+        .limit(1);
+      if (!scene) {
+        throw new HttpError(400, 'A cena informada não pertence a esta campanha.');
+      }
+    }
+    const normalized = normalizeBoardRollPayload(inputObj, normalizeDiceColor(user.diceColor));
+    const rollerRole: PortalRole = access.isOwner ? 'mestre' : 'player';
+    const rollerName = (user.displayName || user.username || 'Jogador').slice(0, 60);
+    const payload = {
+      ...normalized,
+      sceneId,
+      userId: user.id,
+      rollerName,
+      rollerRole,
+    };
+
+    const [created] = await db
+      .insert(boardRolls)
+      .values({
+        campaignId,
+        sceneId,
+        userId: user.id,
+        rollerName,
+        rollerRole,
+        diceColor: normalized.color,
+        payloadJson: JSON.stringify(payload),
+      })
+      .returning({ id: boardRolls.id });
+
+    // Mantém apenas as últimas 30 rolagens por campanha
+    const older = await db
+      .select({ id: boardRolls.id })
+      .from(boardRolls)
+      .where(eq(boardRolls.campaignId, campaignId))
+      .orderBy(desc(boardRolls.id))
+      .offset(30)
+      .limit(1);
+    if (older[0]) {
+      await db
+        .delete(boardRolls)
+        .where(and(eq(boardRolls.campaignId, campaignId), lt(boardRolls.id, older[0].id + 1)));
+    }
+
+    return {
+      status: 201,
+      data: { id: created.id, roll: { ...payload, dbId: created.id } },
+    };
+  } catch (error) {
+    wrapDbError('createCampaignBoardRoll', error);
+  }
+}
+
+export async function fetchCampaignBoardRolls(
+  rawCampaignId: string,
+  rawSince: unknown,
+  user: DbUser,
+) {
+  try {
+    const campaignId = normalizeId(rawCampaignId, 'Campanha');
+    await getCampaignAccess(campaignId, user);
+    const hasSince = rawSince !== undefined && rawSince !== null && rawSince !== '';
+    if (!hasSince) {
+      const [latest] = await db
+        .select({ id: boardRolls.id })
+        .from(boardRolls)
+        .where(eq(boardRolls.campaignId, campaignId))
+        .orderBy(desc(boardRolls.id))
+        .limit(1);
+      return { status: 200, data: { latestId: latest?.id ?? 0, rolls: [] } };
+    }
+    const sinceId = Math.max(0, normalizeInt(rawSince, 0));
+    const rows = await db
+      .select()
+      .from(boardRolls)
+      .where(and(eq(boardRolls.campaignId, campaignId), gt(boardRolls.id, sinceId)))
+      .orderBy(asc(boardRolls.id))
+      .limit(5);
+    const rolls = rows.map((row) => {
+      try {
+        const parsed = JSON.parse(row.payloadJson) as Record<string, unknown>;
+        return {
+          ...parsed,
+          dbId: row.id,
+          color: row.diceColor,
+          rollerName: row.rollerName,
+          rollerRole: row.rollerRole,
+          userId: row.userId,
+          sceneId: row.sceneId,
+        };
+      } catch {
+        return null;
+      }
+    }).filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+    const latestId = rows.length ? rows[rows.length - 1].id : sinceId;
+    return { status: 200, data: { latestId, rolls } };
+  } catch (error) {
+    wrapDbError('fetchCampaignBoardRolls', error);
   }
 }
 

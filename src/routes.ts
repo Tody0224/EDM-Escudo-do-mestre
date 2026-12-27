@@ -1,8 +1,10 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
+  createCampaignBoardRoll,
   fetchAllDataForUser,
   fetchBoardSceneAssets,
   fetchCampaignBoardAssets,
+  fetchCampaignBoardRolls,
   fetchSceneMedia,
   getBoardBinaryImage,
   getStreamMedia,
@@ -20,6 +22,7 @@ import {
 import {
   createUserWithPassword,
   findUserAuthByUsername,
+  updateUserDiceColor,
   updateUserRole,
   type DbUser,
   type PortalRole,
@@ -42,7 +45,7 @@ import {
   requireAuth as defaultRequireAuth,
   type AuthRequest,
 } from './middleware/auth.ts';
-import { HttpError, MAX_STREAMED_VIDEO_BYTES } from './validation.ts';
+import { HttpError, MAX_STREAMED_VIDEO_BYTES, normalizeDiceColor } from './validation.ts';
 
 export interface MediaStreamPayload {
   mime: string;
@@ -75,12 +78,15 @@ export interface ApiDependencies {
     role: PortalRole;
   }) => Promise<DbUser>;
   updateUserRole: (userId: number, role: PortalRole) => Promise<DbUser>;
+  updateUserDiceColor: (userId: number, diceColor: string) => Promise<DbUser>;
   fetchAllDataForUser: (user: DbUser, viewAs?: PortalRole) => Promise<unknown>;
   previewCampaignByInviteCode: (rawCode: unknown, user: DbUser) => Promise<ApiResult>;
   joinCampaignByInviteCode: (rawCode: unknown, user: DbUser, rawAgentId?: unknown) => Promise<ApiResult>;
   rotateCampaignInviteCode: (rawCampaignId: string, user: DbUser) => Promise<ApiResult>;
   linkAgentToCampaign: (rawAgentId: string, rawCampaignId: unknown, user: DbUser) => Promise<ApiResult>;
   unlinkAgentFromCampaign: (rawAgentId: string, user: DbUser) => Promise<ApiResult>;
+  createCampaignBoardRoll: (rawCampaignId: string, body: unknown, user: DbUser) => Promise<ApiResult>;
+  fetchCampaignBoardRolls: (rawCampaignId: string, rawSince: unknown, user: DbUser) => Promise<ApiResult>;
   fetchSceneMedia: (rawMediaId: string, user: DbUser) => Promise<ApiResult>;
   fetchBoardSceneAssets: (rawSceneId: string, user: DbUser) => Promise<ApiResult>;
   fetchCampaignBoardAssets: (rawCampaignId: string, user: DbUser) => Promise<ApiResult>;
@@ -118,12 +124,15 @@ const DEFAULT_DEPS: ApiDependencies = {
   findUserAuthByUsername,
   createUserWithPassword,
   updateUserRole,
+  updateUserDiceColor,
   fetchAllDataForUser,
   previewCampaignByInviteCode,
   joinCampaignByInviteCode,
   rotateCampaignInviteCode,
   linkAgentToCampaign,
   unlinkAgentFromCampaign,
+  createCampaignBoardRoll,
+  fetchCampaignBoardRolls,
   fetchSceneMedia,
   fetchBoardSceneAssets,
   fetchCampaignBoardAssets,
@@ -482,6 +491,17 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
     }),
   );
 
+  router.post(
+    '/auth/dice_color',
+    requireJsonBody,
+    wrap(async (req) => {
+      const body = req.body as Record<string, unknown>;
+      const diceColor = normalizeDiceColor(body.dice_color ?? body.diceColor);
+      const user = await deps.updateUserDiceColor(req.dbUser!.id, diceColor);
+      return { status: 200, data: { user } };
+    }),
+  );
+
   router.get(
     '/data',
     wrap(async (req) => {
@@ -519,6 +539,17 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
   router.post(
     '/agents/:id/unlink_campaign',
     wrap((req) => deps.unlinkAgentFromCampaign(String(req.params.id), req.dbUser!)),
+  );
+
+  router.post(
+    '/campaigns/:id/rolls',
+    requireJsonBody,
+    wrap((req) => deps.createCampaignBoardRoll(String(req.params.id), req.body, req.dbUser!)),
+  );
+
+  router.get(
+    '/campaigns/:id/rolls',
+    wrap((req) => deps.fetchCampaignBoardRolls(String(req.params.id), req.query.since, req.dbUser!)),
   );
 
   router.get(

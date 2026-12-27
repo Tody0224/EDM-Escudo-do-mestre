@@ -12,6 +12,7 @@ export interface DbUser {
   email: string;
   displayName: string;
   role: PortalRole;
+  diceColor: string;
 }
 
 export interface UserWithPassword {
@@ -32,6 +33,7 @@ function toDbUser(row: typeof users.$inferSelect): DbUser {
     email: row.email,
     displayName: row.displayName || username,
     role: normalizeRole(row.role),
+    diceColor: /^#[0-9a-f]{6}$/i.test(row.diceColor || '') ? row.diceColor.toLowerCase() : '#38bdf8',
   };
 }
 
@@ -112,5 +114,25 @@ export async function updateUserRole(userId: number, role: PortalRole): Promise<
     if (error instanceof HttpError) throw error;
     console.error('Database user role update failed:', error);
     throw new Error('Falha ao atualizar o papel de acesso.', { cause: error });
+  }
+}
+
+export async function updateUserDiceColor(userId: number, diceColor: string): Promise<DbUser> {
+  try {
+    const clean = /^#[0-9a-f]{6}$/i.test(diceColor || '') ? diceColor.toLowerCase() : '#38bdf8';
+    const result = await db
+      .update(users)
+      .set({ diceColor: clean })
+      .where(eq(users.id, userId))
+      .returning();
+    const row = result[0];
+    if (!row) {
+      throw new HttpError(404, 'Usuário não encontrado.');
+    }
+    return toDbUser(row);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error('Database user dice color update failed:', error);
+    throw new Error('Falha ao salvar a cor dos dados.', { cause: error });
   }
 }

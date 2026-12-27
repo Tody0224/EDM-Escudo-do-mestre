@@ -7,6 +7,7 @@ export interface AuthUser {
   email: string;
   displayName: string;
   role: PortalRole;
+  diceColor?: string;
 }
 
 type AuthListener = (user: AuthUser | null, token: string) => void;

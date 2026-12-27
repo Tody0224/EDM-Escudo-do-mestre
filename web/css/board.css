@@ -647,6 +647,7 @@ body.theme-medo .board-branch-target-btn em {
 }
 
 .board-map-main {
+  position: relative;
   display: flex;
   flex: 1 1 0;
   min-width: 0;
@@ -1316,6 +1317,7 @@ body.theme-medo .board-map-ground.is-diorama {
   overflow: visible;
   cursor: grab;
   touch-action: none;
+  pointer-events: auto;
   transform: translate(-50%, -50%);
   transform-origin: 50% 50%;
   user-select: none;
@@ -1644,22 +1646,27 @@ body.theme-medo .board-map-ground.is-diorama {
   box-shadow:
     0 0 0 2.5px #f5ebd6,
     0 8px 18px rgba(0, 0, 0, 0.56);
-  transform-origin: 50% 50%;
+  transform-origin: 50% 100%;
   transform-style: preserve-3d;
+  backface-visibility: visible;
   transform:
-    translate(-50%, -50%)
+    translate(-50%, -100%)
     rotateZ(var(--board-standee-yaw, 0deg))
-    rotateX(var(--board-standee-pitch, -54deg));
+    rotateX(var(--board-standee-pitch, -54deg))
+    translateZ(2px);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 .board-map-stage.is-diorama .board-prop {
-  transform-origin: 50% 50%;
+  transform-origin: 50% 100%;
   transform-style: preserve-3d;
+  backface-visibility: visible;
+  pointer-events: auto;
   transform:
-    translate(-50%, -50%)
+    translate(-50%, -100%)
     rotateZ(var(--board-standee-yaw, 0deg))
-    rotateX(var(--board-standee-pitch, -54deg));
+    rotateX(var(--board-standee-pitch, -54deg))
+    translateZ(2px);
   transition: transform 0.2s ease;
 }
 
@@ -1669,13 +1676,13 @@ body.theme-medo .board-map-ground.is-diorama {
   content: "";
   position: absolute;
   left: 50%;
-  bottom: -4px;
+  bottom: 0;
   width: 82%;
   height: 14px;
   border-radius: 50%;
   background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0.18) 58%, transparent 78%);
   transform-origin: 50% 50%;
-  transform: translate(-50%, 50%) rotateX(var(--board-diorama-tilt, 54deg));
+  transform: translate(-50%, 50%) rotateX(var(--board-diorama-tilt, 54deg)) translateZ(-2px);
   pointer-events: none;
   z-index: -1;
 }
@@ -1686,17 +1693,19 @@ body.theme-medo .board-map-ground.is-diorama {
     0 0 0 5.5px #f5ebd6,
     0 12px 24px rgba(0, 0, 0, 0.68);
   transform:
-    translate(-50%, -50%)
+    translate(-50%, -100%)
     rotateZ(var(--board-standee-yaw, 0deg))
     rotateX(var(--board-standee-pitch, -54deg))
+    translateZ(4px)
     scale(1.06);
 }
 
 .board-map-stage.is-diorama .board-prop.selected {
   transform:
-    translate(-50%, -50%)
+    translate(-50%, -100%)
     rotateZ(var(--board-standee-yaw, 0deg))
-    rotateX(var(--board-standee-pitch, -54deg));
+    rotateX(var(--board-standee-pitch, -54deg))
+    translateZ(4px);
 }
 
 .board-map-stage.is-diorama .board-token small {
@@ -1713,12 +1722,14 @@ body.theme-medo .board-map-ground.is-diorama {
   box-shadow:
     0 0 0 2px #f5ebd6,
     0 6px 14px rgba(0, 0, 0, 0.56);
-  transform-origin: 50% 50%;
+  transform-origin: 50% 100%;
   transform-style: preserve-3d;
+  backface-visibility: visible;
   transform:
-    translate(-50%, -50%)
+    translate(-50%, -100%)
     rotateZ(var(--board-standee-yaw, 0deg))
-    rotateX(var(--board-standee-pitch, -54deg));
+    rotateX(var(--board-standee-pitch, -54deg))
+    translateZ(2px);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -4535,6 +4546,8 @@ body.theme-medo .board-assets-tab-count {
   inset: 0;
   z-index: 1500;
   pointer-events: none;
+  overflow: hidden;
+  perspective: 960px;
   transform-style: preserve-3d;
 }
 
@@ -4682,47 +4695,79 @@ body.theme-medo .board-assets-tab-count {
 
 .board-3d-die-val {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 20px;
+  font-size: 19px;
   line-height: 1;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  text-shadow: none;
 }
 
 .board-3d-die-kind {
   font-size: 9px;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1;
-  margin-top: 2px;
+  margin-top: 3px;
   letter-spacing: 0.04em;
-  opacity: 0.78;
+  opacity: 0.82;
 }
 
 .board-3d-die-anchor.is-dropping .board-3d-die {
-  animation: boardDieDrop 0.95s cubic-bezier(0.22, 0.85, 0.34, 1) var(--die-delay, 0ms) both;
+  animation: boardDieThrow var(--die-dur, 1.15s) cubic-bezier(0.2, 0.78, 0.28, 1) var(--die-delay, 0ms) both;
 }
 
 .board-3d-die-anchor.is-dropping .board-3d-die-shadow {
-  animation: boardDieShadowDrop 0.95s cubic-bezier(0.22, 0.85, 0.34, 1) var(--die-delay, 0ms) both;
+  animation: boardDieShadowThrow var(--die-dur, 1.15s) cubic-bezier(0.2, 0.78, 0.28, 1) var(--die-delay, 0ms) both;
 }
 
-@keyframes boardDieDrop {
+.board-3d-die-anchor.is-settled .board-3d-die .board-3d-die-face.is-top {
+  animation: boardDieSettleFlash 0.34s ease-out both;
+}
+
+@keyframes boardDieThrow {
   0% {
     opacity: 0;
-    transform: translate3d(-44px, -34px, 210px) rotateX(480deg) rotateY(320deg) rotateZ(-190deg) scale(1.1);
+    transform:
+      translate3d(var(--die-start-x, -120px), var(--die-start-y, -110px), var(--die-start-z, 260px))
+      rotateX(var(--die-spin-x, 720deg))
+      rotateY(var(--die-spin-y, 540deg))
+      rotateZ(var(--die-spin-z, -360deg))
+      scale(1.16);
   }
-  18% {
+  10% {
     opacity: 1;
   }
-  58% {
-    transform: translate3d(8px, 6px, 24px) rotateX(40deg) rotateY(-30deg) rotateZ(calc(var(--die-rot-z, 0deg) + 28deg)) scale(1);
+  44% {
+    transform:
+      translate3d(var(--die-bounce-x, 18px), var(--die-bounce-y, 14px), 24px)
+      rotateX(160deg)
+      rotateY(-130deg)
+      rotateZ(calc(var(--die-rot-z, 0deg) + 84deg))
+      scale(1);
   }
-  74% {
-    transform: translate3d(3px, 2px, 66px) rotateX(-16deg) rotateY(14deg) rotateZ(calc(var(--die-rot-z, 0deg) - 10deg)) scale(1);
+  60% {
+    transform:
+      translate3d(calc(var(--die-bounce-x, 18px) * 0.52), calc(var(--die-bounce-y, 14px) * 0.52), 82px)
+      rotateX(-46deg)
+      rotateY(38deg)
+      rotateZ(calc(var(--die-rot-z, 0deg) - 24deg))
+      scale(1.02);
   }
-  88% {
-    transform: translate3d(0, 0, 24px) rotateX(6deg) rotateY(-6deg) rotateZ(calc(var(--die-rot-z, 0deg) + 3deg)) scale(1);
+  75% {
+    transform:
+      translate3d(calc(var(--die-bounce-x, 18px) * 0.18), calc(var(--die-bounce-y, 14px) * 0.18), 24px)
+      rotateX(14deg)
+      rotateY(-10deg)
+      rotateZ(calc(var(--die-rot-z, 0deg) + 9deg))
+      scale(1);
+  }
+  86% {
+    transform:
+      translate3d(0, 0, 44px)
+      rotateX(-5deg)
+      rotateY(4deg)
+      rotateZ(calc(var(--die-rot-z, 0deg) - 2deg))
+      scale(1);
   }
   94% {
-    transform: translate3d(0, 0, 34px) rotateX(0deg) rotateY(0deg) rotateZ(var(--die-rot-z, 0deg)) scale(1);
+    transform: translate3d(0, 0, 24px) rotateX(0deg) rotateY(0deg) rotateZ(var(--die-rot-z, 0deg)) scale(1.03);
   }
   100% {
     opacity: 1;
@@ -4730,23 +4775,183 @@ body.theme-medo .board-assets-tab-count {
   }
 }
 
-@keyframes boardDieShadowDrop {
+@keyframes boardDieShadowThrow {
   0% {
     opacity: 0;
-    transform: translate3d(-24px, -18px, 1px) scale(2.1);
+    transform: translate3d(calc(var(--die-start-x, -120px) * 0.55), calc(var(--die-start-y, -110px) * 0.55), 1px) scale(2.4);
   }
-  58% {
+  44% {
+    opacity: 0.78;
+    transform: translate3d(var(--die-bounce-x, 18px), var(--die-bounce-y, 14px), 1px) scale(1.02);
+  }
+  60% {
+    opacity: 0.34;
+    transform: translate3d(calc(var(--die-bounce-x, 18px) * 0.52), calc(var(--die-bounce-y, 14px) * 0.52), 1px) scale(1.56);
+  }
+  75% {
     opacity: 0.72;
-    transform: translate3d(6px, 5px, 1px) scale(1.04);
+    transform: translate3d(calc(var(--die-bounce-x, 18px) * 0.18), calc(var(--die-bounce-y, 14px) * 0.18), 1px) scale(1.04);
   }
-  74% {
-    opacity: 0.36;
-    transform: translate3d(2px, 1px, 1px) scale(1.45);
+  86% {
+    opacity: 0.48;
+    transform: translate3d(0, 0, 1px) scale(1.26);
   }
   100% {
     opacity: 0.68;
     transform: translate3d(0, 0, 1px) scale(1.08);
   }
+}
+
+@keyframes boardDieSettleFlash {
+  0% {
+    filter: brightness(1.42);
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+
+.dice-color-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.dice-color-picker.is-compact {
+  margin-bottom: 8px;
+}
+
+.dice-color-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--board-glass-muted, var(--text-muted, #94a3b8));
+}
+
+.dice-color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dice-color-swatch {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  background: var(--swatch-color, #38bdf8);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.dice-color-swatch:hover {
+  transform: scale(1.14);
+}
+
+.dice-color-swatch.is-active {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35), 0 0 10px var(--swatch-color, #38bdf8);
+  transform: scale(1.12);
+}
+
+.dice-color-custom {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.42);
+  background: conic-gradient(#ef4444, #f59e0b, #10b981, #38bdf8, #a855f7, #ec4899, #ef4444);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.dice-color-custom:hover {
+  transform: scale(1.14);
+  border-color: #ffffff;
+}
+
+.dice-color-custom input[type="color"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.board-player-dice-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.board-player-dice-section .dice-color-picker {
+  margin-top: 0;
+}
+
+.board-player-dice-section .board-quick-dice-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.board-player-dice-section .board-quick-dice-row button {
+  padding: 4px 0;
+  font-size: 11px;
+  text-align: center;
+}
+
+.board-quick-dice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.board-quick-dice-row button {
+  flex: 1 1 0;
+  min-width: 34px;
+  min-height: 28px;
+  padding: 0 4px;
+  border-radius: 6px;
+  border: 1px solid var(--board-glass-border, rgba(255, 255, 255, 0.16));
+  background: var(--board-glass-btn, rgba(255, 255, 255, 0.06));
+  color: var(--board-glass-text, #f1f5f9);
+  font-size: 11px;
+  font-weight: 700;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  cursor: pointer;
+}
+
+.board-quick-dice-row button:hover {
+  background: var(--board-glass-btn-hover, rgba(255, 255, 255, 0.14));
+}
+
+.board-stage-dice-roller {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.board-stage-dice-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.65);
 }
 
 .board-stage-dice-summary {

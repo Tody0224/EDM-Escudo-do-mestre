@@ -30,6 +30,10 @@ let boardRulerSyncTimer = null;
 let boardDioramaSyncTimer = null;
 let boardRenderedDiceRollId = null;
 let boardStageDiceTimer = null;
+let boardDiceRollTimers = [];
+let boardRollPollTimer = null;
+let boardRollPollInFlight = false;
+const boardSeenRollIds = new Set();
 
 function boardIsPlayerView() {
   return typeof isPlayerView === "function" ? isPlayerView() : false;
@@ -1356,8 +1360,12 @@ function renderSceneBoard(scene) {
                 <label>Perícia<select id="boardSkillDie" onchange="state.boardDice.skill = Number(this.value)">${renderBoardDieOptions(state.boardDice.skill)}</select></label>
                 <label>DT<input id="boardTargetDt" type="number" min="0" max="999" value="${esc(state.boardDice.target)}" oninput="state.boardDice.target = this.value" /></label>
               </div>
+              <div class="board-quick-dice-row" aria-label="Rolagem rápida de um dado">
+                ${[4, 6, 8, 10, 12, 20].map((s) => `<button type="button" onclick="executeBoardQuickDie(${s})">d${s}</button>`).join("")}
+              </div>
+              ${typeof renderDiceColorPickerHtml === "function" ? renderDiceColorPickerHtml(true) : ""}
               <button class="primary board-wide-button" onclick="executeBoardRoll()" ${state.boardRolling ? "disabled" : ""}>
-                ${state.boardRolling ? "Rolando..." : "🎲 Rolar"}
+                ${state.boardRolling ? "Rolando..." : "🎲 Rolar no mapa"}
               </button>
               <div class="board-roll-result ${state.boardRolling ? "rolling" : ""}" aria-live="polite">
                 ${state.boardRolling
@@ -1410,10 +1418,10 @@ function renderSceneBoard(scene) {
                 ${props.map((prop) => renderBoardProp(prop, tokens)).join("")}
                 ${markers.map((marker) => renderBoardMarker(marker)).join("")}
                 ${renderBoardRulerOverlay(scene)}
-                ${renderBoardStageDiceLayer()}
               </div>
             </div>
           </div>
+          ${renderBoardStageDiceLayer()}
           <div class="board-map-controls">
             <div class="board-zoom-controls" role="group" aria-label="Controles de visualização do mapa">
               <button type="button" onclick="zoomBoardMap(-0.1)" aria-label="Diminuir zoom" title="Diminuir zoom (−10%)">−</button>
@@ -2983,7 +2991,9 @@ function sendBoardPresentation(action, extra = {}, { optionalReceiver = false } 
 }
 
 function sendBoardSilentSync(action, extra = {}) {
-  if (typeof boardSyncChannel === "undefined" || !boardSyncChannel || state.boardGameMode || !state.activeCampaignId) return;
+  const allowFromGameMode = action === "dice-roll" || action === "dice-clear";
+  if (typeof boardSyncChannel === "undefined" || !boardSyncChannel || !state.activeCampaignId) return;
+  if (state.boardGameMode && !allowFromGameMode) return;
   boardSyncChannel.postMessage({
     type: "presentation",
     campaignId: state.activeCampaignId,
@@ -3612,7 +3622,8 @@ async function handleBoardPresentation(message) {
   }
   if (message.action === "dice-roll") {
     if (message.roll && typeof message.roll === "object") {
-      showBoardStageDicePayload(message.roll, false);
+      if (message.roll.rollId && boardSeenRollIds.has(message.roll.rollId)) return;
+      showBoardStageDicePayload(message.roll, false, false);
     }
     return;
   }
@@ -4247,42 +4258,74 @@ function openBoardMarkerTarget(markerId) {
 function renderBoardRollResult() {
   if (!state.boardRoll) return `<span class="board-roll-hint">O resultado aparecerá aqui.</span>`;
   const result = state.boardRoll;
+  const diceChips = Array.isArray(result.rolls)
+    ? result.rolls.map((die) => `<span class="board-roll-chip ${die.cancelled ? "cancelled" : ""}">${die.val}</span>`).join("")
+    : Array.isArray(result.results)
+      ? result.results.map((val) => `<span class="board-roll-chip">${val}</span>`).join("")
+      : "";
+  const statusLabel = result.dtStatus
+    || (result.isCrit ? "Crítico!" : result.isFumble ? "Falha crítica!" : result.title || "Rolagem concluída");
   return `
     <div class="board-roll-total">${result.total}</div>
-    <div class="board-roll-dice">
-      ${result.rolls.map((die) => `<span class="board-roll-chip ${die.cancelled ? "cancelled" : ""}">${die.val}</span>`).join("")}
-    </div>
-    <strong class="board-roll-status">${esc(result.dtStatus || "Rolagem concluída")}</strong>
+    <div class="board-roll-dice">${diceChips}</div>
+    <strong class="board-roll-status">${esc(statusLabel)}</strong>
   `;
 }
 
 function executeBoardRoll() {
-  const attrDie = Number($("boardAttrDie").value);
-  const skillDie = Number($("boardSkillDie").value);
-  const targetDt = Number($("boardTargetDt").value) || 0;
-  state.boardRolling = true;
-  state.boardRoll = null;
-  renderBoardWorkspace();
-  window.setTimeout(() => {
-    const result = computeDualRollOutcome(
-      attrDie,
-      skillDie,
-      0,
-      0,
-      targetDt,
-      `Tabuleiro · d${attrDie} + d${skillDie}`
-    );
-    state.boardRolling = false;
-    state.boardRoll = result;
-    state.lastRoll = result;
-    state.rollHistory.unshift(result);
-    if (state.rollHistory.length > 15) state.rollHistory.pop();
-    if (state.viewMode === "board" && state.boardMode === "map") {
-      triggerBoardStageDiceRoll(result);
-      renderBoardWorkspace();
-    }
-    renderDicePanel();
-  }, 650);
+  const attrDie = Number($("boardAttrDie")?.value) || 6;
+  const skillDie = Number($("boardSkillDie")?.value) || 6;
+  const targetDt = Number($("boardTargetDt")?.value) || 0;
+  const result = computeDualRollOutcome(
+    attrDie,
+    skillDie,
+    0,
+    0,
+    targetDt,
+    `Tabuleiro · d${attrDie} + d${skillDie}`
+  );
+  state.boardRolling = false;
+  state.boardRoll = result;
+  state.lastRoll = result;
+  state.rollHistory.unshift(result);
+  if (state.rollHistory.length > 15) state.rollHistory.pop();
+  if (state.viewMode === "board" && state.boardMode === "map") {
+    triggerBoardStageDiceRoll(result);
+  }
+  const resultBox = typeof document !== "undefined" ? document.querySelector?.(".board-dice-card .board-roll-result") : null;
+  if (resultBox) {
+    resultBox.classList.remove("rolling");
+    resultBox.innerHTML = renderBoardRollResult();
+  }
+  if (typeof renderDicePanel === "function") renderDicePanel();
+}
+
+function executeBoardQuickDie(sides) {
+  const dieSides = Math.max(2, Math.min(100, Math.round(Number(sides) || 20)));
+  const rolled = typeof rollDie === "function" ? rollDie(dieSides) : (Math.floor(Math.random() * dieSides) + 1);
+  const result = {
+    type: "single",
+    title: `1d${dieSides}`,
+    total: rolled,
+    results: [rolled],
+    mod: 0,
+    isCrit: dieSides === 20 && rolled === 20,
+    isFumble: dieSides === 20 && rolled === 1
+  };
+  state.boardRolling = false;
+  state.boardRoll = result;
+  state.lastRoll = result;
+  state.rollHistory.unshift(result);
+  if (state.rollHistory.length > 15) state.rollHistory.pop();
+  if (state.viewMode === "board" && state.boardMode === "map") {
+    triggerBoardStageDiceRoll(result);
+  }
+  const resultBox = typeof document !== "undefined" ? document.querySelector?.(".board-dice-card .board-roll-result") : null;
+  if (resultBox) {
+    resultBox.classList.remove("rolling");
+    resultBox.innerHTML = renderBoardRollResult();
+  }
+  if (typeof renderDicePanel === "function") renderDicePanel();
 }
 
 window.addEventListener("pagehide", () => {
@@ -4359,7 +4402,13 @@ window.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("contextmenu", (event) => {
-  if (state.boardGameMode) event.preventDefault();
+  if (state.boardGameMode) {
+    event.preventDefault();
+    return;
+  }
+  if (state.viewMode === "board" && state.boardMode === "map" && event.target?.closest?.(".board-prop, .board-token, .board-marker")) {
+    event.preventDefault();
+  }
 });
 
 function renderBoardPlayerDrawer(scene) {
@@ -4388,6 +4437,12 @@ function renderBoardPlayerDrawer(scene) {
             `;
           }).join("")}
           <small class="board-muted" style="display:block; margin-top:6px;">Arraste seu token no mapa para reposicioná-lo.</small>
+          <div class="board-player-dice-section" aria-label="Rolagem rápida do jogador">
+            ${typeof renderDiceColorPickerHtml === "function" ? renderDiceColorPickerHtml(true) : ""}
+            <div class="board-quick-dice-row" aria-label="Dados rápidos">
+              ${[4, 6, 8, 10, 12, 20].map((sides) => `<button type="button" data-board-quick-die="${sides}" onclick="executeBoardQuickDie(${sides})">d${sides}</button>`).join("")}
+            </div>
+          </div>
         </div>
       ` : ""}
     </div>
@@ -4712,6 +4767,58 @@ function resetBoardDioramaCamera() {
   publishBoardDioramaSync(true);
 }
 
+function clearBoardDiceRollTimers() {
+  if (typeof window !== "undefined") {
+    boardDiceRollTimers.forEach((id) => {
+      window.clearTimeout?.(id);
+      window.clearInterval?.(id);
+    });
+  }
+  boardDiceRollTimers = [];
+}
+
+function getBoardDiceColorStyle(hex) {
+  if (!hex) return "";
+  if (typeof buildDiceColorPalette === "function") {
+    const p = buildDiceColorPalette(hex);
+    return `--die-face-bg:${p.faceBg};--die-face-side:${p.faceSide};--die-face-border:${p.border};--die-face-text:${p.text};--die-glow:${p.glow};`;
+  }
+  return `--die-face-bg:${hex};`;
+}
+
+function startBoardDiceTumbleNumbers(layerEl, roll) {
+  clearBoardDiceRollTimers();
+  if (!layerEl || !roll || !Array.isArray(roll.dice) || typeof window === "undefined" || typeof window.setInterval !== "function") {
+    return;
+  }
+  const anchors = layerEl.querySelectorAll?.(".board-3d-die-anchor") || [];
+  roll.dice.forEach((die, idx) => {
+    const anchor = anchors[idx];
+    if (!anchor) return;
+    const valEl = anchor.querySelector?.(".board-3d-die-val");
+    const backEl = anchor.querySelector?.(".board-3d-die-face.is-back span");
+    const sides = Math.max(2, Number(die.sides) || 6);
+    const finalVal = String(die.value);
+    const physics = typeof computeDiceThrowPhysics === "function"
+      ? computeDiceThrowPhysics(idx, roll.dice.length, roll.seed || 42)
+      : { delayMs: idx * 85, durationMs: 1120 };
+    const settleAt = physics.delayMs + Math.round(physics.durationMs * 0.88);
+    const tick = window.setInterval(() => {
+      const randFace = String(Math.floor(Math.random() * sides) + 1);
+      if (valEl) valEl.textContent = randFace;
+      if (backEl) backEl.textContent = randFace;
+    }, 65);
+    boardDiceRollTimers.push(tick);
+    const stopTimer = window.setTimeout(() => {
+      window.clearInterval?.(tick);
+      if (valEl) valEl.textContent = finalVal;
+      if (backEl) backEl.textContent = finalVal;
+      anchor.classList?.add("is-settled");
+    }, settleAt);
+    boardDiceRollTimers.push(stopTimer);
+  });
+}
+
 function renderBoardStageDiceLayer() {
   const roll = state.boardActiveDiceRoll;
   if (!roll || !Array.isArray(roll.dice) || !roll.dice.length) {
@@ -4722,20 +4829,39 @@ function renderBoardStageDiceLayer() {
   const layout = typeof computeMaqueteDiceLayout === "function"
     ? computeMaqueteDiceLayout(roll.dice.length)
     : roll.dice.map((_, i) => ({ xPct: 44 + i * 10, yPct: 50, rotZ: i % 2 ? 10 : -10 }));
+  const rollerColor = roll.color && /^#[0-9a-f]{6}$/i.test(roll.color) ? roll.color.toLowerCase() : "";
+  const customStyle = getBoardDiceColorStyle(rollerColor);
   const diceHtml = roll.dice.map((die, idx) => {
     const slot = layout[idx] || { xPct: 50, yPct: 50, rotZ: 0 };
     const roleClass = `is-${die.role || "single"}`;
     const stateClass = die.cancelled ? "is-cancelled" : roll.isCrit ? "is-crit" : roll.isFumble ? "is-fumble" : "";
-    const delayMs = idx * 95;
+    const physics = typeof computeDiceThrowPhysics === "function"
+      ? computeDiceThrowPhysics(idx, roll.dice.length, roll.seed || 42)
+      : { startX: -110, startY: -100, startZ: 250, bounceX: 16, bounceY: 14, spinX: 620, spinY: 420, spinZ: -280, delayMs: idx * 85, durationMs: 1150 };
     const sidesLabel = `d${Number(die.sides) || 6}`;
     const valueLabel = esc(String(die.value));
+    const anchorStyle = [
+      `left:${slot.xPct}%`,
+      `top:${slot.yPct}%`,
+      `--die-rot-z:${slot.rotZ}deg`,
+      `--die-delay:${physics.delayMs}ms`,
+      `--die-dur:${physics.durationMs}ms`,
+      `--die-start-x:${physics.startX}px`,
+      `--die-start-y:${physics.startY}px`,
+      `--die-start-z:${physics.startZ}px`,
+      `--die-bounce-x:${physics.bounceX}px`,
+      `--die-bounce-y:${physics.bounceY}px`,
+      `--die-spin-x:${physics.spinX}deg`,
+      `--die-spin-y:${physics.spinY}deg`,
+      `--die-spin-z:${physics.spinZ}deg`
+    ].join(";") + ";";
     return `
       <div
-        class="board-3d-die-anchor ${animate ? "is-dropping" : ""}"
-        style="left:${slot.xPct}%;top:${slot.yPct}%;--die-rot-z:${slot.rotZ}deg;--die-delay:${delayMs}ms;"
+        class="board-3d-die-anchor ${animate ? "is-dropping" : "is-settled"}"
+        style="${anchorStyle}"
       >
         <div class="board-3d-die-shadow" aria-hidden="true"></div>
-        <div class="board-3d-die ${roleClass} ${stateClass}" title="${esc(`${sidesLabel}: ${die.value}`)}">
+        <div class="board-3d-die ${roleClass} ${stateClass}" ${customStyle ? `style="${customStyle}"` : ""} title="${esc(`${sidesLabel}: ${die.value}`)}">
           <div class="board-3d-die-face is-top">
             <span class="board-3d-die-val">${valueLabel}</span>
             <small class="board-3d-die-kind">${esc(sidesLabel)}</small>
@@ -4750,11 +4876,15 @@ function renderBoardStageDiceLayer() {
     `;
   }).join("");
   const badgeTone = roll.isCrit ? "is-crit" : roll.isFumble ? "is-fumble" : "";
+  const rollerBadge = roll.rollerName
+    ? `<span class="board-stage-dice-roller"><span class="board-stage-dice-dot" style="background:${esc(rollerColor || "#38bdf8")};"></span>${esc(roll.rollerName)}</span>`
+    : "";
   return `
     <div id="boardStageDiceLayer" class="board-stage-dice-layer" data-roll-id="${esc(roll.rollId)}" aria-live="polite">
       ${diceHtml}
       <div class="board-stage-dice-summary ${badgeTone} ${animate ? "is-appearing" : ""}" onpointerdown="event.stopPropagation()">
         <strong class="board-stage-dice-total">${esc(String(roll.total))}</strong>
+        ${rollerBadge}
         <span class="board-stage-dice-meta">${esc(roll.dtStatus || roll.title)}</span>
         <button type="button" class="board-stage-dice-close" onclick="clearBoardStageDice()" aria-label="Limpar dados do tabuleiro" title="Limpar dados">×</button>
       </div>
@@ -4762,12 +4892,22 @@ function renderBoardStageDiceLayer() {
   `;
 }
 
-function showBoardStageDicePayload(payload, broadcast = true) {
+function rememberBoardRollId(rollId) {
+  if (!rollId) return;
+  boardSeenRollIds.add(rollId);
+  if (boardSeenRollIds.size > 60) {
+    const first = boardSeenRollIds.values().next().value;
+    if (first) boardSeenRollIds.delete(first);
+  }
+}
+
+function showBoardStageDicePayload(payload, broadcast = true, persistRemote = false) {
   if (!payload || !Array.isArray(payload.dice) || !payload.dice.length) return;
   if (boardStageDiceTimer && typeof window !== "undefined") {
     window.clearTimeout?.(boardStageDiceTimer);
     boardStageDiceTimer = null;
   }
+  rememberBoardRollId(payload.rollId);
   state.boardActiveDiceRoll = payload;
   boardRenderedDiceRollId = null;
   const layer = typeof document !== "undefined" ? document.getElementById?.("boardStageDiceLayer") : null;
@@ -4776,11 +4916,27 @@ function showBoardStageDicePayload(payload, broadcast = true) {
     if (temp) {
       temp.innerHTML = renderBoardStageDiceLayer();
       const nextLayer = temp.firstElementChild;
-      if (nextLayer && layer.replaceWith) layer.replaceWith(nextLayer);
+      if (nextLayer && layer.replaceWith) {
+        layer.replaceWith(nextLayer);
+        startBoardDiceTumbleNumbers(nextLayer, payload);
+      }
     }
   }
   if (broadcast) {
     sendBoardSilentSync("dice-roll", { roll: payload });
+  }
+  if (persistRemote && state.activeCampaignId && state.authUser && typeof api === "function") {
+    api(`/api/campaigns/${state.activeCampaignId}/rolls`, "POST", {
+      ...payload,
+      scene_id: state.boardSceneId || null
+    }).then((res) => {
+      if (res?.id && state.boardRollCursorByCampaign) {
+        const prev = Number(state.boardRollCursorByCampaign[state.activeCampaignId] || 0);
+        if (res.id > prev) state.boardRollCursorByCampaign[state.activeCampaignId] = res.id;
+      }
+    }).catch(() => {
+      // Silencioso para não interromper a animação local
+    });
   }
   if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
     boardStageDiceTimer = window.setTimeout(() => {
@@ -4793,12 +4949,21 @@ function showBoardStageDicePayload(payload, broadcast = true) {
 
 function triggerBoardStageDiceRoll(rollResult) {
   if (typeof buildBoardDiceRollPayload !== "function") return;
-  const payload = buildBoardDiceRollPayload(rollResult);
+  const rollerName = state.authUser?.displayName || state.authUser?.username || "";
+  const rollerRole = typeof isActiveCampaignOwner === "function" && isActiveCampaignOwner() ? "mestre" : "player";
+  const color = typeof getCurrentDiceColor === "function" ? getCurrentDiceColor() : (state.diceColor || "#38bdf8");
+  const payload = buildBoardDiceRollPayload(rollResult, "", {
+    color,
+    rollerName,
+    rollerRole,
+    userId: state.authUser?.id || null
+  });
   if (!payload) return;
-  showBoardStageDicePayload(payload, !state.boardGameMode);
+  showBoardStageDicePayload(payload, true, true);
 }
 
 function clearBoardStageDice(broadcast = true) {
+  clearBoardDiceRollTimers();
   if (boardStageDiceTimer && typeof window !== "undefined") {
     window.clearTimeout?.(boardStageDiceTimer);
     boardStageDiceTimer = null;
@@ -4810,9 +4975,44 @@ function clearBoardStageDice(broadcast = true) {
     layer.hidden = true;
     layer.innerHTML = "";
   }
-  if (broadcast && !state.boardGameMode) {
+  if (broadcast) {
     sendBoardSilentSync("dice-clear", {});
   }
+}
+
+async function pollCampaignBoardRolls() {
+  if (boardRollPollInFlight) return;
+  if (state.viewMode !== "board" || state.boardMode !== "map" || !state.activeCampaignId || !state.authUser) return;
+  if (typeof document !== "undefined" && document.hidden) return;
+  if (typeof api !== "function") return;
+  const campaignId = state.activeCampaignId;
+  const cursorMap = state.boardRollCursorByCampaign || (state.boardRollCursorByCampaign = {});
+  const hasCursor = cursorMap[campaignId] !== undefined;
+  boardRollPollInFlight = true;
+  try {
+    const query = hasCursor ? `?since=${encodeURIComponent(cursorMap[campaignId])}` : "";
+    const res = await api(`/api/campaigns/${campaignId}/rolls${query}`);
+    if (state.activeCampaignId !== campaignId) return;
+    if (typeof res?.latestId === "number") {
+      cursorMap[campaignId] = Math.max(Number(cursorMap[campaignId] || 0), res.latestId);
+    }
+    if (hasCursor && Array.isArray(res?.rolls) && res.rolls.length > 0) {
+      const latest = res.rolls[res.rolls.length - 1];
+      if (latest && latest.rollId && !boardSeenRollIds.has(latest.rollId)) {
+        showBoardStageDicePayload(latest, false, false);
+      }
+    }
+  } catch {
+    // Falha transitória de rede ignorada
+  } finally {
+    boardRollPollInFlight = false;
+  }
+}
+
+if (typeof window !== "undefined" && typeof window.setInterval === "function" && !boardRollPollTimer) {
+  boardRollPollTimer = window.setInterval(() => {
+    void pollCampaignBoardRolls();
+  }, 1500);
 }
 
 function refreshBoardDioramaDepths(stage) {

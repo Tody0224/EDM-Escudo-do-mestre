@@ -25,6 +25,7 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash').notNull().default(''),
   displayName: text('display_name').notNull().default(''),
   role: text('role').notNull().default('mestre'), // 'mestre' | 'player'
+  diceColor: text('dice_color').notNull().default('#38bdf8'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -373,6 +374,22 @@ export const boardProps = pgTable('board_props', {
   facingMode: text('facing_mode').notNull().default('auto'), // 'auto' | 'left' | 'right'
   locked: integer('locked').notNull().default(0),
   isHidden: integer('is_hidden').notNull().default(0),
+});
+
+export const boardRolls = pgTable('board_rolls', {
+  id: serial('id').primaryKey(),
+  campaignId: integer('campaign_id')
+    .references(() => campaigns.id, { onDelete: 'cascade' })
+    .notNull(),
+  sceneId: integer('scene_id').references(() => scenes.id, { onDelete: 'set null' }),
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  rollerName: text('roller_name').notNull().default(''),
+  rollerRole: text('roller_role').notNull().default('player'), // 'mestre' | 'player'
+  diceColor: text('dice_color').notNull().default('#38bdf8'),
+  payloadJson: text('payload_json').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
 export const usersRelations = relations(users, ({ many }) => ({

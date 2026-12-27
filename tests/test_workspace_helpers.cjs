@@ -71,7 +71,11 @@ const {
   buildBoardDiceRollPayload,
   normalizeClientGridMeters,
   formatGridMetersLabel,
-  computeAdaptiveBoardGridMetrics
+  computeAdaptiveBoardGridMetrics,
+  BOARD_DICE_COLOR_PRESETS,
+  normalizeHexDiceColor,
+  buildDiceColorPalette,
+  computeDiceThrowPhysics
 } = loadWorkspaceHelpers();
 
 test("computeBoardRulerMetrics calculates grid squares, meters, midpoint, and pt-BR label", () => {
@@ -987,6 +991,36 @@ test("grid meters normalization/formatting and adaptive Maquete SVG grid metrics
   assert.equal(maqueteLow.verticalLines.some((l) => l.major), true);
   assert.ok(maqueteHigh.strokeWidth > maqueteLow.strokeWidth);
   assert.ok(maqueteHigh.majorStrokeWidth > maqueteHigh.strokeWidth);
+});
+
+test("dice color presets, contrast palette, throw physics, and payload metadata", () => {
+  assert.ok(BOARD_DICE_COLOR_PRESETS.length >= 6);
+  assert.equal(normalizeHexDiceColor("#EF4444"), "#ef4444");
+  assert.equal(normalizeHexDiceColor("invalid"), "#38bdf8");
+
+  const darkPalette = buildDiceColorPalette("#0f172a");
+  assert.equal(darkPalette.text, "#f8fafc");
+  const lightPalette = buildDiceColorPalette("#f8fafc");
+  assert.equal(lightPalette.text, "#0f172a");
+
+  const p0 = computeDiceThrowPhysics(0, 2, 123);
+  const p0Again = computeDiceThrowPhysics(0, 2, 123);
+  const p1 = computeDiceThrowPhysics(1, 2, 123);
+  assert.deepEqual(p0, p0Again);
+  assert.ok(p0.startZ >= 200);
+  assert.ok(p1.delayMs > p0.delayMs);
+  assert.ok(p0.durationMs >= 1000);
+
+  const payload = buildBoardDiceRollPayload(
+    { type: "single", title: "1d20", total: 20, results: [20], isCrit: true },
+    "roll-color",
+    { color: "#ec4899", rollerName: "Agente Mia", rollerRole: "player", userId: 9, seed: 55 }
+  );
+  assert.equal(payload.color, "#ec4899");
+  assert.equal(payload.rollerName, "Agente Mia");
+  assert.equal(payload.rollerRole, "player");
+  assert.equal(payload.userId, 9);
+  assert.equal(payload.seed, 55);
 });
 
 

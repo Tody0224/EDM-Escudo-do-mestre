@@ -1,6 +1,78 @@
 // =========================================================================
 // CENTRAL DE DADOS
 // =========================================================================
+function getCurrentDiceColor() {
+  if (typeof normalizeHexDiceColor === "function") {
+    return normalizeHexDiceColor(state.diceColor);
+  }
+  return /^#[0-9a-f]{6}$/i.test(state.diceColor || "") ? state.diceColor.toLowerCase() : "#38bdf8";
+}
+
+function getDiceColorPresets() {
+  if (typeof BOARD_DICE_COLOR_PRESETS !== "undefined" && Array.isArray(BOARD_DICE_COLOR_PRESETS)) {
+    return BOARD_DICE_COLOR_PRESETS;
+  }
+  return [
+    { hex: "#38bdf8", name: "Ciano" },
+    { hex: "#f59e0b", name: "Âmbar" },
+    { hex: "#ef4444", name: "Carmesim" },
+    { hex: "#10b981", name: "Esmeralda" },
+    { hex: "#a855f7", name: "Violeta" },
+    { hex: "#ec4899", name: "Rosa" },
+    { hex: "#f8fafc", name: "Marfim" },
+    { hex: "#334155", name: "Obsidiana" }
+  ];
+}
+
+async function setUserDiceColor(hex) {
+  const color = typeof normalizeHexDiceColor === "function"
+    ? normalizeHexDiceColor(hex)
+    : (/^#[0-9a-f]{6}$/i.test(String(hex || "").trim()) ? String(hex).trim().toLowerCase() : "#38bdf8");
+  state.diceColor = color;
+  if (state.authUser) state.authUser.diceColor = color;
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem("escudo_dice_color", color);
+  } catch {
+    // Ignorar se armazenamento local estiver indisponível
+  }
+  if (typeof document !== "undefined") {
+    document.querySelectorAll?.("[data-dice-color-swatch]").forEach((btn) => {
+      const active = String(btn.dataset.diceColorSwatch || "").toLowerCase() === color;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    document.querySelectorAll?.("[data-dice-color-input]").forEach((input) => {
+      if (input.value.toLowerCase() !== color) input.value = color;
+    });
+  }
+  if (state.authUser && typeof api === "function") {
+    try {
+      await api("/api/auth/dice_color", "POST", { dice_color: color });
+    } catch {
+      // Mantém preferência local caso a conexão falhe temporariamente
+    }
+  }
+}
+
+function renderDiceColorPickerHtml(compact = false) {
+  const current = getCurrentDiceColor();
+  const presets = getDiceColorPresets();
+  return `
+    <div class="dice-color-picker ${compact ? "is-compact" : ""}" role="group" aria-label="Cor dos seus dados">
+      <span class="dice-color-label">Cor dos dados</span>
+      <div class="dice-color-swatches">
+        ${presets.map((preset) => {
+          const active = preset.hex.toLowerCase() === current;
+          return `<button type="button" class="dice-color-swatch ${active ? "is-active" : ""}" data-dice-color-swatch="${preset.hex}" style="--swatch-color:${preset.hex};" onclick="setUserDiceColor('${preset.hex}')" title="${esc(preset.name)}" aria-label="Cor ${esc(preset.name)}" aria-pressed="${active ? "true" : "false"}"></button>`;
+        }).join("")}
+        <label class="dice-color-custom" title="Escolher cor personalizada">
+          <input type="color" data-dice-color-input value="${current}" onchange="setUserDiceColor(this.value)" oninput="setUserDiceColor(this.value)" aria-label="Cor personalizada dos dados" />
+        </label>
+      </div>
+    </div>
+  `;
+}
+
 function setDiceMode(mode) {
   state.diceMode = mode;
   $("modeDualBtn").classList.toggle("active", mode === "dual");
@@ -300,6 +372,7 @@ function renderDicePanel() {
         </select>
       </div>
 
+      ${renderDiceColorPickerHtml(true)}
       <button class="primary" style="width:100%; padding:9px;" onclick="executeDualRoll()">Rolar Teste Duplo</button>
 
       ${resultHtml}
@@ -352,6 +425,7 @@ function renderDicePanel() {
         </div>
       </div>
 
+      ${renderDiceColorPickerHtml(true)}
       <button class="primary" style="width:100%; padding:9px;" onclick="executeSingleRoll()">Rolar Individual</button>
 
       ${resultHtml}

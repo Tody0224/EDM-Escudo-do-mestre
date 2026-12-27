@@ -1526,6 +1526,14 @@ function initAuthPortal() {
     handledSessionCheck = true;
     try {
       state.authUser = authUser;
+      if (authUser.diceColor && /^#[0-9a-f]{6}$/i.test(authUser.diceColor)) {
+        state.diceColor = authUser.diceColor.toLowerCase();
+        try {
+          localStorage.setItem("escudo_dice_color", state.diceColor);
+        } catch {
+          // Ignorar se armazenamento local estiver bloqueado
+        }
+      }
       state.authReady = true;
       state.viewAsPlayer = false;
       showAuthGate(false, "");

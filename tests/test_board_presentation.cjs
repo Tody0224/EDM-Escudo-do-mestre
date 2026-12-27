@@ -921,3 +921,47 @@ test("grid-sync updates game mode scale and ruler uses 1 m default or custom gri
   );
   assert.equal(rulerMaquete.label, "1,0 m · 1,0 q");
 });
+
+test("player game mode can roll colored 3D dice with throw physics and sync back to master", async () => {
+  const master = createBoardContext();
+  const game = createBoardContext();
+  master.state.boardGameMode = false;
+  game.state.boardGameMode = true;
+  game.state.authUser = { id: 7, displayName: "Mia", username: "mia", role: "player", diceColor: "#ec4899" };
+  game.state.diceColor = "#ec4899";
+  game.state.viewMode = "board";
+  game.state.boardMode = "map";
+  master.context.document.removeEventListener = () => {};
+  game.context.document.removeEventListener = () => {};
+  vm.runInContext("esc = (v) => String(v);", master.context);
+  vm.runInContext("esc = (v) => String(v);", game.context);
+
+  game.context.showBoardStageDicePayload({
+    rollId: "player-roll-1",
+    title: "1d20",
+    total: 19,
+    dtStatus: "",
+    isCrit: false,
+    isFumble: false,
+    color: "#ec4899",
+    rollerName: "Mia",
+    rollerRole: "player",
+    seed: 77,
+    dice: [{ sides: 20, value: 19, role: "single", cancelled: false }]
+  }, true, false);
+
+  const sent = game.messages.findLast((m) => m.action === "dice-roll");
+  assert.ok(sent, "Modo jogo deve poder enviar dice-roll ao Mestre");
+  assert.equal(sent.roll.color, "#ec4899");
+  assert.equal(sent.roll.rollerName, "Mia");
+
+  await master.context.handleBoardPresentation(sent);
+  assert.equal(master.state.boardActiveDiceRoll.rollId, "player-roll-1");
+  const html = master.context.renderBoardStageDiceLayer();
+  assert.match(html, /--die-start-x:/);
+  assert.match(html, /--die-spin-x:/);
+  assert.match(html, /--die-dur:/);
+  assert.match(html, /--die-face-bg:#ec4899/);
+  assert.match(html, /board-stage-dice-roller/);
+  assert.match(html, /Mia/);
+});

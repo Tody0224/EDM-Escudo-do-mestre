@@ -218,6 +218,88 @@ export function normalizeGridMeters(value: unknown): number {
   return Math.round(normalized * 100) / 100;
 }
 
+export function normalizeDiceColor(value: unknown, fallback = '#38bdf8'): string {
+  if (value === null || value === undefined || value === '') return fallback;
+  if (typeof value !== 'string') {
+    throw new HttpError(400, 'Cor dos dados inválida.');
+  }
+  const trimmed = value.trim().toLowerCase();
+  if (!/^#[0-9a-f]{6}$/.test(trimmed)) {
+    throw new HttpError(400, 'Escolha uma cor válida no formato #RRGGBB.');
+  }
+  return trimmed;
+}
+
+export interface NormalizedBoardRollInput {
+  rollId: string;
+  title: string;
+  total: number;
+  dtStatus: string;
+  isCrit: boolean;
+  isFumble: boolean;
+  color: string;
+  dice: Array<{ sides: number; value: number; role: string; cancelled: boolean }>;
+  seed: number;
+}
+
+const VALID_DIE_ROLES = new Set(['attr', 'skill', 'bonus', 'pavor', 'single']);
+
+export function normalizeBoardRollPayload(
+  raw: unknown,
+  fallbackColor = '#38bdf8',
+): NormalizedBoardRollInput {
+  if (!isPlainObject(raw)) {
+    throw new HttpError(400, 'Dados da rolagem inválidos.');
+  }
+  const rawDice = Array.isArray(raw.dice) ? raw.dice : [];
+  if (rawDice.length < 1 || rawDice.length > 8) {
+    throw new HttpError(400, 'A rolagem deve ter entre 1 e 8 dados.');
+  }
+  const dice = rawDice.map((entry) => {
+    if (!isPlainObject(entry)) {
+      throw new HttpError(400, 'Dado inválido na rolagem.');
+    }
+    const sides = Number(entry.sides);
+    const value = Number(entry.value);
+    if (!Number.isInteger(sides) || sides < 2 || sides > 1000) {
+      throw new HttpError(400, 'Número de lados do dado inválido.');
+    }
+    if (!Number.isInteger(value) || value < 1 || value > sides) {
+      throw new HttpError(400, 'Resultado do dado inválido.');
+    }
+    const roleRaw = typeof entry.role === 'string' ? entry.role.trim().toLowerCase() : 'single';
+    return {
+      sides,
+      value,
+      role: VALID_DIE_ROLES.has(roleRaw) ? roleRaw : 'single',
+      cancelled: Boolean(entry.cancelled),
+    };
+  });
+  const total = Number(raw.total);
+  if (!Number.isFinite(total) || Math.abs(total) > 100000) {
+    throw new HttpError(400, 'Total da rolagem inválido.');
+  }
+  const rawRollId = typeof raw.rollId === 'string' ? raw.rollId.trim() : '';
+  const rollId = /^[a-zA-Z0-9_-]{3,80}$/.test(rawRollId)
+    ? rawRollId
+    : `roll-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+  const title = (typeof raw.title === 'string' ? raw.title.trim() : 'Rolagem').slice(0, 120) || 'Rolagem';
+  const dtStatus = (typeof raw.dtStatus === 'string' ? raw.dtStatus.trim() : '').slice(0, 120);
+  const seedRaw = Number(raw.seed);
+  const seed = Number.isFinite(seedRaw) && seedRaw >= 0 && seedRaw <= 1e9 ? Math.floor(seedRaw) : Math.floor(Math.random() * 999999);
+  return {
+    rollId,
+    title,
+    total: Math.round(total * 100) / 100,
+    dtStatus,
+    isCrit: Boolean(raw.isCrit),
+    isFumble: Boolean(raw.isFumble),
+    color: normalizeDiceColor(raw.color, fallbackColor),
+    dice,
+    seed,
+  };
+}
+
 export function normalizeBoolean(value: unknown, label: string): number {
   if (value === true || value === 1 || value === '1') return 1;
   if (value === false || value === 0 || value === '0') return 0;

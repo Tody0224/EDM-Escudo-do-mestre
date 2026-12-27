@@ -21,10 +21,12 @@ import {
   MAX_IMAGE_BYTES,
   normalizeBoardLayer,
   normalizeBoardOffset,
+  normalizeBoardRollPayload,
   normalizeBoolean,
   normalizeCombatParticipantsJson,
   normalizeCombatStatus,
   normalizeCoordinate,
+  normalizeDiceColor,
   normalizeGridSize,
   normalizeId,
   normalizeImageData,
@@ -143,6 +145,7 @@ function makeFakeDeps(
         email: clean,
         displayName: input.displayName || clean,
         role: input.role,
+        diceColor: '#38bdf8',
       };
       storedUsers.set(clean, { user, passwordHash: input.passwordHash });
       return { ...user };
@@ -156,6 +159,20 @@ function makeFakeDeps(
       for (const entry of storedUsers.values()) {
         if (entry.user.id === userId) {
           entry.user.role = role;
+          return { ...entry.user };
+        }
+      }
+      throw new HttpError(404, 'Usuário não encontrado.');
+    },
+    updateUserDiceColor: async (userId, diceColor) => {
+      const found = Object.values(usersByToken).find((u) => u.id === userId);
+      if (found) {
+        found.diceColor = diceColor;
+        return { ...found };
+      }
+      for (const entry of storedUsers.values()) {
+        if (entry.user.id === userId) {
+          entry.user.diceColor = diceColor;
           return { ...entry.user };
         }
       }
@@ -192,6 +209,27 @@ function makeFakeDeps(
     unlinkAgentFromCampaign: async (agentId) => ({
       status: 200,
       data: { ok: true, agent_id: Number(agentId), campaign_id: null },
+    }),
+    createCampaignBoardRoll: async (campaignId, body, user) => {
+      const parsed = normalizeBoardRollPayload(body, user.diceColor);
+      return {
+        status: 201,
+        data: {
+          id: 1,
+          campaign_id: Number(campaignId),
+          ...parsed,
+          rollerName: user.displayName,
+          rollerRole: user.role,
+          userId: user.id,
+        },
+      };
+    },
+    fetchCampaignBoardRolls: async (_campaignId, rawSince) => ({
+      status: 200,
+      data: {
+        latestId: 1,
+        rolls: rawSince ? [] : [],
+      },
     }),
     fetchSceneMedia: async (id) => ({
       status: 200,
@@ -364,6 +402,7 @@ test('requireAuth rejects missing tokens, enforces allowQueryToken strictly, and
     email: 'mestre',
     displayName: 'Mestre',
     role: 'mestre',
+    diceColor: '#38bdf8',
   };
   const customAuth = createRequireAuth(
     async (token) => {
@@ -477,6 +516,7 @@ test('API enforces auth, session roles, viewAs isolation, and HTTP error mapping
     email: 'mestre',
     displayName: 'Mestre',
     role: 'mestre',
+    diceColor: '#38bdf8',
   };
   const player: DbUser = {
     id: 2,
@@ -485,6 +525,7 @@ test('API enforces auth, session roles, viewAs isolation, and HTTP error mapping
     email: 'jogador',
     displayName: 'Jogador',
     role: 'player',
+    diceColor: '#ec4899',
   };
 
   let lastViewAs: PortalRole | undefined;
@@ -795,6 +836,7 @@ test('Binary board image route streams cached bytes with ETag 304 and safe attac
     email: 'mestre',
     displayName: 'Mestre',
     role: 'mestre',
+    diceColor: '#38bdf8',
   };
   let receivedKind = '';
   let receivedId = '';
@@ -987,6 +1029,7 @@ test('invite URL extraction, agent system detection, and invite/link routes work
     email: 'jog',
     displayName: 'Jogador',
     role: 'player',
+    diceColor: '#ec4899',
   };
   const app = createApp(makeFakeDeps({ 'player-tok': playerUser }));
   const server = app.listen(0, '127.0.0.1');
@@ -1027,6 +1070,111 @@ test('invite URL extraction, agent system detection, and invite/link routes work
   }
 });
 
+test('dice color persistence and campaign board rolls validate and round-trip cleanly', async () => {
+  assert.equal(normalizeDiceColor('#EC4899'), '#ec4899');
+  assert.equal(normalizeDiceColor(''), '#38bdf8');
+  assert.throws(() => normalizeDiceColor('rosa'), HttpError);
+  assert.throws(() => normalizeDiceColor('#12345'), HttpError);
 
+  const normalizedRoll = normalizeBoardRollPayload(
+    {
+      rollId: 'roll_abc-123',
+      title: 'Teste de Percepção',
+      total: 18,
+      color: '#10B981',
+      seed: 4242,
+      dice: [{ sides: 20, value: 18, role: 'skill', cancelled: false }],
+    },
+    '#38bdf8',
+  );
+  assert.equal(normalizedRoll.color, '#10b981');
+  assert.equal(normalizedRoll.seed, 4242);
+  assert.throws(() => normalizeBoardRollPayload({ total: 5, dice: [] }), HttpError);
+  assert.throws(
+    () => normalizeBoardRollPayload({ total: 25, dice: [{ sides: 20, value: 25, role: 'single' }] }),
+    HttpError,
+  );
 
+  const playerUser: DbUser = {
+    id: 12,
+    uid: 'local:pcolor',
+    username: 'pcolor',
+    email: 'pcolor',
+    displayName: 'Beatriz',
+    role: 'player',
+    diceColor: '#38bdf8',
+  };
+  const savedRolls: Array<Record<string, unknown>> = [];
+  const app = createApp(
+    makeFakeDeps(
+      { 'pcolor-tok': playerUser },
+      {
+        createCampaignBoardRoll: async (campaignId, body, user) => {
+          const parsed = normalizeBoardRollPayload(body, user.diceColor);
+          const item = {
+            id: savedRolls.length + 1,
+            campaign_id: Number(campaignId),
+            ...parsed,
+            rollerName: user.displayName,
+            rollerRole: user.role,
+            userId: user.id,
+          };
+          savedRolls.push(item);
+          return { status: 201, data: item };
+        },
+        fetchCampaignBoardRolls: async (_campaignId, rawSince) => {
+          const since = Number(rawSince || 0);
+          const rolls = rawSince === undefined ? [] : savedRolls.filter((r) => Number(r.id) > since);
+          return { status: 200, data: { latestId: savedRolls.length, rolls } };
+        },
+      },
+    ),
+  );
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  try {
+    const badColor = await request(
+      server,
+      'POST',
+      '/api/auth/dice_color',
+      JSON.stringify({ dice_color: 'invalid' }),
+      { 'Content-Type': 'application/json', Authorization: 'Bearer pcolor-tok' },
+    );
+    assert.equal(badColor.status, 400);
 
+    const goodColor = await request(
+      server,
+      'POST',
+      '/api/auth/dice_color',
+      JSON.stringify({ dice_color: '#ec4899' }),
+      { 'Content-Type': 'application/json', Authorization: 'Bearer pcolor-tok' },
+    );
+    assert.equal(goodColor.status, 200);
+    assert.equal((goodColor.json?.user as DbUser).diceColor, '#ec4899');
+
+    const postRoll = await request(
+      server,
+      'POST',
+      '/api/campaigns/5/rolls',
+      JSON.stringify({
+        rollId: 'roll_player_1',
+        title: 'Dado d20',
+        total: 19,
+        dice: [{ sides: 20, value: 19, role: 'single', cancelled: false }],
+      }),
+      { 'Content-Type': 'application/json', Authorization: 'Bearer pcolor-tok' },
+    );
+    assert.equal(postRoll.status, 201);
+    assert.equal(postRoll.json?.color, '#ec4899');
+    assert.equal(postRoll.json?.rollerName, 'Beatriz');
+
+    const getRolls = await request(server, 'GET', '/api/campaigns/5/rolls?since=0', null, {
+      Authorization: 'Bearer pcolor-tok',
+    });
+    assert.equal(getRolls.status, 200);
+    assert.equal(getRolls.json?.latestId, 1);
+    assert.equal((getRolls.json?.rolls as unknown[]).length, 1);
+  } finally {
+    server.close();
+  }
+});

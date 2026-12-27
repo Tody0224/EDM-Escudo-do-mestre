@@ -69,6 +69,15 @@ let state = {
   boardRulerCurrent: null,
   boardSyncedRuler: null,
   boardActiveDiceRoll: null,
+  boardRollCursorByCampaign: {},
+  diceColor: (() => {
+    try {
+      const saved = typeof localStorage !== "undefined" ? localStorage.getItem("escudo_dice_color") : "";
+      return /^#[0-9a-f]{6}$/i.test(saved || "") ? saved.toLowerCase() : "#38bdf8";
+    } catch {
+      return "#38bdf8";
+    }
+  })(),
   boardDioramaMode: false,
   boardDioramaYaw: 0,
   boardDioramaTilt: 54,
@@ -147,8 +156,10 @@ let boardSyncRefreshTimer = null;
 
 if (boardSyncChannel) {
   boardSyncChannel.addEventListener("message", (event) => {
-    if (state.boardGameMode && event.data?.type === "presentation") {
-      handleBoardPresentation(event.data);
+    if (event.data?.type === "presentation") {
+      if (state.boardGameMode || event.data.action === "dice-roll" || event.data.action === "dice-clear") {
+        handleBoardPresentation(event.data);
+      }
       return;
     }
     if (state.boardGameMode && event.data?.type === "presentation-video-query" &&

@@ -1026,7 +1026,7 @@ function computeMaqueteDiceLayout(count) {
   return slots;
 }
 
-function buildBoardDiceRollPayload(rollResult, rollId = "") {
+function buildBoardDiceRollPayload(rollResult, rollId = "", options = null) {
   if (!rollResult || typeof rollResult !== "object") return null;
   const dice = [];
   if (rollResult.type === "dual" && Array.isArray(rollResult.rolls)) {
@@ -1067,6 +1067,10 @@ function buildBoardDiceRollPayload(rollResult, rollId = "") {
     });
   }
   if (!dice.length) return null;
+  const opts = options && typeof options === "object" ? options : {};
+  const seedRaw = Number(opts.seed);
+  const seed = Number.isFinite(seedRaw) && seedRaw >= 0 ? Math.floor(seedRaw) : Math.floor(Math.random() * 999999);
+  const color = opts.color ? normalizeHexDiceColor(opts.color) : (rollResult.color ? normalizeHexDiceColor(rollResult.color) : "");
   return {
     rollId: String(rollId || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
     title: String(rollResult.title || "Rolagem"),
@@ -1074,7 +1078,86 @@ function buildBoardDiceRollPayload(rollResult, rollId = "") {
     dtStatus: String(rollResult.dtStatus || ""),
     isCrit: Boolean(rollResult.isCrit),
     isFumble: Boolean(rollResult.isFumble),
+    color,
+    rollerName: String(opts.rollerName || rollResult.rollerName || "").trim().slice(0, 60),
+    rollerRole: opts.rollerRole === "mestre" || rollResult.rollerRole === "mestre" ? "mestre" : "player",
+    userId: Number.isFinite(Number(opts.userId)) ? Number(opts.userId) : null,
+    seed,
     dice: dice.slice(0, 8)
+  };
+}
+
+var BOARD_DICE_COLOR_PRESETS = [
+  { hex: "#38bdf8", name: "Ciano" },
+  { hex: "#f59e0b", name: "Âmbar" },
+  { hex: "#ef4444", name: "Carmesim" },
+  { hex: "#10b981", name: "Esmeralda" },
+  { hex: "#a855f7", name: "Violeta" },
+  { hex: "#ec4899", name: "Rosa" },
+  { hex: "#f8fafc", name: "Marfim" },
+  { hex: "#334155", name: "Obsidiana" }
+];
+
+function normalizeHexDiceColor(value, fallback = "#38bdf8") {
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim().toLowerCase();
+  return /^#[0-9a-f]{6}$/.test(trimmed) ? trimmed : fallback;
+}
+
+function buildDiceColorPalette(hex) {
+  const safe = normalizeHexDiceColor(hex);
+  const r = parseInt(safe.slice(1, 3), 16);
+  const g = parseInt(safe.slice(3, 5), 16);
+  const b = parseInt(safe.slice(5, 7), 16);
+  const darken = (factor) => {
+    const rr = Math.max(0, Math.min(255, Math.round(r * factor)));
+    const gg = Math.max(0, Math.min(255, Math.round(g * factor)));
+    const bb = Math.max(0, Math.min(255, Math.round(b * factor)));
+    return `#${rr.toString(16).padStart(2, "0")}${gg.toString(16).padStart(2, "0")}${bb.toString(16).padStart(2, "0")}`;
+  };
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  const text = lum > 0.56 ? "#0f172a" : "#f8fafc";
+  const border = lum > 0.72 ? "rgba(15, 23, 42, 0.45)" : `rgba(${Math.min(255, r + 48)}, ${Math.min(255, g + 48)}, ${Math.min(255, b + 48)}, 0.85)`;
+  return {
+    hex: safe,
+    faceBg: safe,
+    faceSide: darken(0.58),
+    border,
+    text,
+    glow: `rgba(${r}, ${g}, ${b}, 0.48)`
+  };
+}
+
+function computeDiceThrowPhysics(index, totalCount = 1, seed = 42) {
+  const safeIdx = Math.max(0, Number(index) || 0);
+  const safeTotal = Math.max(1, Math.min(8, Number(totalCount) || 1));
+  const rawSeed = Math.abs(Number(seed) || 42) + safeIdx * 7919 + safeTotal * 101;
+  const rand = (offset) => {
+    const x = Math.sin(rawSeed * 12.9898 + offset * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const sideSign = rand(1) > 0.5 ? 1 : -1;
+  const startX = Math.round((sideSign * (95 + rand(2) * 115) + (safeIdx - (safeTotal - 1) / 2) * 18));
+  const startY = Math.round(-(90 + rand(3) * 95));
+  const startZ = Math.round(210 + rand(4) * 90);
+  const bounceX = Math.round((sideSign * -(18 + rand(5) * 16)));
+  const bounceY = Math.round(14 + rand(6) * 18);
+  const spinX = Math.round((540 + rand(7) * 360) * (rand(8) > 0.5 ? 1 : -1));
+  const spinY = Math.round((360 + rand(9) * 360) * sideSign);
+  const spinZ = Math.round((270 + rand(10) * 240) * -sideSign);
+  const delayMs = safeIdx * 85 + Math.round(rand(11) * 45);
+  const durationMs = 1080 + Math.round(rand(12) * 220);
+  return {
+    startX,
+    startY,
+    startZ,
+    bounceX,
+    bounceY,
+    spinX,
+    spinY,
+    spinZ,
+    delayMs,
+    durationMs
   };
 }
 
@@ -1209,7 +1292,11 @@ if (typeof module !== "undefined" && module.exports) {
     buildBoardDiceRollPayload,
     normalizeClientGridMeters,
     formatGridMetersLabel,
-    computeAdaptiveBoardGridMetrics
+    computeAdaptiveBoardGridMetrics,
+    BOARD_DICE_COLOR_PRESETS,
+    normalizeHexDiceColor,
+    buildDiceColorPalette,
+    computeDiceThrowPhysics
   };
 }
 
