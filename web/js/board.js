@@ -26,6 +26,10 @@ let boardVideoNeedsGesture = false;
 let boardVideoPlaybackBlocked = false;
 const boardSoundPlayers = new Map();
 let boardDioramaInteractTimer = null;
+let boardRulerSyncTimer = null;
+let boardDioramaSyncTimer = null;
+let boardRenderedDiceRollId = null;
+let boardStageDiceTimer = null;
 
 function boardIsPlayerView() {
   return typeof isPlayerView === "function" ? isPlayerView() : false;
@@ -1135,26 +1139,28 @@ function renderSceneBoard(scene) {
   );
   const assets = state.boardSceneAssets[scene.id] || {};
   const image = assets.map_image_data || "";
-  const sceneMarkers = state.board_markers.filter((marker) => marker.scene_id === scene.id);
+  const sceneMarkers = state.board_markers.filter((marker) => Number(marker.scene_id) === Number(scene.id));
   const hasMarker = (type, id) =>
-    sceneMarkers.some((marker) => marker.target_type === type && marker.target_id === id);
-  const candidatePois = state.pois.filter(
-    (poi) => poi.scene_id === scene.id && !hasMarker("poi", poi.id)
-  );
-  const candidateItems = state.items.filter(
-    (item) => item.scene_id === scene.id && !hasMarker("item", item.id)
-  );
+    sceneMarkers.some((marker) => marker.target_type === type && Number(marker.target_id) === Number(id));
+  const markerCandidates = typeof filterSceneMarkerCandidates === "function"
+    ? filterSceneMarkerCandidates(scene.id, state.pois, state.items, state.board_markers)
+    : {
+        pois: state.pois.filter((poi) => Number(poi.scene_id) === Number(scene.id) && !hasMarker("poi", poi.id)),
+        items: state.items.filter((item) => Number(item.scene_id) === Number(scene.id) && !hasMarker("item", item.id))
+      };
+  const candidatePois = markerCandidates.pois;
+  const candidateItems = markerCandidates.items;
   const candidateScenes = state.scenes.filter(
     (candidate) => candidate.campaign_id === state.activeCampaignId &&
-      candidate.id !== scene.id && !hasMarker("scene", candidate.id)
+      Number(candidate.id) !== Number(scene.id) && !hasMarker("scene", candidate.id)
   );
   const sceneMedia = state.scene_media.filter((media) => media.scene_id === scene.id);
   const nextScenes = getNextBoardScenes(scene.id);
   const previousScenes = getPreviousBoardScenes(scene.id);
 
   const diorama = Boolean(state.boardDioramaMode);
-  const dioramaYaw = typeof normalizeBoardYaw === "function" ? normalizeBoardYaw(state.boardDioramaYaw) : 0;
-  const dioramaTilt = typeof clampBoardTilt === "function" ? clampBoardTilt(state.boardDioramaTilt) : 54;
+  const dioramaYaw = typeof normalizeBoardYaw === "function" ? normalizeBoardYaw(state.boardDioramaYaw) : (((Math.round(Number(state.boardDioramaYaw) || 0) % 360) + 360) % 360);
+  const dioramaTilt = typeof clampBoardTilt === "function" ? clampBoardTilt(state.boardDioramaTilt) : Math.max(24, Math.min(72, Math.round(Number(state.boardDioramaTilt) || 54)));
   const standeePitch = typeof computeDioramaStandeePitch === "function" ? computeDioramaStandeePitch(dioramaTilt) : -dioramaTilt;
   const activeTab = playerView && !["sound", "dice"].includes(state.boardToolbarTab)
     ? null
@@ -1177,25 +1183,22 @@ function renderSceneBoard(scene) {
             <div class="board-map-toolbar-top">
               <div class="board-toolbar-tabs" role="group" aria-label="Controles do mapa">
                 ${!playerView ? `
-                  <button type="button" data-board-toolbar-tab="map" aria-pressed="${activeTab === "map"}" onclick="setBoardToolbarTab('map')">Mapa</button>
-                  <button type="button" data-board-toolbar-tab="tools" aria-pressed="${activeTab === "tools"}" onclick="setBoardToolbarTab('tools')">Marcadores</button>
-                  <button type="button" data-board-toolbar-tab="video" aria-pressed="${activeTab === "video"}" onclick="setBoardToolbarTab('video')">Vídeos</button>
-                  <button type="button" data-board-toolbar-tab="image" aria-pressed="${activeTab === "image"}" onclick="setBoardToolbarTab('image')">Imagens</button>
+                  <button type="button" data-board-toolbar-tab="map" aria-pressed="${activeTab === "map"}" onclick="setBoardToolbarTab('map')" title="Cenas e navegação" aria-label="Cenas e navegação">${getBoardSvgIcon("route")}<span>Cenas</span></button>
+                  <button type="button" data-board-toolbar-tab="tools" aria-pressed="${activeTab === "tools"}" onclick="setBoardToolbarTab('tools')" title="Marcadores desta cena" aria-label="Marcadores">${getBoardSvgIcon("pin")}<span>Marcadores</span></button>
+                  <button type="button" data-board-toolbar-tab="video" aria-pressed="${activeTab === "video"}" onclick="setBoardToolbarTab('video')" title="Vídeos da cena" aria-label="Vídeos">${getBoardSvgIcon("video")}<span>Vídeos</span></button>
+                  <button type="button" data-board-toolbar-tab="image" aria-pressed="${activeTab === "image"}" onclick="setBoardToolbarTab('image')" title="Biblioteca de imagens e mapas" aria-label="Imagens">${getBoardSvgIcon("image")}<span>Imagens</span></button>
                 ` : ""}
-                <button type="button" data-board-toolbar-tab="sound" aria-pressed="${activeTab === "sound"}" onclick="setBoardToolbarTab('sound')">Mesa de som</button>
+                <button type="button" data-board-toolbar-tab="sound" aria-pressed="${activeTab === "sound"}" onclick="setBoardToolbarTab('sound')" title="Mesa de som" aria-label="Mesa de som">${getBoardSvgIcon("sound")}<span>Som</span></button>
                 ${!playerView ? `
-                  <button type="button" data-board-toolbar-tab="grid" aria-pressed="${activeTab === "grid"}" onclick="setBoardToolbarTab('grid')">Grade</button>
+                  <button type="button" data-board-toolbar-tab="grid" aria-pressed="${activeTab === "grid"}" onclick="setBoardToolbarTab('grid')" title="Configurações da grade" aria-label="Grade">${getBoardSvgIcon("grid")}<span>Grade</span></button>
                 ` : ""}
-                <button type="button" data-board-toolbar-tab="dice" aria-pressed="${activeTab === "dice"}" onclick="setBoardToolbarTab('dice')">Rolagem</button>
+                <button type="button" data-board-toolbar-tab="dice" aria-pressed="${activeTab === "dice"}" onclick="setBoardToolbarTab('dice')" title="Rolagem visual" aria-label="Rolagem">${getBoardSvgIcon("dice")}<span>Rolagem</span></button>
               </div>
-              ${!playerView ? `<button class="icon-btn board-game-toggle" onclick="toggleBoardGameMode()">Modo jogo</button>` : ""}
+              ${!playerView ? `<button class="icon-btn board-game-toggle" onclick="toggleBoardGameMode()" title="Abrir janela do Modo jogo">${getBoardSvgIcon("monitor")}<span>Modo jogo</span></button>` : ""}
               <button type="button" class="board-panel-collapse board-toolbar-collapse" onclick="toggleBoardToolbar()" aria-label="Recolher controles do mapa" title="Recolher controles"><span class="board-icon-chevron" aria-hidden="true"></span></button>
             </div>
             ${!playerView ? `
             <div class="board-toolbar-actions" data-board-toolbar-panel="map" ${activeTab !== "map" ? "hidden" : ""}>
-            <label class="board-upload-button" for="boardMapUpload">Escolher mapa</label>
-            <input id="boardMapUpload" type="file" accept="image/png,image/jpeg,image/webp" hidden onchange="uploadBoardMap(event, ${scene.id})" />
-            ${image ? `<button class="icon-btn danger" onclick="clearBoardMap(${scene.id})">Remover mapa</button>` : ""}
             ${previousScenes.length === 1 ? `
               <button type="button" class="icon-btn" onclick="returnBoardScene(${previousScenes[0].scene.id})" title="${esc(previousScenes[0].label || previousScenes[0].scene.title)}">← Voltar: ${esc(previousScenes[0].scene.title)}</button>
             ` : previousScenes.length > 1 ? `
@@ -1225,18 +1228,30 @@ function renderSceneBoard(scene) {
             <section class="board-floating-card board-toolbar-popover" data-board-toolbar-panel="tools" ${activeTab !== "tools" ? "hidden" : ""}>
               <section class="board-tool-section">
                 <h3>Adicionar marcador</h3>
-                <label for="boardMarkerSelect">Conteúdo</label>
+                <label for="boardMarkerSelect">Conteúdo de ${esc(scene.title)}</label>
                 <select id="boardMarkerSelect">
-                  <option value="">Escolha uma cena, ponto ou pista</option>
-                  ${candidateScenes.map((candidate) => `
-                    <option value="scene:${candidate.id}">Cena · ${esc(candidate.title)}</option>
-                  `).join("")}
-                  ${candidatePois.map((poi) => `
-                    <option value="poi:${poi.id}">Ponto · ${esc(poi.title)}</option>
-                  `).join("")}
-                  ${candidateItems.map((item) => `
-                    <option value="item:${item.id}">Pista · ${esc(item.name)}</option>
-                  `).join("")}
+                  <option value="">Escolha um ponto ou pista desta cena</option>
+                  ${candidatePois.length ? `
+                    <optgroup label="Pontos desta cena">
+                      ${candidatePois.map((poi) => `
+                        <option value="poi:${poi.id}">Ponto · ${esc(poi.title)}</option>
+                      `).join("")}
+                    </optgroup>
+                  ` : ""}
+                  ${candidateItems.length ? `
+                    <optgroup label="Pistas desta cena">
+                      ${candidateItems.map((item) => `
+                        <option value="item:${item.id}">Pista · ${esc(item.name)}</option>
+                      `).join("")}
+                    </optgroup>
+                  ` : ""}
+                  ${candidateScenes.length ? `
+                    <optgroup label="Transição de cena">
+                      ${candidateScenes.map((candidate) => `
+                        <option value="scene:${candidate.id}">Cena · ${esc(candidate.title)}</option>
+                      `).join("")}
+                    </optgroup>
+                  ` : ""}
                 </select>
                 <button class="board-wide-button" onclick="addBoardMarker(${scene.id})">+ Colocar marcador</button>
               </section>
@@ -1323,6 +1338,7 @@ function renderSceneBoard(scene) {
                 ${props.map((prop) => renderBoardProp(prop, tokens)).join("")}
                 ${markers.map((marker) => renderBoardMarker(marker)).join("")}
                 ${renderBoardRulerOverlay(scene)}
+                ${renderBoardStageDiceLayer()}
               </div>
             </div>
           </div>
@@ -1605,6 +1621,16 @@ function getBoardSvgIcon(kind) {
     prop: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M12 12 4 7.5"/><path d="M12 12v9"/><path d="m12 12 8-4.5"/></svg>`,
     note: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6"/><path d="M9 17h4"/></svg>`,
     gridPlus: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7"/><path d="M14 17.5h7"/></svg>`,
+    route: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19h5.5a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5.5"/></svg>`,
+    pin: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 1 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg>`,
+    video: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13.5" height="12" rx="2"/><path d="m16 10 5.5-3v10L16 14z"/></svg>`,
+    image: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.8-4.8L5 20"/></svg>`,
+    sound: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>`,
+    grid: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/><path d="M15 3v18"/></svg>`,
+    dice: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/></svg>`,
+    monitor: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>`,
+    upload: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="m7 9 5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
+    trash: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/></svg>`,
     tag: `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h9.2a2 2 0 0 1 1.5.68l4.8 5.52a1.2 1.2 0 0 1 0 1.6l-4.8 5.52a2 2 0 0 1-1.5.68H5a2 2 0 0 1-2-2z"/></svg>`
   };
   return icons[kind] || icons.folder;
@@ -1834,18 +1860,31 @@ function renderBoardAssetsGridHtml(sceneId, ctx) {
 function renderBoardAssetDock(sceneId, sceneMedia) {
   const ctx = getBoardImageFolderContext(sceneId, sceneMedia);
   const showShelf = Boolean(state.boardDockExpanded || state.boardDockSearchOpen);
+  const isMapLayer = ctx.activeLayer === "map";
+  const hasSceneMap = Boolean(
+    state.boardSceneAssets?.[sceneId]?.map_image_data ||
+    state.scenes?.find((entry) => entry.id === sceneId)?.has_map
+  );
   const shelfCount = ctx.activeFolder === "__all__" && !ctx.searchQuery
     ? ctx.counts.total
     : ctx.visibleImages.length;
   const shelfTitle = ctx.activeFolder === "__all__"
     ? `Camada: ${ctx.layerMeta.label}`
     : `${ctx.layerMeta.label} › ${ctx.activeFolder}`;
+  const dockHint = isMapLayer ? "Arraste para substituir o mapa" : "Arraste para o mapa";
   return `
     <aside class="board-owlbear-dock ${showShelf ? "is-expanded" : ""}" aria-label="Camadas de sobreposição e pastas">
       ${showShelf ? `
         <div class="board-dock-shelf">
           <div class="board-dock-shelf-head">
-            <span class="board-dock-shelf-title">${esc(shelfTitle)} · ${shelfCount} <small class="board-dock-hint">Arraste para o mapa</small></span>
+            <span class="board-dock-shelf-title">${esc(shelfTitle)} · ${shelfCount} <small class="board-dock-hint">${dockHint}</small></span>
+            ${isMapLayer ? `
+              <div class="board-dock-map-actions">
+                <label class="board-dock-map-btn" for="boardDockMapUpload" title="Escolher imagem como mapa da cena">${getBoardSvgIcon("upload")}<span>Escolher mapa</span></label>
+                <input id="boardDockMapUpload" type="file" accept="image/png,image/jpeg,image/webp" hidden onchange="uploadBoardMap(event, ${sceneId})" />
+                ${hasSceneMap ? `<button type="button" class="board-dock-map-btn is-danger" onclick="clearBoardMap(${sceneId})" title="Remover mapa atual" aria-label="Remover mapa">${getBoardSvgIcon("trash")}</button>` : ""}
+              </div>
+            ` : ""}
             ${state.boardDockSearchOpen ? `
               <input
                 id="boardDockSearchInput"
@@ -2787,10 +2826,24 @@ async function addBoardMarker(sceneId) {
     return;
   }
   const [targetType, rawId] = value.split(":");
+  const targetId = Number(rawId);
+  if (targetType === "poi") {
+    const poi = (state.pois || []).find((entry) => Number(entry.id) === targetId);
+    if (!poi || Number(poi.scene_id) !== Number(sceneId)) {
+      alert("Este ponto de interesse não pertence à cena atual.");
+      return;
+    }
+  } else if (targetType === "item") {
+    const item = (state.items || []).find((entry) => Number(entry.id) === targetId);
+    if (!item || Number(item.scene_id) !== Number(sceneId)) {
+      alert("Esta pista não pertence à cena atual.");
+      return;
+    }
+  }
   const response = await api("/api/board_markers", "POST", {
     scene_id: sceneId,
     target_type: targetType,
-    target_id: Number(rawId),
+    target_id: targetId,
     x: 50,
     y: 50
   });
@@ -2854,6 +2907,69 @@ function sendBoardPresentation(action, extra = {}, { optionalReceiver = false } 
     action,
     ...extra
   });
+}
+
+function sendBoardSilentSync(action, extra = {}) {
+  if (typeof boardSyncChannel === "undefined" || !boardSyncChannel || state.boardGameMode || !state.activeCampaignId) return;
+  boardSyncChannel.postMessage({
+    type: "presentation",
+    campaignId: state.activeCampaignId,
+    silent: true,
+    action,
+    ...extra
+  });
+}
+
+function publishBoardDioramaSync(immediate = false) {
+  if (state.boardGameMode) return;
+  const emit = () => {
+    boardDioramaSyncTimer = null;
+    sendBoardSilentSync("diorama-sync", {
+      dioramaMode: Boolean(state.boardDioramaMode),
+      yaw: typeof normalizeBoardYaw === "function" ? normalizeBoardYaw(state.boardDioramaYaw) : (Number(state.boardDioramaYaw) || 0),
+      tilt: typeof clampBoardTilt === "function" ? clampBoardTilt(state.boardDioramaTilt) : (Number(state.boardDioramaTilt) || 54)
+    });
+  };
+  if (immediate || typeof window === "undefined" || typeof window.setTimeout !== "function") {
+    if (boardDioramaSyncTimer && typeof window !== "undefined") {
+      window.clearTimeout?.(boardDioramaSyncTimer);
+      boardDioramaSyncTimer = null;
+    }
+    emit();
+    return;
+  }
+  if (boardDioramaSyncTimer) return;
+  boardDioramaSyncTimer = window.setTimeout(emit, 24);
+}
+
+function publishBoardRulerSync(immediate = false) {
+  if (state.boardGameMode) return;
+  const emit = () => {
+    boardRulerSyncTimer = null;
+    const active = Boolean(state.boardRulerActive && state.boardRulerStart && state.boardRulerCurrent);
+    sendBoardSilentSync("ruler-sync", {
+      sceneId: state.boardSceneId,
+      active,
+      start: active ? { ...state.boardRulerStart } : null,
+      current: active ? { ...state.boardRulerCurrent } : null
+    });
+  };
+  if (immediate || typeof window === "undefined" || typeof window.setTimeout !== "function") {
+    if (boardRulerSyncTimer && typeof window !== "undefined") {
+      window.clearTimeout?.(boardRulerSyncTimer);
+      boardRulerSyncTimer = null;
+    }
+    emit();
+    return;
+  }
+  if (boardRulerSyncTimer) return;
+  boardRulerSyncTimer = window.setTimeout(emit, 24);
+}
+
+function publishBoardLiveState() {
+  if (state.boardGameMode || state.viewMode !== "board" || state.boardMode !== "map") return;
+  publishBoardDioramaSync(true);
+  publishBoardRulerSync(true);
 }
 
 function setBoardMediaTransferStatus(kind, message) {
@@ -3355,6 +3471,50 @@ async function handleBoardPresentation(message) {
     }
     return;
   }
+  if (message.action === "diorama-sync") {
+    const modeChanged = Boolean(state.boardDioramaMode) !== Boolean(message.dioramaMode);
+    state.boardDioramaMode = Boolean(message.dioramaMode);
+    if (message.yaw !== undefined) {
+      state.boardDioramaYaw = typeof normalizeBoardYaw === "function" ? normalizeBoardYaw(message.yaw) : (Number(message.yaw) || 0);
+    }
+    if (message.tilt !== undefined) {
+      state.boardDioramaTilt = typeof clampBoardTilt === "function" ? clampBoardTilt(message.tilt) : (Number(message.tilt) || 54);
+    }
+    const workspace = typeof document !== "undefined" ? document.querySelector?.(".board-scene-workspace") : null;
+    const canvas = typeof document !== "undefined" ? document.getElementById?.("boardMapCanvas") : null;
+    const ground = typeof document !== "undefined" ? document.getElementById?.("boardMapGround") : null;
+    const stage = typeof document !== "undefined" ? document.getElementById?.("boardMapStage") : null;
+    if (workspace && canvas && ground && stage && !modeChanged) {
+      applyBoardDioramaVars();
+    } else if (state.viewMode === "board" && state.boardMode === "map") {
+      renderBoardWorkspace();
+    }
+    return;
+  }
+  if (message.action === "ruler-sync") {
+    if (message.sceneId && Number(message.sceneId) !== Number(state.boardSceneId)) return;
+    if (message.active && message.start && message.current) {
+      state.boardSyncedRuler = {
+        sceneId: Number(message.sceneId || state.boardSceneId),
+        start: { xPct: Number(message.start.xPct) || 0, yPct: Number(message.start.yPct) || 0 },
+        current: { xPct: Number(message.current.xPct) || 0, yPct: Number(message.current.yPct) || 0 }
+      };
+    } else {
+      state.boardSyncedRuler = null;
+    }
+    refreshBoardRulerOverlay();
+    return;
+  }
+  if (message.action === "dice-roll") {
+    if (message.roll && typeof message.roll === "object") {
+      showBoardStageDicePayload(message.roll, false);
+    }
+    return;
+  }
+  if (message.action === "dice-clear") {
+    clearBoardStageDice(false);
+    return;
+  }
   const sequence = ++boardPresentationSequence;
   if (message.action === "scene") {
     const scene = state.scenes.find((entry) =>
@@ -3371,6 +3531,7 @@ async function handleBoardPresentation(message) {
     state.boardSceneId = scene.id;
     state.activeSceneId = scene.id;
     state.boardSelection = null;
+    state.boardSyncedRuler = null;
     state.boardZoom = 1;
     renderAll();
     acknowledge();
@@ -3994,7 +4155,10 @@ function executeBoardRoll() {
     state.lastRoll = result;
     state.rollHistory.unshift(result);
     if (state.rollHistory.length > 15) state.rollHistory.pop();
-    if (state.viewMode === "board") renderBoardWorkspace();
+    if (state.viewMode === "board" && state.boardMode === "map") {
+      triggerBoardStageDiceRoll(result);
+      renderBoardWorkspace();
+    }
     renderDicePanel();
   }, 650);
 }
@@ -4033,6 +4197,7 @@ window.addEventListener("keydown", (event) => {
       state.boardRulerStart = null;
       state.boardRulerCurrent = null;
       refreshBoardRulerOverlay();
+      publishBoardRulerSync(true);
     } else {
       toggleBoardRuler();
     }
@@ -4167,16 +4332,41 @@ function computeBoardRulerData(scene, start, current, stageWidth, stageHeight) {
   };
 }
 
+function getActiveBoardRulerPoints() {
+  if (state.boardRulerActive && state.boardRulerStart && state.boardRulerCurrent) {
+    return {
+      start: state.boardRulerStart,
+      current: state.boardRulerCurrent,
+      synced: false
+    };
+  }
+  if (
+    state.boardGameMode &&
+    state.boardSyncedRuler &&
+    Number(state.boardSyncedRuler.sceneId) === Number(state.boardSceneId) &&
+    state.boardSyncedRuler.start &&
+    state.boardSyncedRuler.current
+  ) {
+    return {
+      start: state.boardSyncedRuler.start,
+      current: state.boardSyncedRuler.current,
+      synced: true
+    };
+  }
+  return null;
+}
+
 function renderBoardRulerOverlay(scene) {
-  const hasPoints = Boolean(state.boardRulerActive && state.boardRulerStart && state.boardRulerCurrent);
-  const x1 = hasPoints ? state.boardRulerStart.xPct : 0;
-  const y1 = hasPoints ? state.boardRulerStart.yPct : 0;
-  const x2 = hasPoints ? state.boardRulerCurrent.xPct : 0;
-  const y2 = hasPoints ? state.boardRulerCurrent.yPct : 0;
+  const activeRuler = getActiveBoardRulerPoints();
+  const hasPoints = Boolean(activeRuler);
+  const x1 = hasPoints ? activeRuler.start.xPct : 0;
+  const y1 = hasPoints ? activeRuler.start.yPct : 0;
+  const x2 = hasPoints ? activeRuler.current.xPct : 0;
+  const y2 = hasPoints ? activeRuler.current.yPct : 0;
   const midX = (x1 + x2) / 2;
   const midY = (y1 + y2) / 2;
   return `
-    <div id="boardRulerLayer" class="board-ruler-layer" ${hasPoints ? "" : "hidden"} aria-hidden="true">
+    <div id="boardRulerLayer" class="board-ruler-layer${activeRuler?.synced ? " is-master-synced" : ""}" ${hasPoints ? "" : "hidden"} aria-hidden="true">
       <svg id="boardRulerSvg" class="board-ruler-svg">
         <line id="boardRulerLine" x1="${x1}%" y1="${y1}%" x2="${x2}%" y2="${y2}%" />
         <circle id="boardRulerStartDot" cx="${x1}%" cy="${y1}%" r="4" />
@@ -4191,14 +4381,16 @@ function refreshBoardRulerOverlay() {
   const layer = typeof document !== "undefined" ? document.getElementById?.("boardRulerLayer") : null;
   const stage = typeof document !== "undefined" ? document.getElementById?.("boardMapStage") : null;
   if (!layer || !stage) return;
-  const hasPoints = Boolean(state.boardRulerActive && state.boardRulerStart && state.boardRulerCurrent);
+  const activeRuler = getActiveBoardRulerPoints();
+  const hasPoints = Boolean(activeRuler);
   layer.hidden = !hasPoints;
+  if (layer.classList) layer.classList.toggle("is-master-synced", Boolean(activeRuler?.synced));
   if (!hasPoints) return;
 
-  const x1 = state.boardRulerStart.xPct;
-  const y1 = state.boardRulerStart.yPct;
-  const x2 = state.boardRulerCurrent.xPct;
-  const y2 = state.boardRulerCurrent.yPct;
+  const x1 = activeRuler.start.xPct;
+  const y1 = activeRuler.start.yPct;
+  const x2 = activeRuler.current.xPct;
+  const y2 = activeRuler.current.yPct;
   const line = document.getElementById?.("boardRulerLine");
   const startDot = document.getElementById?.("boardRulerStartDot");
   const endDot = document.getElementById?.("boardRulerEndDot");
@@ -4220,8 +4412,8 @@ function refreshBoardRulerOverlay() {
   const scene = state.scenes.find((entry) => entry.id === state.boardSceneId);
   const metrics = computeBoardRulerData(
     scene,
-    state.boardRulerStart,
-    state.boardRulerCurrent,
+    activeRuler.start,
+    activeRuler.current,
     Math.max(1, stage.clientWidth || 1),
     Math.max(1, stage.clientHeight || 1)
   );
@@ -4252,6 +4444,7 @@ function startBoardRuler(event) {
   state.boardRulerCurrent = point;
   boardRulerDragState = { stage, pointerId: event.pointerId };
   refreshBoardRulerOverlay();
+  publishBoardRulerSync(true);
   document.addEventListener("pointermove", moveBoardRuler);
   document.addEventListener("pointerup", stopBoardRuler, { once: true });
   document.addEventListener("pointercancel", stopBoardRuler, { once: true });
@@ -4267,6 +4460,7 @@ function moveBoardRuler(event) {
     event.clientY
   );
   refreshBoardRulerOverlay();
+  publishBoardRulerSync(false);
 }
 
 function stopBoardRuler() {
@@ -4274,6 +4468,7 @@ function stopBoardRuler() {
   document.removeEventListener("pointerup", stopBoardRuler);
   document.removeEventListener("pointercancel", stopBoardRuler);
   boardRulerDragState = null;
+  publishBoardRulerSync(true);
 }
 
 function toggleBoardRuler() {
@@ -4283,11 +4478,13 @@ function toggleBoardRuler() {
     state.boardRulerStart = null;
     state.boardRulerCurrent = null;
   }
+  publishBoardRulerSync(true);
   renderBoardWorkspace();
 }
 
 function toggleBoardDiorama() {
   state.boardDioramaMode = !state.boardDioramaMode;
+  publishBoardDioramaSync(true);
   renderBoardWorkspace();
 }
 
@@ -4304,8 +4501,8 @@ function setBoardDioramaInteracting(active) {
 function applyBoardDioramaVars() {
   const ground = typeof document !== "undefined" ? document.getElementById?.("boardMapGround") : null;
   const stage = typeof document !== "undefined" ? document.getElementById?.("boardMapStage") : null;
-  const yaw = typeof normalizeBoardYaw === "function" ? normalizeBoardYaw(state.boardDioramaYaw) : 0;
-  const tilt = typeof clampBoardTilt === "function" ? clampBoardTilt(state.boardDioramaTilt) : 54;
+  const yaw = typeof normalizeBoardYaw === "function" ? normalizeBoardYaw(state.boardDioramaYaw) : (((Math.round(Number(state.boardDioramaYaw) || 0) % 360) + 360) % 360);
+  const tilt = typeof clampBoardTilt === "function" ? clampBoardTilt(state.boardDioramaTilt) : Math.max(24, Math.min(72, Math.round(Number(state.boardDioramaTilt) || 54)));
   const pitch = typeof computeDioramaStandeePitch === "function" ? computeDioramaStandeePitch(tilt) : -tilt;
   state.boardDioramaYaw = yaw;
   state.boardDioramaTilt = tilt;
@@ -4336,12 +4533,14 @@ function rotateBoardDiorama(deltaDeg) {
   setBoardDioramaInteracting(false);
   state.boardDioramaYaw = (Number(state.boardDioramaYaw) || 0) + Number(deltaDeg || 0);
   applyBoardDioramaVars();
+  publishBoardDioramaSync(true);
 }
 
 function setBoardDioramaYaw(value) {
   setBoardDioramaInteracting(true);
   state.boardDioramaYaw = Number(value) || 0;
   applyBoardDioramaVars();
+  publishBoardDioramaSync(false);
   if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
     boardDioramaInteractTimer = window.setTimeout(() => setBoardDioramaInteracting(false), 180);
   }
@@ -4351,6 +4550,7 @@ function setBoardDioramaTilt(value) {
   setBoardDioramaInteracting(true);
   state.boardDioramaTilt = Number(value) || 54;
   applyBoardDioramaVars();
+  publishBoardDioramaSync(false);
   if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
     boardDioramaInteractTimer = window.setTimeout(() => setBoardDioramaInteracting(false), 180);
   }
@@ -4361,6 +4561,110 @@ function resetBoardDioramaCamera() {
   state.boardDioramaYaw = 0;
   state.boardDioramaTilt = 54;
   applyBoardDioramaVars();
+  publishBoardDioramaSync(true);
+}
+
+function renderBoardStageDiceLayer() {
+  const roll = state.boardActiveDiceRoll;
+  if (!roll || !Array.isArray(roll.dice) || !roll.dice.length) {
+    return `<div id="boardStageDiceLayer" class="board-stage-dice-layer" hidden aria-hidden="true"></div>`;
+  }
+  const animate = boardRenderedDiceRollId !== roll.rollId;
+  boardRenderedDiceRollId = roll.rollId;
+  const layout = typeof computeMaqueteDiceLayout === "function"
+    ? computeMaqueteDiceLayout(roll.dice.length)
+    : roll.dice.map((_, i) => ({ xPct: 44 + i * 10, yPct: 50, rotZ: i % 2 ? 10 : -10 }));
+  const diceHtml = roll.dice.map((die, idx) => {
+    const slot = layout[idx] || { xPct: 50, yPct: 50, rotZ: 0 };
+    const roleClass = `is-${die.role || "single"}`;
+    const stateClass = die.cancelled ? "is-cancelled" : roll.isCrit ? "is-crit" : roll.isFumble ? "is-fumble" : "";
+    const delayMs = idx * 95;
+    const sidesLabel = `d${Number(die.sides) || 6}`;
+    const valueLabel = esc(String(die.value));
+    return `
+      <div
+        class="board-3d-die-anchor ${animate ? "is-dropping" : ""}"
+        style="left:${slot.xPct}%;top:${slot.yPct}%;--die-rot-z:${slot.rotZ}deg;--die-delay:${delayMs}ms;"
+      >
+        <div class="board-3d-die-shadow" aria-hidden="true"></div>
+        <div class="board-3d-die ${roleClass} ${stateClass}" title="${esc(`${sidesLabel}: ${die.value}`)}">
+          <div class="board-3d-die-face is-top">
+            <span class="board-3d-die-val">${valueLabel}</span>
+            <small class="board-3d-die-kind">${esc(sidesLabel)}</small>
+          </div>
+          <div class="board-3d-die-face is-front" aria-hidden="true"><span>${esc(sidesLabel)}</span></div>
+          <div class="board-3d-die-face is-back" aria-hidden="true"><span>${valueLabel}</span></div>
+          <div class="board-3d-die-face is-left" aria-hidden="true"></div>
+          <div class="board-3d-die-face is-right" aria-hidden="true"></div>
+          <div class="board-3d-die-face is-bottom" aria-hidden="true"></div>
+        </div>
+      </div>
+    `;
+  }).join("");
+  const badgeTone = roll.isCrit ? "is-crit" : roll.isFumble ? "is-fumble" : "";
+  return `
+    <div id="boardStageDiceLayer" class="board-stage-dice-layer" data-roll-id="${esc(roll.rollId)}" aria-live="polite">
+      ${diceHtml}
+      <div class="board-stage-dice-summary ${badgeTone} ${animate ? "is-appearing" : ""}" onpointerdown="event.stopPropagation()">
+        <strong class="board-stage-dice-total">${esc(String(roll.total))}</strong>
+        <span class="board-stage-dice-meta">${esc(roll.dtStatus || roll.title)}</span>
+        <button type="button" class="board-stage-dice-close" onclick="clearBoardStageDice()" aria-label="Limpar dados do tabuleiro" title="Limpar dados">×</button>
+      </div>
+    </div>
+  `;
+}
+
+function showBoardStageDicePayload(payload, broadcast = true) {
+  if (!payload || !Array.isArray(payload.dice) || !payload.dice.length) return;
+  if (boardStageDiceTimer && typeof window !== "undefined") {
+    window.clearTimeout?.(boardStageDiceTimer);
+    boardStageDiceTimer = null;
+  }
+  state.boardActiveDiceRoll = payload;
+  boardRenderedDiceRollId = null;
+  const layer = typeof document !== "undefined" ? document.getElementById?.("boardStageDiceLayer") : null;
+  if (layer) {
+    const temp = document.createElement?.("div");
+    if (temp) {
+      temp.innerHTML = renderBoardStageDiceLayer();
+      const nextLayer = temp.firstElementChild;
+      if (nextLayer && layer.replaceWith) layer.replaceWith(nextLayer);
+    }
+  }
+  if (broadcast) {
+    sendBoardSilentSync("dice-roll", { roll: payload });
+  }
+  if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+    boardStageDiceTimer = window.setTimeout(() => {
+      if (state.boardActiveDiceRoll?.rollId === payload.rollId) {
+        clearBoardStageDice(false);
+      }
+    }, 12000);
+  }
+}
+
+function triggerBoardStageDiceRoll(rollResult) {
+  if (typeof buildBoardDiceRollPayload !== "function") return;
+  const payload = buildBoardDiceRollPayload(rollResult);
+  if (!payload) return;
+  showBoardStageDicePayload(payload, !state.boardGameMode);
+}
+
+function clearBoardStageDice(broadcast = true) {
+  if (boardStageDiceTimer && typeof window !== "undefined") {
+    window.clearTimeout?.(boardStageDiceTimer);
+    boardStageDiceTimer = null;
+  }
+  state.boardActiveDiceRoll = null;
+  boardRenderedDiceRollId = null;
+  const layer = typeof document !== "undefined" ? document.getElementById?.("boardStageDiceLayer") : null;
+  if (layer) {
+    layer.hidden = true;
+    layer.innerHTML = "";
+  }
+  if (broadcast && !state.boardGameMode) {
+    sendBoardSilentSync("dice-clear", {});
+  }
 }
 
 function refreshBoardDioramaDepths(stage) {
@@ -4511,6 +4815,14 @@ function handleBoardAssetThumbClick(event, sceneId, mediaId) {
     event?.preventDefault?.();
     return;
   }
+  const media = (state.scene_media || []).find((entry) => entry.id === mediaId);
+  const replaceMap = typeof shouldReplaceMapOnDrop === "function"
+    ? shouldReplaceMapOnDrop(media?.layer, getBoardActiveLayer())
+    : (media?.layer === "map" || getBoardActiveLayer() === "map");
+  if (replaceMap) {
+    setSceneMapFromMedia(sceneId, mediaId);
+    return;
+  }
   placeMediaAsBoardProp(sceneId, mediaId, 50, 50);
 }
 
@@ -4519,10 +4831,17 @@ function startBoardAssetDrag(event, sceneId, mediaId, fromModal = false) {
   if (event.target?.closest?.("button, select, input, label")) {
     if (!event.currentTarget?.classList?.contains("board-dock-thumb")) return;
   }
+  const media = (state.scene_media || []).find((entry) => entry.id === mediaId);
+  const activeLayer = getBoardActiveLayer();
+  const isMapLayer = typeof shouldReplaceMapOnDrop === "function"
+    ? shouldReplaceMapOnDrop(media?.layer, activeLayer)
+    : (media?.layer === "map" || activeLayer === "map");
   const thumb = boardImgUrl(state.boardSceneAssets?.[sceneId]?.media_images?.[String(mediaId)] || "");
   boardAssetDragState = {
     sceneId,
     mediaId,
+    layer: activeLayer,
+    isMapLayer,
     fromModal: Boolean(fromModal),
     thumb,
     startX: event.clientX,
@@ -4543,14 +4862,18 @@ function moveBoardAssetDrag(event) {
     if (dist < 6) return;
     drag.active = true;
     const ghost = document.createElement("div");
-    ghost.className = "board-asset-drag-ghost";
+    ghost.className = `board-asset-drag-ghost ${drag.isMapLayer ? "is-map-drag" : ""}`;
     ghost.innerHTML = drag.thumb
-      ? `<img src="${esc(drag.thumb)}" alt="" draggable="false" />`
-      : `<span>IMG</span>`;
+      ? `<img src="${esc(drag.thumb)}" alt="" draggable="false" />${drag.isMapLayer ? `<span class="board-asset-drag-badge">Substituir mapa</span>` : ""}`
+      : `<span>${drag.isMapLayer ? "MAPA" : "IMG"}</span>`;
     document.body.appendChild(ghost);
     drag.ghost = ghost;
     const stage = $("boardMapStage");
     if (stage) stage.classList.add("is-drop-target");
+    if (drag.isMapLayer) {
+      const ground = $("boardMapGround");
+      if (ground) ground.classList.add("is-map-drop-target");
+    }
     if (drag.fromModal) {
       const backdrop = document.querySelector(".board-assets-backdrop");
       if (backdrop) backdrop.classList.add("is-drag-pass-through");
@@ -4572,6 +4895,8 @@ function stopBoardAssetDrag(event) {
   if (drag.ghost) drag.ghost.remove();
   const stage = $("boardMapStage");
   if (stage) stage.classList.remove("is-drop-target");
+  const ground = $("boardMapGround");
+  if (ground) ground.classList.remove("is-map-drop-target");
   const backdrop = document.querySelector(".board-assets-backdrop");
   if (backdrop) backdrop.classList.remove("is-drag-pass-through");
   if (!drag.active) return;
@@ -4597,6 +4922,10 @@ function stopBoardAssetDrag(event) {
     event.clientY >= scrollRect.top &&
     event.clientY <= scrollRect.bottom;
   if (!insideBoard) return;
+  if (drag.isMapLayer) {
+    setSceneMapFromMedia(drag.sceneId, drag.mediaId);
+    return;
+  }
   const pt = getBoardStagePercentPoint(stage, event.clientX, event.clientY);
   const x = Math.max(2, Math.min(98, Math.round(pt.xPct * 10) / 10));
   const y = Math.max(2, Math.min(98, Math.round(pt.yPct * 10) / 10));

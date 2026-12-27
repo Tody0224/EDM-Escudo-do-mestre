@@ -107,6 +107,9 @@ function executeDualRoll() {
   state.lastRoll = resultObj;
   state.rollHistory.unshift(resultObj);
   if (state.rollHistory.length > 15) state.rollHistory.pop();
+  if (state.viewMode === "board" && state.boardMode === "map" && typeof triggerBoardStageDiceRoll === "function") {
+    triggerBoardStageDiceRoll(resultObj);
+  }
   renderDicePanel();
 }
 
@@ -124,6 +127,9 @@ function rollEmbeddedTest(testId) {
   state.rollHistory.unshift(resultObj);
   if (state.rollHistory.length > 15) state.rollHistory.pop();
 
+  if (state.viewMode === "board" && state.boardMode === "map" && typeof triggerBoardStageDiceRoll === "function") {
+    triggerBoardStageDiceRoll(resultObj);
+  }
   renderWorkspace();
   renderDicePanel();
 }
@@ -173,6 +179,9 @@ function rollNpcDndCheck(npcId, label, modifier = 0) {
   state.lastRoll = resultObj;
   state.rollHistory.unshift(resultObj);
   if (state.rollHistory.length > 15) state.rollHistory.pop();
+  if (state.viewMode === "board" && state.boardMode === "map" && typeof triggerBoardStageDiceRoll === "function") {
+    triggerBoardStageDiceRoll(resultObj);
+  }
   renderDicePanel();
 }
 
@@ -203,6 +212,9 @@ function executeSingleRoll(overrideSides = null) {
   state.lastRoll = resultObj;
   state.rollHistory.unshift(resultObj);
   if (state.rollHistory.length > 15) state.rollHistory.pop();
+  if (state.viewMode === "board" && state.boardMode === "map" && typeof triggerBoardStageDiceRoll === "function") {
+    triggerBoardStageDiceRoll(resultObj);
+  }
   renderDicePanel();
 }
 

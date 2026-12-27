@@ -64,7 +64,11 @@ const {
   extractInviteCodeClient,
   buildCampaignInviteUrl,
   getAgentSystemClient,
-  filterDetachedCompatibleAgents
+  filterDetachedCompatibleAgents,
+  filterSceneMarkerCandidates,
+  shouldReplaceMapOnDrop,
+  computeMaqueteDiceLayout,
+  buildBoardDiceRollPayload
 } = loadWorkspaceHelpers();
 
 test("computeBoardRulerMetrics calculates grid squares, meters, midpoint, and pt-BR label", () => {
@@ -894,6 +898,69 @@ test("invite link parsing and detached compatible character filtering behave acc
     [2]
   );
 });
+
+test("scene marker picker scopes strictly to current map scene, map layer drops replace map, and 3D dice payloads normalize cleanly", () => {
+  const pois = [
+    { id: 1, scene_id: 10, title: "Altar" },
+    { id: 2, scene_id: 10, title: "Já marcado" },
+    { id: 3, scene_id: 20, title: "Outra cena" }
+  ];
+  const items = [
+    { id: 11, scene_id: 10, name: "Diário" },
+    { id: 12, scene_id: 20, name: "Chave de outra cena" },
+    { id: 13, scene_id: 10, name: "Pista já marcada" }
+  ];
+  const markers = [
+    { id: 100, scene_id: 10, target_type: "poi", target_id: 2 },
+    { id: 101, scene_id: 10, target_type: "item", target_id: 13 },
+    { id: 102, scene_id: 20, target_type: "poi", target_id: 1 }
+  ];
+  const scoped = filterSceneMarkerCandidates(10, pois, items, markers);
+  assert.deepEqual(Array.from(scoped.pois, (p) => p.id), [1]);
+  assert.deepEqual(Array.from(scoped.items, (i) => i.id), [11]);
+
+  assert.equal(shouldReplaceMapOnDrop("map", "prop"), true);
+  assert.equal(shouldReplaceMapOnDrop("prop", "map"), true);
+  assert.equal(shouldReplaceMapOnDrop("prop", "overlay"), false);
+
+  const layout2 = computeMaqueteDiceLayout(2);
+  assert.equal(layout2.length, 2);
+  assert.notEqual(layout2[0].xPct, layout2[1].xPct);
+  const layout6 = computeMaqueteDiceLayout(6);
+  assert.equal(layout6.length, 6);
+
+  const dualPayload = buildBoardDiceRollPayload({
+    type: "dual",
+    title: "Tabuleiro · d6 + d8",
+    total: 11,
+    dtStatus: "PASSOU (DT 10)",
+    isCrit: false,
+    isFumble: false,
+    pavorDie: 6,
+    pavorVal: 2,
+    rolls: [
+      { label: "Atributo (d6)", val: 4, cancelled: false },
+      { label: "Perícia (d8)", val: 7, cancelled: false }
+    ]
+  }, "roll-1");
+  assert.equal(dualPayload.rollId, "roll-1");
+  assert.equal(dualPayload.total, 11);
+  assert.equal(dualPayload.dice.length, 3);
+  assert.equal(dualPayload.dice[0].role, "attr");
+  assert.equal(dualPayload.dice[1].sides, 8);
+  assert.equal(dualPayload.dice[2].role, "pavor");
+
+  const singlePayload = buildBoardDiceRollPayload({
+    type: "single",
+    title: "1d20+3",
+    total: 18,
+    results: [15]
+  }, "roll-2");
+  assert.equal(singlePayload.dice[0].sides, 20);
+  assert.equal(singlePayload.dice[0].value, 15);
+  assert.equal(singlePayload.total, 18);
+});
+
 
 
 

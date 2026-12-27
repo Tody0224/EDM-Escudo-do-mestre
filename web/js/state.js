@@ -67,6 +67,8 @@ let state = {
   boardRulerActive: false,
   boardRulerStart: null,
   boardRulerCurrent: null,
+  boardSyncedRuler: null,
+  boardActiveDiceRoll: null,
   boardDioramaMode: false,
   boardDioramaYaw: 0,
   boardDioramaTilt: 54,
@@ -152,6 +154,12 @@ if (boardSyncChannel) {
     if (state.boardGameMode && event.data?.type === "presentation-video-query" &&
         event.data.campaignId === state.activeCampaignId && boardActiveVideo) {
       publishBoardVideoState();
+      return;
+    }
+    if (!state.boardGameMode && event.data?.type === "presentation-state-query" &&
+        event.data.campaignId === state.activeCampaignId &&
+        typeof publishBoardLiveState === "function") {
+      publishBoardLiveState();
       return;
     }
     if (event.data?.type === "presentation-ack") {
@@ -457,6 +465,10 @@ async function loadAllData() {
     state.boardMode = "map";
     state.boardGameMode = true;
     state.viewMode = "board";
+    boardSyncChannel?.postMessage({
+      type: "presentation-state-query",
+      campaignId: gameScene.campaign_id
+    });
   } else if (searchParams.has("board_game_scene")) {
     state.boardSceneId = null;
     state.boardMode = "overview";

@@ -789,3 +789,75 @@ test("placeMediaAsBoardProp sends lightweight media_id payload without base64 an
   assert.equal(state.board_props[0].id, 99);
 });
 
+test("diorama mode, yaw/tilt, ruler, and 3D dice rolls sync silently from master to game mode", async () => {
+  const master = createBoardContext();
+  const game = createBoardContext();
+  master.state.boardGameMode = false;
+  master.state.viewMode = "board";
+  master.state.boardMode = "map";
+  master.state.boardDioramaMode = false;
+  master.state.boardDioramaYaw = 0;
+  master.state.boardDioramaTilt = 54;
+  master.state.boardRulerActive = false;
+  master.context.document.removeEventListener = () => {};
+  vm.runInContext("renderBoardWorkspace = () => {}; esc = (v) => String(v);", master.context);
+  vm.runInContext("renderBoardWorkspace = () => {}; esc = (v) => String(v);", game.context);
+
+  master.context.toggleBoardDiorama();
+  const dioramaMsg = master.messages.findLast((m) => m.action === "diorama-sync");
+  assert.equal(dioramaMsg.silent, true);
+  assert.equal(dioramaMsg.dioramaMode, true);
+  await game.context.handleBoardPresentation(dioramaMsg);
+  assert.equal(game.state.boardDioramaMode, true);
+
+  master.context.rotateBoardDiorama(45);
+  const rotateMsg = master.messages.findLast((m) => m.action === "diorama-sync");
+  assert.equal(rotateMsg.yaw, 45);
+  await game.context.handleBoardPresentation(rotateMsg);
+  assert.equal(game.state.boardDioramaYaw, 45);
+
+  master.state.boardRulerActive = true;
+  master.state.boardRulerStart = { xPct: 10, yPct: 20 };
+  master.state.boardRulerCurrent = { xPct: 50, yPct: 60 };
+  master.context.publishBoardRulerSync(true);
+  const rulerMsg = master.messages.findLast((m) => m.action === "ruler-sync");
+  assert.equal(rulerMsg.active, true);
+  assert.equal(rulerMsg.sceneId, 1);
+  await game.context.handleBoardPresentation(rulerMsg);
+  assert.equal(game.state.boardSyncedRuler.start.xPct, 10);
+  assert.equal(game.state.boardSyncedRuler.start.yPct, 20);
+  assert.equal(game.state.boardSyncedRuler.current.xPct, 50);
+  assert.equal(game.state.boardSyncedRuler.current.yPct, 60);
+
+  const rulerHtml = game.context.renderBoardRulerOverlay(game.state.scenes[0]);
+  assert.match(rulerHtml, /is-master-synced/);
+  assert.doesNotMatch(rulerHtml, /is-master-synced"\s+hidden/);
+
+  master.context.toggleBoardRuler();
+  await game.context.handleBoardPresentation(master.messages.findLast((m) => m.action === "ruler-sync"));
+  assert.equal(game.state.boardSyncedRuler, null);
+
+  master.context.showBoardStageDicePayload({
+    rollId: "r-sync",
+    title: "Tabuleiro · d6 + d6",
+    total: 9,
+    dtStatus: "PASSOU (DT 8)",
+    isCrit: false,
+    isFumble: false,
+    dice: [{ sides: 6, value: 4, role: "attr", cancelled: false }, { sides: 6, value: 5, role: "skill", cancelled: false }]
+  }, true);
+  const diceMsg = master.messages.findLast((m) => m.action === "dice-roll");
+  assert.equal(diceMsg.roll.total, 9);
+  await game.context.handleBoardPresentation(diceMsg);
+  assert.equal(game.state.boardActiveDiceRoll.rollId, "r-sync");
+  const diceHtml = game.context.renderBoardStageDiceLayer();
+  assert.match(diceHtml, /board-3d-die-anchor/);
+  assert.match(diceHtml, /PASSOU \(DT 8\)/);
+
+  master.context.clearBoardStageDice(true);
+  await game.context.handleBoardPresentation(master.messages.findLast((m) => m.action === "dice-clear"));
+  assert.equal(game.state.boardActiveDiceRoll, null);
+  assert.equal(master.alerts.length, 0);
+});
+
+

@@ -960,6 +960,124 @@ function filterDetachedCompatibleAgents(agentsList, campaignSystem) {
   });
 }
 
+function filterSceneMarkerCandidates(sceneId, pois = [], items = [], boardMarkers = []) {
+  const targetSceneId = Number(sceneId);
+  if (!Number.isFinite(targetSceneId) || targetSceneId <= 0) {
+    return { pois: [], items: [] };
+  }
+  const sceneMarkers = (Array.isArray(boardMarkers) ? boardMarkers : []).filter(
+    (marker) => Number(marker?.scene_id) === targetSceneId
+  );
+  const hasMarker = (type, id) =>
+    sceneMarkers.some((marker) => marker.target_type === type && Number(marker.target_id) === Number(id));
+  const candidatePois = (Array.isArray(pois) ? pois : []).filter(
+    (poi) => Number(poi?.scene_id) === targetSceneId && !hasMarker("poi", poi.id)
+  );
+  const candidateItems = (Array.isArray(items) ? items : []).filter(
+    (item) => Number(item?.scene_id) === targetSceneId && !hasMarker("item", item.id)
+  );
+  return { pois: candidatePois, items: candidateItems };
+}
+
+function shouldReplaceMapOnDrop(mediaLayer, activeDockLayer = "") {
+  const normalize = (value) => String(value || "").trim().toLowerCase();
+  const layer = normalize(mediaLayer);
+  const dock = normalize(activeDockLayer);
+  return dock === "map" || layer === "map";
+}
+
+function computeMaqueteDiceLayout(count) {
+  const total = Math.max(1, Math.min(8, Math.round(Number(count) || 1)));
+  const presets = {
+    1: [{ xPct: 50, yPct: 50, rotZ: -8 }],
+    2: [
+      { xPct: 43, yPct: 50, rotZ: -12 },
+      { xPct: 57, yPct: 48, rotZ: 14 }
+    ],
+    3: [
+      { xPct: 41, yPct: 47, rotZ: -14 },
+      { xPct: 51, yPct: 56, rotZ: 7 },
+      { xPct: 59, yPct: 46, rotZ: 18 }
+    ],
+    4: [
+      { xPct: 40, yPct: 45, rotZ: -15 },
+      { xPct: 50, yPct: 42, rotZ: 9 },
+      { xPct: 46, yPct: 57, rotZ: 12 },
+      { xPct: 60, yPct: 52, rotZ: -9 }
+    ]
+  };
+  if (presets[total]) return presets[total];
+  const slots = [];
+  const cols = Math.min(4, total);
+  const rows = Math.ceil(total / cols);
+  for (let i = 0; i < total; i += 1) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const xSpread = cols > 1 ? (col / (cols - 1) - 0.5) * 30 : 0;
+    const ySpread = rows > 1 ? (row / (rows - 1) - 0.5) * 18 : 0;
+    const jitterX = ((i * 17) % 5) - 2;
+    const jitterY = ((i * 13) % 5) - 2;
+    slots.push({
+      xPct: Math.round((50 + xSpread + jitterX) * 10) / 10,
+      yPct: Math.round((49 + ySpread + jitterY) * 10) / 10,
+      rotZ: ((i % 2 === 0 ? -1 : 1) * (8 + ((i * 7) % 12)))
+    });
+  }
+  return slots;
+}
+
+function buildBoardDiceRollPayload(rollResult, rollId = "") {
+  if (!rollResult || typeof rollResult !== "object") return null;
+  const dice = [];
+  if (rollResult.type === "dual" && Array.isArray(rollResult.rolls)) {
+    rollResult.rolls.forEach((die, idx) => {
+      const label = String(die?.label || "");
+      const sidesMatch = label.match(/d(\d+)/i);
+      const sides = sidesMatch ? Number(sidesMatch[1]) : 6;
+      const role = /bônus|bonus/i.test(label)
+        ? "bonus"
+        : /perícia|pericia/i.test(label) || idx === 1
+          ? "skill"
+          : "attr";
+      dice.push({
+        sides: Number.isFinite(sides) && sides > 0 ? sides : 6,
+        value: Number(die?.val) || 1,
+        role,
+        cancelled: Boolean(die?.cancelled)
+      });
+    });
+    if (rollResult.pavorVal !== null && rollResult.pavorVal !== undefined && Number(rollResult.pavorDie) > 0) {
+      dice.push({
+        sides: Number(rollResult.pavorDie) || 6,
+        value: Number(rollResult.pavorVal) || 1,
+        role: "pavor",
+        cancelled: false
+      });
+    }
+  } else if (Array.isArray(rollResult.results)) {
+    const titleMatch = String(rollResult.title || "").match(/d(\d+)/i);
+    const sides = titleMatch ? Number(titleMatch[1]) : 20;
+    rollResult.results.slice(0, 8).forEach((value) => {
+      dice.push({
+        sides: Number.isFinite(sides) && sides > 0 ? sides : 20,
+        value: Number(value) || 1,
+        role: "single",
+        cancelled: false
+      });
+    });
+  }
+  if (!dice.length) return null;
+  return {
+    rollId: String(rollId || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
+    title: String(rollResult.title || "Rolagem"),
+    total: Number(rollResult.total) || 0,
+    dtStatus: String(rollResult.dtStatus || ""),
+    isCrit: Boolean(rollResult.isCrit),
+    isFumble: Boolean(rollResult.isFumble),
+    dice: dice.slice(0, 8)
+  };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     computeBoardRulerMetrics,
@@ -1013,7 +1131,11 @@ if (typeof module !== "undefined" && module.exports) {
     extractInviteCodeClient,
     buildCampaignInviteUrl,
     getAgentSystemClient,
-    filterDetachedCompatibleAgents
+    filterDetachedCompatibleAgents,
+    filterSceneMarkerCandidates,
+    shouldReplaceMapOnDrop,
+    computeMaqueteDiceLayout,
+    buildBoardDiceRollPayload
   };
 }
 
