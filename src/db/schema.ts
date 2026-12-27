@@ -306,9 +306,7 @@ export const itemTests = pgTable(
 
 export const agents = pgTable('agents', {
   id: serial('id').primaryKey(),
-  campaignId: integer('campaign_id')
-    .references(() => campaigns.id, { onDelete: 'cascade' })
-    .notNull(),
+  campaignId: integer('campaign_id').references(() => campaigns.id, { onDelete: 'set null' }),
   playerUserId: integer('player_user_id').references(() => users.id, { onDelete: 'set null' }),
   playerEmail: text('player_email').notNull().default(''),
   name: text('name').notNull().default('Nome do Agente'),

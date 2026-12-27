@@ -36,7 +36,12 @@ let state = {
   sceneSectionFilter: "etapas",
   sceneRailCollapsed: true,
   activeSceneRailTab: "npcs",
-  viewMode: "scene", // "scene" | "board" | "combat" | "rules" | "mechanics" | "sheets"
+  viewMode: "campaigns", // "campaigns" | "characters" | "rules" | "scene" | "board" | "combat" | "npcs" | "mechanics" | "sheets"
+  pendingInviteCode: "",
+  inviteModalData: null,
+  shareModalCampaignId: null,
+  sheetContextMode: "campaign", // "campaign" | "personal"
+  newCharacterSystem: "ordem_v2",
   boardMode: "overview",
   boardGameMode: false,
   boardPlayerHudHidden: false,

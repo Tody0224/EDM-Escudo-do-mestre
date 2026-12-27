@@ -460,7 +460,57 @@ async function addNpc() {
   const name = $("npcName").value.trim();
   if (!scene || !name) return;
 
-  const hp = Number($("npcHp").value) || 10;
+  const hp = Math.max(1, Number($("npcHp").value) || 10);
+  const isDnd = getActiveCampaignSystem() === "dnd_2024";
+  if (isDnd) {
+    const clampDndScore = (id) => {
+      const n = parseInt($(id)?.value, 10);
+      return Number.isFinite(n) ? Math.max(1, Math.min(30, n)) : 10;
+    };
+    const actionsText = ($("npcActions")?.value || "").trim();
+    const sheetData = {
+      system: "dnd_2024",
+      vd: ($("npcCr")?.value || "").trim(),
+      defesa: ($("npcAc")?.value || "").trim(),
+      deslocamento: ($("npcSpeed")?.value || "").trim(),
+      creature_type: ($("npcCreatureType")?.value || "").trim(),
+      ataques: actionsText,
+      dnd_stats: {
+        str: clampDndScore("npcDnd_str"),
+        dex: clampDndScore("npcDnd_dex"),
+        con: clampDndScore("npcDnd_con"),
+        int: clampDndScore("npcDnd_int"),
+        wis: clampDndScore("npcDnd_wis"),
+        cha: clampDndScore("npcDnd_cha")
+      }
+    };
+    await api("/api/npcs", "POST", {
+      campaign_id: state.activeCampaignId,
+      scene_id: scene.id,
+      name,
+      role: $("npcRole").value,
+      element: "Nenhum",
+      location: $("npcLocation").value.trim(),
+      description: $("npcDescription").value.trim(),
+      hp_current: hp,
+      hp_max: hp,
+      pd_current: 0,
+      pd_max: 0,
+      rd: 0,
+      attr_fisico: 4,
+      attr_mente: 4,
+      attr_emocao: 4,
+      skills_json: {},
+      actions: actionsText,
+      sheet_json: sheetData,
+      appearance_mode: $("newNpcStepId_mode").value,
+      step_ids: getSelectedNpcStepIds("newNpcStepId")
+    });
+    state.showNewNpcForm = false;
+    await loadAllData();
+    return;
+  }
+
   const pd = Number($("npcPd").value) || 10;
   const skillsObj = {};
   ORDEM_SKILLS_META.forEach((s) => {
@@ -485,6 +535,7 @@ async function addNpc() {
     attr_emocao: Number($("npcAttrEmocao").value) || 4,
     skills_json: skillsObj,
     actions: $("npcActions").value.trim(),
+    sheet_json: { system: "ordem_v2" },
     appearance_mode: $("newNpcStepId_mode").value,
     step_ids: getSelectedNpcStepIds("newNpcStepId")
   });
@@ -510,23 +561,71 @@ function toggleEditNpc(id) {
 
 async function saveNpcSkills(id) {
   const npc = state.npcs.find((n) => n.id === id);
-  const skillsObj = {};
-  ORDEM_SKILLS_META.forEach((s) => {
-    skillsObj[s.key] = Number($(`editNpcSkill_${id}_${s.key}`).value) || 4;
-  });
   const nextName = $(`editNpcName_${id}`).value.trim();
   const nextHpMax = Math.max(1, parseInt($(`editNpcHpMax_${id}`)?.value, 10) || (npc ? npc.hp_max : 10));
-  const rawPdMax = parseInt($(`editNpcPdMax_${id}`)?.value, 10);
-  const nextPdMax = Number.isNaN(rawPdMax) ? (npc ? npc.pd_max : 10) : Math.max(0, rawPdMax);
-
   let nextHpCur = npc ? Number(npc.hp_current ?? nextHpMax) : nextHpMax;
-  let nextPdCur = npc ? Number(npc.pd_current ?? nextPdMax) : nextPdMax;
   if (npc) {
     if (nextHpMax > npc.hp_max && npc.hp_current === npc.hp_max) {
       nextHpCur = nextHpMax;
     } else if (nextHpCur > nextHpMax) {
       nextHpCur = nextHpMax;
     }
+  }
+
+  const isDnd = typeof isDndNpc === "function" && isDndNpc(npc, getActiveCampaignSystem());
+  if (isDnd) {
+    const prevSheet = parseNpcSheetData(npc?.sheet_json);
+    const clampDndScore = (elId, fallback) => {
+      const n = parseInt($(elId)?.value, 10);
+      return Number.isFinite(n) ? Math.max(1, Math.min(30, n)) : fallback;
+    };
+    const nextActions = $(`editNpcActions_${id}`).value;
+    const sheetData = {
+      ...prevSheet,
+      system: "dnd_2024",
+      vd: ($(`editNpcCr_${id}`)?.value || "").trim(),
+      defesa: ($(`editNpcAc_${id}`)?.value || "").trim(),
+      deslocamento: ($(`editNpcSpeed_${id}`)?.value || "").trim(),
+      creature_type: ($(`editNpcCreatureType_${id}`)?.value || "").trim(),
+      dnd_stats: {
+        str: clampDndScore(`editNpcDnd_${id}_str`, prevSheet.dnd_stats.str),
+        dex: clampDndScore(`editNpcDnd_${id}_dex`, prevSheet.dnd_stats.dex),
+        con: clampDndScore(`editNpcDnd_${id}_con`, prevSheet.dnd_stats.con),
+        int: clampDndScore(`editNpcDnd_${id}_int`, prevSheet.dnd_stats.int),
+        wis: clampDndScore(`editNpcDnd_${id}_wis`, prevSheet.dnd_stats.wis),
+        cha: clampDndScore(`editNpcDnd_${id}_cha`, prevSheet.dnd_stats.cha)
+      }
+    };
+    await api(`/api/npcs/${id}`, "PUT", {
+      ...(nextName ? { name: nextName } : {}),
+      role: $(`editNpcRole_${id}`).value,
+      element: "Nenhum",
+      location: $(`editNpcLocation_${id}`).value.trim(),
+      description: $(`editNpcDescription_${id}`).value.trim(),
+      hp_max: nextHpMax,
+      hp_current: nextHpCur,
+      pd_max: 0,
+      pd_current: 0,
+      rd: 0,
+      actions: nextActions,
+      sheet_json: sheetData,
+      appearance_mode: $(`editNpcStepId_${id}_mode`).value,
+      step_ids: getSelectedNpcStepIds(`editNpcStepId_${id}`)
+    });
+    state.editingNpcId = null;
+    await loadAllData();
+    return;
+  }
+
+  const skillsObj = {};
+  ORDEM_SKILLS_META.forEach((s) => {
+    skillsObj[s.key] = Number($(`editNpcSkill_${id}_${s.key}`).value) || 4;
+  });
+  const rawPdMax = parseInt($(`editNpcPdMax_${id}`)?.value, 10);
+  const nextPdMax = Number.isNaN(rawPdMax) ? (npc ? npc.pd_max : 10) : Math.max(0, rawPdMax);
+
+  let nextPdCur = npc ? Number(npc.pd_current ?? nextPdMax) : nextPdMax;
+  if (npc) {
     if (nextPdMax > npc.pd_max && npc.pd_current === npc.pd_max) {
       nextPdCur = nextPdMax;
     } else if (nextPdCur > nextPdMax) {
@@ -1287,7 +1386,16 @@ async function logoutPortal() {
 
 async function joinCampaignByCode(inputId = "joinCampaignCodeInput") {
   const input = $(inputId);
-  const code = (input ? input.value : "").trim().toUpperCase();
+  const raw = input ? input.value : "";
+  const drawer = $("playerJoinDrawer");
+  if (drawer) drawer.classList.add("hidden");
+  const joinBtn = $("toggleJoinCampaignBtn");
+  if (joinBtn) joinBtn.classList.remove("active");
+  if (typeof openInvitePreviewModal === "function") {
+    await openInvitePreviewModal(raw, "");
+    return;
+  }
+  const code = String(raw || "").trim().toUpperCase();
   if (!code) {
     alert("Informe o código de convite da campanha.");
     return;
@@ -1295,10 +1403,6 @@ async function joinCampaignByCode(inputId = "joinCampaignCodeInput") {
   try {
     const res = await api("/api/campaigns/join", "POST", { invite_code: code });
     if (input) input.value = "";
-    const drawer = $("playerJoinDrawer");
-    if (drawer) drawer.classList.add("hidden");
-    const joinBtn = $("toggleJoinCampaignBtn");
-    if (joinBtn) joinBtn.classList.remove("active");
     if (res && res.campaign_id) {
       state.activeCampaignId = res.campaign_id;
     }
@@ -1393,7 +1497,13 @@ $("newSceneBtn").onclick = createScene;
 $("toggleDiceBtn").onclick = toggleDiceSidebar;
 
 function initAuthPortal() {
+  if (typeof capturePendingInviteFromUrl === "function") {
+    capturePendingInviteFromUrl();
+  }
   setAuthMode(state.authMode || "login", { showGate: false });
+  if (typeof syncAuthInviteBanner === "function") {
+    syncAuthInviteBanner();
+  }
   if (typeof EscudoAuth === "undefined") {
     showAuthGate(true, "Serviço de autenticação não carregado.");
     return;
@@ -1422,6 +1532,12 @@ function initAuthPortal() {
       await loadAllData();
       if (gen !== syncGeneration) return;
       finishAuthBoot();
+      const pendingCode = typeof readPendingInviteCode === "function" ? readPendingInviteCode() : "";
+      if (pendingCode && typeof openInvitePreviewModal === "function") {
+        window.setTimeout(() => {
+          void openInvitePreviewModal(pendingCode, "");
+        }, 80);
+      }
     } catch (error) {
       if (gen !== syncGeneration) return;
       showAuthGate(true, error.message || "Não foi possível entrar. Tente novamente.");

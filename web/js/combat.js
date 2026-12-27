@@ -400,6 +400,7 @@ function buildNpcCombatant(npc, existingParticipants = []) {
   const uid = hasBaseAlready
     ? `npc_${npc.id}_c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`
     : `npc_${npc.id}`;
+  const isDnd = typeof isDndNpc === "function" && isDndNpc(npc, getActiveCampaignSystem());
   const side = npc.role === "Aliado" ? "ally" : npc.role === "Neutro" ? "neutral" : "enemy";
 
   return {
@@ -410,7 +411,7 @@ function buildNpcCombatant(npc, existingParticipants = []) {
     side,
     name: uniqueName,
     role: npc.role || "Criatura",
-    element: npc.element || "Nenhum",
+    element: isDnd ? (sheet.creature_type || "") : (npc.element || "Nenhum"),
     accent: side === "ally" ? "#16a34a" : side === "neutral" ? "#d97706" : "#dc2626",
     initiative: 0,
     initDetail: "",
@@ -418,9 +419,9 @@ function buildNpcCombatant(npc, existingParticipants = []) {
     skillDie: skillInit,
     hpCurrent: hasBaseAlready ? Math.max(1, Number(npc.hp_max ?? 10)) : Number(npc.hp_current ?? npc.hp_max ?? 10),
     hpMax: Math.max(1, Number(npc.hp_max ?? 10)),
-    pdCurrent: hasBaseAlready ? Math.max(0, Number(npc.pd_max ?? 10)) : Number(npc.pd_current ?? npc.pd_max ?? 10),
-    pdMax: Math.max(0, Number(npc.pd_max ?? 10)),
-    rd: Number(npc.rd ?? 0),
+    pdCurrent: isDnd ? 0 : (hasBaseAlready ? Math.max(0, Number(npc.pd_max ?? 10)) : Number(npc.pd_current ?? npc.pd_max ?? 10)),
+    pdMax: isDnd ? 0 : Math.max(0, Number(npc.pd_max ?? 10)),
+    rd: isDnd ? 0 : Number(npc.rd ?? 0),
     defesa: sheet.defesa || "",
     conditions: [],
     note: npc.location || ""
@@ -449,9 +450,10 @@ function syncCombatantsFromLiveSources(combat) {
       if (npc) {
         const sheet = parseNpcSheetData(npc.sheet_json);
         const skills = parseSkills(npc.skills_json);
+        const isDnd = typeof isDndNpc === "function" && isDndNpc(npc, getActiveCampaignSystem());
         p.role = npc.role || p.role;
-        p.element = npc.element || p.element;
-        p.rd = Number(npc.rd ?? p.rd);
+        p.element = isDnd ? (sheet.creature_type || "") : (npc.element || p.element);
+        p.rd = isDnd ? 0 : Number(npc.rd ?? p.rd);
         p.defesa = sheet.defesa || p.defesa;
         p.attrDie = parseDieSides(npc.attr_fisico, 6);
         p.skillDie = parseDieSides(skills["Acrobacia"] || skills["Percepção"] || 6, 6);
@@ -459,8 +461,8 @@ function syncCombatantsFromLiveSources(combat) {
           p.name = npc.name;
           p.hpCurrent = Number(npc.hp_current ?? p.hpCurrent);
           p.hpMax = Math.max(1, Number(npc.hp_max ?? p.hpMax));
-          p.pdCurrent = Number(npc.pd_current ?? p.pdCurrent);
-          p.pdMax = Math.max(0, Number(npc.pd_max ?? p.pdMax));
+          p.pdCurrent = isDnd ? 0 : Number(npc.pd_current ?? p.pdCurrent);
+          p.pdMax = isDnd ? 0 : Math.max(0, Number(npc.pd_max ?? p.pdMax));
         }
       }
     }
@@ -956,6 +958,54 @@ function renderCombatantInlineSheetHtml(p) {
     const npc = state.npcs.find((n) => n.id === p.sourceId);
     if (!npc) return `<div class="combat-inline-sheet"><span style="color:var(--text-muted);">Ficha original não encontrada.</span></div>`;
     const sheet = parseNpcSheetData(npc.sheet_json);
+    const isDnd = typeof isDndNpc === "function" && isDndNpc(npc, getActiveCampaignSystem());
+    if (isDnd) {
+      const ds = sheet.dnd_stats || { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
+      const abilList = [
+        { k: "str", label: "FOR", score: ds.str },
+        { k: "dex", label: "DES", score: ds.dex },
+        { k: "con", label: "CON", score: ds.con },
+        { k: "int", label: "INT", score: ds.int },
+        { k: "wis", label: "SAB", score: ds.wis },
+        { k: "cha", label: "CAR", score: ds.cha }
+      ];
+      const statLine = [
+        sheet.defesa ? `CA ${sheet.defesa}` : "",
+        sheet.deslocamento ? `Desl. ${sheet.deslocamento}` : "",
+        sheet.vd ? `ND ${sheet.vd.replace(/^ND\s*/i, "")}` : "",
+        sheet.prof_bonus ? `Prof. ${sheet.prof_bonus}` : "",
+        sheet.init_bonus ? `Inic. ${sheet.init_bonus}` : ""
+      ].filter(Boolean).join(" · ");
+      return `
+        <div class="combat-inline-sheet">
+          ${statLine ? `<div class="combat-inline-stats mono">${esc(statLine)}</div>` : ""}
+          <div class="combat-inline-skills">
+            ${abilList.map((ab) => {
+              const mod = computeNpcAbilityMod(ab.score);
+              return `<button type="button" class="icon-btn mono monster-skill-btn" onclick="rollNpcDndCheck(${npc.id}, '${ab.label}', ${mod})" title="Rolar 1d20${formatNpcSignedMod(mod)}">${ab.label} ${ab.score} (${formatNpcSignedMod(mod)})</button>`;
+            }).join("")}
+          </div>
+          ${(sheet.saves || sheet.skills_dnd || sheet.imunidades || sheet.resistencias || sheet.vulnerabilidades) ? `
+            <div class="combat-inline-defenses">
+              ${sheet.saves ? `<span><strong>Salvag.:</strong> ${esc(sheet.saves)}</span>` : ""}
+              ${sheet.skills_dnd ? `<span><strong>Perícias:</strong> ${esc(sheet.skills_dnd)}</span>` : ""}
+              ${sheet.imunidades ? `<span><strong>Imune:</strong> ${esc(sheet.imunidades)}</span>` : ""}
+              ${sheet.resistencias ? `<span><strong>Resist.:</strong> ${esc(sheet.resistencias)}</span>` : ""}
+              ${sheet.vulnerabilidades ? `<span><strong>Vulner.:</strong> ${esc(sheet.vulnerabilidades)}</span>` : ""}
+            </div>
+          ` : ""}
+          ${sheet.habilidades ? `<div class="combat-inline-text"><strong>Traços &amp; Habilidades</strong>\n${esc(sheet.habilidades)}</div>` : ""}
+          ${sheet.ataques ? `<div class="combat-inline-text"><strong>Ações &amp; Ataques</strong>\n${esc(sheet.ataques)}</div>` : ""}
+          ${sheet.bonus_actions ? `<div class="combat-inline-text"><strong>Ações Bônus</strong>\n${esc(sheet.bonus_actions)}</div>` : ""}
+          ${sheet.reactions ? `<div class="combat-inline-text"><strong>Reações</strong>\n${esc(sheet.reactions)}</div>` : ""}
+          ${sheet.legendary_actions ? `<div class="combat-inline-text"><strong>Ações Lendárias</strong>\n${esc(sheet.legendary_actions)}</div>` : ""}
+          ${!sheet.ataques && !sheet.habilidades && npc.actions ? `<div class="combat-inline-text"><strong>Ações &amp; Habilidades</strong>\n${esc(npc.actions)}</div>` : ""}
+          <div class="combat-inline-actions">
+            <button type="button" class="icon-btn" onclick="openEditCatalogNpcSheet(${npc.id})">Abrir ficha completa</button>
+          </div>
+        </div>
+      `;
+    }
     const skills = parseSkills(npc.skills_json);
     const trained = ORDEM_SKILLS_META.filter((s) => (skills[s.key] || 4) > 4);
     const statLine = [

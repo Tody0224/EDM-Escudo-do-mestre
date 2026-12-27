@@ -10,9 +10,12 @@ import {
   handlePost,
   handlePut,
   joinCampaignByInviteCode,
+  linkAgentToCampaign,
+  previewCampaignByInviteCode,
   rotateCampaignInviteCode,
   storeCampaignSound,
   storeSceneVideo,
+  unlinkAgentFromCampaign,
 } from './db/repository.ts';
 import {
   createUserWithPassword,
@@ -73,8 +76,11 @@ export interface ApiDependencies {
   }) => Promise<DbUser>;
   updateUserRole: (userId: number, role: PortalRole) => Promise<DbUser>;
   fetchAllDataForUser: (user: DbUser, viewAs?: PortalRole) => Promise<unknown>;
-  joinCampaignByInviteCode: (rawCode: unknown, user: DbUser) => Promise<ApiResult>;
+  previewCampaignByInviteCode: (rawCode: unknown, user: DbUser) => Promise<ApiResult>;
+  joinCampaignByInviteCode: (rawCode: unknown, user: DbUser, rawAgentId?: unknown) => Promise<ApiResult>;
   rotateCampaignInviteCode: (rawCampaignId: string, user: DbUser) => Promise<ApiResult>;
+  linkAgentToCampaign: (rawAgentId: string, rawCampaignId: unknown, user: DbUser) => Promise<ApiResult>;
+  unlinkAgentFromCampaign: (rawAgentId: string, user: DbUser) => Promise<ApiResult>;
   fetchSceneMedia: (rawMediaId: string, user: DbUser) => Promise<ApiResult>;
   fetchBoardSceneAssets: (rawSceneId: string, user: DbUser) => Promise<ApiResult>;
   fetchCampaignBoardAssets: (rawCampaignId: string, user: DbUser) => Promise<ApiResult>;
@@ -113,8 +119,11 @@ const DEFAULT_DEPS: ApiDependencies = {
   createUserWithPassword,
   updateUserRole,
   fetchAllDataForUser,
+  previewCampaignByInviteCode,
   joinCampaignByInviteCode,
   rotateCampaignInviteCode,
+  linkAgentToCampaign,
+  unlinkAgentFromCampaign,
   fetchSceneMedia,
   fetchBoardSceneAssets,
   fetchCampaignBoardAssets,
@@ -485,8 +494,31 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
   );
 
   router.post(
+    '/campaigns/preview_invite',
+    requireJsonBody,
+    wrap((req) => {
+      const body = req.body as Record<string, unknown>;
+      return deps.previewCampaignByInviteCode(body.invite_code ?? body.inviteCode, req.dbUser!);
+    }),
+  );
+
+  router.post(
     '/campaigns/:id/rotate_invite',
     wrap((req) => deps.rotateCampaignInviteCode(String(req.params.id), req.dbUser!)),
+  );
+
+  router.post(
+    '/agents/:id/link_campaign',
+    requireJsonBody,
+    wrap((req) => {
+      const body = req.body as Record<string, unknown>;
+      return deps.linkAgentToCampaign(String(req.params.id), body.campaign_id ?? body.campaignId, req.dbUser!);
+    }),
+  );
+
+  router.post(
+    '/agents/:id/unlink_campaign',
+    wrap((req) => deps.unlinkAgentFromCampaign(String(req.params.id), req.dbUser!)),
   );
 
   router.get(

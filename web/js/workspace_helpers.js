@@ -56,8 +56,42 @@ function formatTestMetaText(test) {
   return parts.join(" · ");
 }
 
-function formatNpcMetaText(npc, playerView = false) {
+function computeNpcAbilityMod(score) {
+  const n = Number(score);
+  if (!Number.isFinite(n)) return 0;
+  return Math.floor((n - 10) / 2);
+}
+
+function formatNpcSignedMod(mod) {
+  const n = Number(mod) || 0;
+  return n >= 0 ? `+${n}` : String(n);
+}
+
+function isDndNpc(npc, campaignSystem = "") {
+  if (npc && npc.sheet_json) {
+    try {
+      const parsed = typeof npc.sheet_json === "string" ? JSON.parse(npc.sheet_json) : npc.sheet_json;
+      if (parsed && parsed.system === "dnd_2024") return true;
+      if (parsed && parsed.system === "ordem_v2") return false;
+    } catch {
+      // ignora JSON inválido e cai no sistema da campanha
+    }
+  }
+  return campaignSystem === "dnd_2024";
+}
+
+function formatNpcMetaText(npc, playerView = false, campaignSystem = "") {
   if (!npc || typeof npc !== "object") return "";
+  if (isDndNpc(npc, campaignSystem)) {
+    const sheet = typeof parseNpcSheetData === "function" ? parseNpcSheetData(npc.sheet_json) : {};
+    const parts = [];
+    if (npc.role) parts.push(String(npc.role));
+    if (sheet.creature_type) parts.push(String(sheet.creature_type));
+    if (!playerView && sheet.vd) parts.push(String(sheet.vd));
+    if (!playerView && sheet.defesa) parts.push(`CA ${sheet.defesa}`);
+    if (npc.location) parts.push(String(npc.location));
+    return parts.join(" · ");
+  }
   const parts = [];
   if (npc.role) parts.push(String(npc.role));
   if (npc.element && npc.element !== "Nenhum") parts.push(String(npc.element));
@@ -712,7 +746,9 @@ function buildUniqueCombatantCopyName(baseName, existingParticipants = []) {
 }
 
 function parseNpcSheetData(raw) {
+  const defaultStats = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
   const defaults = {
+    system: "",
     vd: "",
     defesa: "",
     deslocamento: "",
@@ -724,13 +760,32 @@ function parseNpcSheetData(raw) {
     enigma_medo: "",
     ataques: "",
     habilidades: "",
-    notas: ""
+    notas: "",
+    creature_type: "",
+    alignment: "",
+    xp: "",
+    prof_bonus: "",
+    init_bonus: "",
+    passive_perception: "",
+    languages: "",
+    saves: "",
+    skills_dnd: "",
+    bonus_actions: "",
+    reactions: "",
+    legendary_actions: "",
+    dnd_stats: { ...defaultStats }
   };
   if (!raw) return defaults;
   try {
     const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return defaults;
+    const rawStats = parsed.dnd_stats && typeof parsed.dnd_stats === "object" ? parsed.dnd_stats : {};
+    const clampScore = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(1, Math.min(30, Math.round(n))) : 10;
+    };
     return {
+      system: parsed.system === "dnd_2024" ? "dnd_2024" : parsed.system === "ordem_v2" ? "ordem_v2" : "",
       vd: String(parsed.vd || ""),
       defesa: String(parsed.defesa || ""),
       deslocamento: String(parsed.deslocamento || ""),
@@ -742,7 +797,27 @@ function parseNpcSheetData(raw) {
       enigma_medo: String(parsed.enigma_medo || ""),
       ataques: String(parsed.ataques || ""),
       habilidades: String(parsed.habilidades || ""),
-      notas: String(parsed.notas || "")
+      notas: String(parsed.notas || ""),
+      creature_type: String(parsed.creature_type || ""),
+      alignment: String(parsed.alignment || ""),
+      xp: String(parsed.xp || ""),
+      prof_bonus: String(parsed.prof_bonus || ""),
+      init_bonus: String(parsed.init_bonus || ""),
+      passive_perception: String(parsed.passive_perception || ""),
+      languages: String(parsed.languages || ""),
+      saves: String(parsed.saves || ""),
+      skills_dnd: String(parsed.skills_dnd || ""),
+      bonus_actions: String(parsed.bonus_actions || ""),
+      reactions: String(parsed.reactions || ""),
+      legendary_actions: String(parsed.legendary_actions || ""),
+      dnd_stats: {
+        str: clampScore(rawStats.str),
+        dex: clampScore(rawStats.dex),
+        con: clampScore(rawStats.con),
+        int: clampScore(rawStats.int),
+        wis: clampScore(rawStats.wis),
+        cha: clampScore(rawStats.cha)
+      }
     };
   } catch {
     return defaults;
@@ -772,7 +847,7 @@ function filterCampaignNpcs(npcsList, filters = {}) {
     if (q) {
       const sheet = parseNpcSheetData(npc.sheet_json);
       const hay = norm(
-        `${npc.name || ""} ${npc.role || ""} ${npc.element || ""} ${npc.location || ""} ${npc.description || ""} ${npc.actions || ""} ${sheet.vd} ${sheet.ataques} ${sheet.habilidades}`
+        `${npc.name || ""} ${npc.role || ""} ${npc.element || ""} ${npc.location || ""} ${npc.description || ""} ${npc.actions || ""} ${sheet.vd} ${sheet.creature_type} ${sheet.alignment} ${sheet.xp} ${sheet.languages} ${sheet.ataques} ${sheet.habilidades} ${sheet.bonus_actions} ${sheet.reactions} ${sheet.legendary_actions}`
       );
       if (!q.split(/\s+/).every((tok) => hay.includes(tok))) return false;
     }
@@ -827,6 +902,64 @@ function stripBinaryMediaFromCampaignJson(value) {
   return clean(value);
 }
 
+function extractInviteCodeClient(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  try {
+    if (/^https?:\/\//i.test(trimmed) || trimmed.includes("convite=")) {
+      const urlLike = /^https?:\/\//i.test(trimmed)
+        ? trimmed
+        : `https://local.invalid/${trimmed.startsWith("?") ? trimmed : `?${trimmed}`}`;
+      const parsed = new URL(urlLike);
+      const fromQuery =
+        parsed.searchParams.get("convite") ||
+        parsed.searchParams.get("invite") ||
+        parsed.searchParams.get("code");
+      if (fromQuery) {
+        return fromQuery.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 16);
+      }
+    }
+  } catch {
+    // fallback direto
+  }
+  const match = trimmed.match(/convite=([a-zA-Z0-9_-]+)/i);
+  if (match && match[1]) {
+    return match[1].replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 16);
+  }
+  return trimmed.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 16);
+}
+
+function buildCampaignInviteUrl(origin, code) {
+  const cleanCode = extractInviteCodeClient(code);
+  const cleanOrigin = String(origin || "").replace(/\/+$/, "");
+  if (!cleanCode) return cleanOrigin || "";
+  return `${cleanOrigin}/?convite=${encodeURIComponent(cleanCode)}`;
+}
+
+function getAgentSystemClient(agent, fallbackSystem = "ordem_v2") {
+  if (agent && agent.data_json) {
+    try {
+      const parsed = typeof agent.data_json === "string" ? JSON.parse(agent.data_json) : agent.data_json;
+      if (parsed && parsed.system === "dnd_2024") return "dnd_2024";
+      if (parsed && parsed.system === "ordem_v2") return "ordem_v2";
+    } catch {
+      // ignora JSON inválido
+    }
+  }
+  return fallbackSystem === "dnd_2024" ? "dnd_2024" : "ordem_v2";
+}
+
+function filterDetachedCompatibleAgents(agentsList, campaignSystem) {
+  const targetSys = normalizeClientCampaignSystem(campaignSystem);
+  return (Array.isArray(agentsList) ? agentsList : []).filter((agent) => {
+    if (!agent || !agent.is_mine) return false;
+    if (agent.campaign_id !== null && agent.campaign_id !== undefined && agent.campaign_id !== "") {
+      return false;
+    }
+    return getAgentSystemClient(agent, targetSys) === targetSys;
+  });
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     computeBoardRulerMetrics,
@@ -873,7 +1006,14 @@ if (typeof module !== "undefined" && module.exports) {
     buildUniqueCombatantCopyName,
     parseNpcSheetData,
     filterCampaignNpcs,
-    stripBinaryMediaFromCampaignJson
+    computeNpcAbilityMod,
+    formatNpcSignedMod,
+    isDndNpc,
+    stripBinaryMediaFromCampaignJson,
+    extractInviteCodeClient,
+    buildCampaignInviteUrl,
+    getAgentSystemClient,
+    filterDetachedCompatibleAgents
   };
 }
 

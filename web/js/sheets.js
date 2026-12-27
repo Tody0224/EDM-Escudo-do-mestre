@@ -63,15 +63,19 @@ function getAgentSummarySubtitle(agent) {
   return [d.ocupacao || "Agente", d.nivelNex ? `Nív./NEX ${d.nivelNex}` : ""].filter(Boolean).join(" · ");
 }
 
-function resetSheetWizardDraft() {
-  const sys = getActiveCampaignSystem();
-  const preset = SHEET_COLOR_PRESETS[getCampaignAgents().length % SHEET_COLOR_PRESETS.length];
+function resetSheetWizardDraft(overrideSystem = "", isPersonal = false) {
+  const sys = overrideSystem === "dnd_2024" || overrideSystem === "ordem_v2"
+    ? overrideSystem
+    : getActiveCampaignSystem();
+  const baseList = isPersonal ? (state.agents || []).filter((a) => a.is_mine) : getCampaignAgents();
+  const preset = SHEET_COLOR_PRESETS[baseList.length % SHEET_COLOR_PRESETS.length];
   if (sys === "dnd_2024") {
     const cat = getDndCatalogObject();
     const defCls = cat.classes.find((c) => c.id === "guerreiro") || cat.classes[0];
     const defBg = cat.backgrounds.find((b) => b.id === "soldado") || cat.backgrounds[0];
     state.sheetWizardDraft = {
       system: "dnd_2024",
+      isPersonal: Boolean(isPersonal),
       name: "",
       portrait_data: "",
       accent_color: preset.accent,
@@ -89,6 +93,7 @@ function resetSheetWizardDraft() {
   } else {
     state.sheetWizardDraft = {
       system: "ordem_v2",
+      isPersonal: Boolean(isPersonal),
       name: "",
       portrait_data: "",
       accent_color: preset.accent,
@@ -99,19 +104,27 @@ function resetSheetWizardDraft() {
 }
 
 function ensureSheetWizardDraft() {
-  const activeSys = getActiveCampaignSystem();
-  if (!state.sheetWizardDraft || state.sheetWizardDraft.system !== activeSys) {
-    resetSheetWizardDraft();
+  const isPersonal = state.sheetContextMode === "personal";
+  const activeSys = isPersonal
+    ? (state.newCharacterSystem === "dnd_2024" ? "dnd_2024" : "ordem_v2")
+    : getActiveCampaignSystem();
+  if (!state.sheetWizardDraft || state.sheetWizardDraft.system !== activeSys || Boolean(state.sheetWizardDraft.isPersonal) !== isPersonal) {
+    resetSheetWizardDraft(activeSys, isPersonal);
   }
   return state.sheetWizardDraft;
 }
 
 function startGuidedSheetWizard() {
-  resetSheetWizardDraft();
+  state.sheetContextMode = "campaign";
+  resetSheetWizardDraft(getActiveCampaignSystem(), false);
   navigateSheetHash("#ficha/nova/conceito");
 }
 
 function renderSheetsWorkspace() {
+  if (state.sheetContextMode === "personal" && typeof renderPersonalCharactersWorkspace === "function") {
+    renderPersonalCharactersWorkspace();
+    return;
+  }
   const main = $("mainWorkspace");
   if (!main) return;
   const playerView = isPlayerView();
@@ -1096,8 +1109,9 @@ async function finalizeSheetWizard() {
     };
   }
 
+  const isPersonal = Boolean(draft.isPersonal || state.sheetContextMode === "personal");
   const res = await api("/api/agents", "POST", {
-    campaign_id: state.activeCampaignId,
+    campaign_id: isPersonal ? null : state.activeCampaignId,
     name: finalName,
     accent_color: draft.accent_color,
     soft_color: draft.soft_color,
@@ -1133,7 +1147,7 @@ function renderSheetEditorView(main, agent) {
         </div>
 
         <div class="sheet-editor-actions">
-          ${!playerView ? `
+          ${!playerView && agent.campaign_id ? `
             <label class="sheet-player-assign">
               <span>Jogador</span>
               <input
@@ -1144,8 +1158,11 @@ function renderSheetEditorView(main, agent) {
               />
             </label>
           ` : ""}
+          ${agent.is_mine && agent.campaign_id ? `
+            <button type="button" class="icon-btn" onclick="unlinkCharacterFromCampaign(${agent.id})">Desvincular</button>
+          ` : ""}
           <button type="button" class="primary" onclick="navigateSheetHash('#ficha/${agent.id}/imprimir')">Salvar PDF / Imprimir A4</button>
-          ${!playerView ? `
+          ${!playerView || (agent.is_mine && !agent.campaign_id) ? `
             <button type="button" class="icon-btn" onclick="duplicateAgentSheet(${agent.id})">Duplicar</button>
             <button type="button" class="icon-btn danger" onclick="deleteAgentSheet(${agent.id})">Excluir</button>
           ` : ""}
@@ -1564,7 +1581,11 @@ async function updateAgentColor(agentId, accent, soft) {
   ag.accent_color = accent;
   ag.soft_color = soft;
   await api(`/api/agents/${agentId}`, "PUT", { accent_color: accent, soft_color: soft });
-  renderSheetsWorkspace();
+  if (state.viewMode === "characters" && typeof renderPersonalCharactersWorkspace === "function") {
+    renderPersonalCharactersWorkspace();
+  } else {
+    renderSheetsWorkspace();
+  }
 }
 
 async function saveSheetName(agentId, rawText) {

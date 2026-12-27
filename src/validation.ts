@@ -400,7 +400,16 @@ export function normalizeNpcSheetJson(value: unknown): string {
   }
   if (!isPlainObject(obj)) return '{}';
   const cleanStr = (v: unknown, max = 600) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const cleanScore = (v: unknown, fallback = 10) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(1, Math.min(30, Math.round(n)));
+  };
+  const systemRaw = cleanStr(obj.system, 24);
+  const system = systemRaw === 'dnd_2024' ? 'dnd_2024' : systemRaw === 'ordem_v2' ? 'ordem_v2' : '';
+  const rawDndStats = isPlainObject(obj.dnd_stats) ? obj.dnd_stats : null;
   const cleanObj: Record<string, unknown> = {
+    ...(system ? { system } : {}),
     vd: cleanStr(obj.vd, 32),
     defesa: cleanStr(obj.defesa, 32),
     deslocamento: cleanStr(obj.deslocamento, 48),
@@ -413,6 +422,30 @@ export function normalizeNpcSheetJson(value: unknown): string {
     ataques: cleanStr(obj.ataques, 2000),
     habilidades: cleanStr(obj.habilidades, 2000),
     notas: cleanStr(obj.notas, 2000),
+    creature_type: cleanStr(obj.creature_type, 64),
+    alignment: cleanStr(obj.alignment, 64),
+    xp: cleanStr(obj.xp, 32),
+    prof_bonus: cleanStr(obj.prof_bonus, 16),
+    init_bonus: cleanStr(obj.init_bonus, 16),
+    passive_perception: cleanStr(obj.passive_perception, 16),
+    languages: cleanStr(obj.languages, 240),
+    saves: cleanStr(obj.saves, 240),
+    skills_dnd: cleanStr(obj.skills_dnd, 400),
+    bonus_actions: cleanStr(obj.bonus_actions, 2000),
+    reactions: cleanStr(obj.reactions, 2000),
+    legendary_actions: cleanStr(obj.legendary_actions, 2000),
+    ...(rawDndStats
+      ? {
+          dnd_stats: {
+            str: cleanScore(rawDndStats.str, 10),
+            dex: cleanScore(rawDndStats.dex, 10),
+            con: cleanScore(rawDndStats.con, 10),
+            int: cleanScore(rawDndStats.int, 10),
+            wis: cleanScore(rawDndStats.wis, 10),
+            cha: cleanScore(rawDndStats.cha, 10),
+          },
+        }
+      : {}),
   };
   return JSON.stringify(cleanObj);
 }
@@ -486,3 +519,44 @@ export function normalizeSceneBranchTargets(
   }
   return targets;
 }
+
+export function extractInviteCode(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    if (/^https?:\/\//i.test(trimmed) || trimmed.includes('convite=')) {
+      const urlLike = /^https?:\/\//i.test(trimmed)
+        ? trimmed
+        : `https://local.invalid/${trimmed.startsWith('?') ? trimmed : `?${trimmed}`}`;
+      const parsed = new URL(urlLike);
+      const fromQuery = parsed.searchParams.get('convite') || parsed.searchParams.get('invite') || parsed.searchParams.get('code');
+      if (fromQuery) {
+        return fromQuery.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 16);
+      }
+    }
+  } catch {
+    // fallback para leitura direta do código
+  }
+  const match = trimmed.match(/convite=([a-zA-Z0-9_-]+)/i);
+  if (match && match[1]) {
+    return match[1].replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 16);
+  }
+  return trimmed.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 16);
+}
+
+export function getAgentDataSystem(dataJson: unknown, fallbackCampaignSystem?: string | null): 'ordem_v2' | 'dnd_2024' {
+  if (dataJson) {
+    try {
+      const parsed = typeof dataJson === 'string' ? JSON.parse(dataJson) : dataJson;
+      if (isPlainObject(parsed)) {
+        if (parsed.system === 'dnd_2024') return 'dnd_2024';
+        if (parsed.system === 'ordem_v2') return 'ordem_v2';
+      }
+    } catch {
+      // ignora JSON inválido e cai no fallback
+    }
+  }
+  return fallbackCampaignSystem === 'dnd_2024' ? 'dnd_2024' : 'ordem_v2';
+}
+

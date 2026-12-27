@@ -424,8 +424,8 @@ function renderBoardWorkspace() {
         <h2>NENHUMA CAMPANHA ATIVA</h2>
         <p>Entre em uma campanha com o código do Mestre para abrir o tabuleiro.</p>
         <div class="player-join-inline-box">
-          <input id="boardEmptyJoinCode" placeholder="Código de convite (ex: AB12CD)" maxlength="16" aria-label="Código de convite da campanha" />
-          <button class="primary" onclick="joinCampaignByCode($('boardEmptyJoinCode').value)">Entrar na Campanha</button>
+          <input id="boardEmptyJoinCode" placeholder="Código ou link de convite" aria-label="Código ou link de convite da campanha" />
+          <button class="primary" onclick="joinCampaignByCode('boardEmptyJoinCode')">Entrar na Campanha</button>
         </div>
       </div>
     `

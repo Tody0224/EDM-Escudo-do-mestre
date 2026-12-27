@@ -146,6 +146,36 @@ function rollNpcSkillById(npcId, skillName, attrVal, skillVal) {
   executeDualRoll();
 }
 
+function rollNpcDndCheck(npcId, label, modifier = 0) {
+  const npc = state.npcs.find((n) => n.id === npcId);
+  const npcName = npc ? npc.name : "NPC";
+  const mod = Math.round(Number(modifier) || 0);
+  const modStr = mod > 0 ? `+${mod}` : mod < 0 ? `${mod}` : "";
+  $("diceSidebar")?.classList.remove("collapsed");
+  if (typeof isCompactViewport === "function" && isCompactViewport()) {
+    $("leftSidebar")?.classList.add("collapsed");
+    if (typeof updateLeftSidebarToggleButton === "function") updateLeftSidebarToggleButton();
+  }
+  if (typeof syncMobileDrawerBackdrop === "function") syncMobileDrawerBackdrop();
+  state.diceMode = "single";
+  state.singleQty = 1;
+  state.singleDie = 20;
+  state.singleMod = mod;
+  setDiceMode("single");
+  const roll = rollDie(20);
+  const resultObj = {
+    type: "single",
+    title: `${npcName} • ${label} (1d20${modStr})`,
+    total: roll + mod,
+    results: [roll],
+    mod
+  };
+  state.lastRoll = resultObj;
+  state.rollHistory.unshift(resultObj);
+  if (state.rollHistory.length > 15) state.rollHistory.pop();
+  renderDicePanel();
+}
+
 function executeSingleRoll(overrideSides = null) {
   const qty = overrideSides ? 1 : Math.max(1, Math.min(20, Number($("singleQty").value) || 1));
   const sides = overrideSides || Number($("singleDie").value);

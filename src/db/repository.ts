@@ -28,6 +28,8 @@ import {
 } from './schema.ts';
 import type { DbUser, PortalRole } from './users.ts';
 import {
+  extractInviteCode,
+  getAgentDataSystem,
   HttpError,
   isPlainObject,
   MAX_STREAMED_VIDEO_BYTES,
@@ -480,6 +482,12 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
         : [];
 
     const allAccessibleCampaigns = [...ownedCampaigns, ...joinedCampaigns];
+    const personalAgentRows = await db
+      .select()
+      .from(agents)
+      .where(eq(agents.playerUserId, user.id))
+      .orderBy(asc(agents.id));
+
     if (allAccessibleCampaigns.length === 0) {
       return {
         campaigns: [],
@@ -496,7 +504,18 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
         npc_step_appearances: [],
         items: [],
         item_tests: [],
-        agents: [],
+        agents: personalAgentRows.map((a) => ({
+          id: a.id,
+          campaign_id: a.campaignId,
+          player_user_id: a.playerUserId,
+          player_email: a.playerEmail,
+          is_mine: true,
+          name: a.name,
+          accent_color: a.accentColor,
+          soft_color: a.softColor,
+          portrait_data: a.portraitData,
+          data_json: a.dataJson,
+        })),
         board_tokens: [],
         board_markers: [],
         board_props: [],
@@ -909,11 +928,18 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
           item_id: l.itemId,
           test_id: l.testId,
         })),
-      agents: agentRows.map((a) => ({
+      agents: Array.from(
+        new Map(
+          [...agentRows, ...personalAgentRows].map((a) => [a.id, a]),
+        ).values(),
+      ).map((a) => ({
         id: a.id,
         campaign_id: a.campaignId,
         player_user_id: a.playerUserId,
-        player_email: ownerCampaignIdSet.has(a.campaignId) || isUserAssignedToAgent(a, user) ? a.playerEmail : '',
+        player_email:
+          (a.campaignId !== null && ownerCampaignIdSet.has(a.campaignId)) || isUserAssignedToAgent(a, user)
+            ? a.playerEmail
+            : '',
         is_mine: isUserAssignedToAgent(a, user),
         name: a.name,
         accent_color: a.accentColor,
@@ -1005,12 +1031,163 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
   }
 }
 
-export async function joinCampaignByInviteCode(rawCode: unknown, user: DbUser) {
+export async function previewCampaignByInviteCode(rawCode: unknown, user: DbUser) {
   try {
-    if (typeof rawCode !== 'string' || !rawCode.trim()) {
-      throw new HttpError(400, 'Informe o código de convite da campanha.');
+    const normalizedCode = extractInviteCode(rawCode);
+    if (!normalizedCode) {
+      throw new HttpError(400, 'Informe o código ou link de convite da campanha.');
     }
-    const normalizedCode = rawCode.trim().toUpperCase();
+    const [campaign] = await db
+      .select({
+        id: campaigns.id,
+        name: campaigns.name,
+        system: campaigns.system,
+        ownerUserId: campaigns.ownerUserId,
+      })
+      .from(campaigns)
+      .where(eq(campaigns.inviteCode, normalizedCode))
+      .limit(1);
+
+    if (!campaign) {
+      throw new HttpError(404, 'Código de convite inválido ou campanha não encontrada.');
+    }
+
+    const isOwner = campaign.ownerUserId === user.id;
+    let alreadyMember = isOwner;
+    if (!isOwner) {
+      const [member] = await db
+        .select({ id: campaignMembers.id })
+        .from(campaignMembers)
+        .where(and(eq(campaignMembers.campaignId, campaign.id), eq(campaignMembers.userId, user.id)))
+        .limit(1);
+      alreadyMember = Boolean(member);
+    }
+
+    return {
+      status: 200,
+      data: {
+        campaign_id: campaign.id,
+        campaign_name: campaign.name,
+        system: normalizeCampaignSystem(campaign.system),
+        is_owner: isOwner,
+        already_member: alreadyMember,
+        invite_code: normalizedCode,
+      },
+    };
+  } catch (error) {
+    wrapDbError('previewCampaignByInviteCode', error);
+  }
+}
+
+export async function linkAgentToCampaign(rawAgentId: string, rawCampaignId: unknown, user: DbUser) {
+  try {
+    const agentId = normalizeId(rawAgentId, 'Personagem');
+    const campaignId = normalizeId(rawCampaignId, 'Campanha');
+    const [agent] = await db.select().from(agents).where(eq(agents.id, agentId)).limit(1);
+    if (!agent) {
+      throw new HttpError(404, 'Personagem não encontrado.');
+    }
+    if (!isUserAssignedToAgent(agent, user)) {
+      throw new HttpError(403, 'Você só pode vincular os seus próprios personagens.');
+    }
+    if (agent.campaignId !== null && agent.campaignId !== campaignId) {
+      throw new HttpError(400, 'Este personagem já está vinculado a outra campanha. Desvincule-o primeiro.');
+    }
+    const [campaign] = await db
+      .select({ id: campaigns.id, system: campaigns.system })
+      .from(campaigns)
+      .where(eq(campaigns.id, campaignId))
+      .limit(1);
+    if (!campaign) {
+      throw new HttpError(404, 'Campanha não encontrada.');
+    }
+    await getCampaignAccess(campaignId, user);
+    const campSys = normalizeCampaignSystem(campaign.system);
+    const agentSys = getAgentDataSystem(agent.dataJson, campSys);
+    if (agentSys !== campSys) {
+      const label = campSys === 'dnd_2024' ? 'D&D 2024' : 'Ordem Paranormal II';
+      throw new HttpError(400, `Este personagem é de outro sistema. A campanha exige ficha de ${label}.`);
+    }
+
+    await db
+      .update(agents)
+      .set({
+        campaignId,
+        playerUserId: user.id,
+        playerEmail: agent.playerEmail || String(user.username || user.email || '').trim().toLowerCase(),
+      })
+      .where(eq(agents.id, agentId));
+
+    return {
+      status: 200,
+      data: { ok: true, agent_id: agentId, campaign_id: campaignId },
+    };
+  } catch (error) {
+    wrapDbError('linkAgentToCampaign', error);
+  }
+}
+
+export async function unlinkAgentFromCampaign(rawAgentId: string, user: DbUser) {
+  try {
+    const agentId = normalizeId(rawAgentId, 'Personagem');
+    const [agent] = await db.select().from(agents).where(eq(agents.id, agentId)).limit(1);
+    if (!agent) {
+      throw new HttpError(404, 'Personagem não encontrado.');
+    }
+    if (agent.campaignId === null) {
+      if (!isUserAssignedToAgent(agent, user)) {
+        throw new HttpError(403, 'Você não tem permissão para alterar este personagem.');
+      }
+      return { status: 200, data: { ok: true, agent_id: agentId, campaign_id: null } };
+    }
+    const { isOwner } = await getCampaignAccess(agent.campaignId, user);
+    const isMine = isUserAssignedToAgent(agent, user);
+    if (!isOwner && !isMine) {
+      throw new HttpError(403, 'Você só pode desvincular o seu próprio personagem.');
+    }
+    const oldCampaignId = agent.campaignId;
+    await db.transaction(async (tx) => {
+      const campScenes = await tx
+        .select({ id: scenes.id })
+        .from(scenes)
+        .where(eq(scenes.campaignId, oldCampaignId));
+      const sceneIds = campScenes.map((s) => s.id);
+      if (sceneIds.length > 0) {
+        await tx
+          .delete(boardTokens)
+          .where(
+            and(
+              inArray(boardTokens.sceneId, sceneIds),
+              eq(boardTokens.entityType, 'agent'),
+              eq(boardTokens.entityId, agentId),
+            ),
+          );
+      }
+      await tx
+        .update(agents)
+        .set({ campaignId: null })
+        .where(eq(agents.id, agentId));
+    });
+
+    return {
+      status: 200,
+      data: { ok: true, agent_id: agentId, campaign_id: null },
+    };
+  } catch (error) {
+    wrapDbError('unlinkAgentFromCampaign', error);
+  }
+}
+
+export async function joinCampaignByInviteCode(
+  rawCode: unknown,
+  user: DbUser,
+  rawAgentId?: unknown,
+) {
+  try {
+    const normalizedCode = extractInviteCode(rawCode);
+    if (!normalizedCode) {
+      throw new HttpError(400, 'Informe o código ou link de convite da campanha.');
+    }
     const [campaign] = await db
       .select()
       .from(campaigns)
@@ -1019,6 +1196,32 @@ export async function joinCampaignByInviteCode(rawCode: unknown, user: DbUser) {
 
     if (!campaign) {
       throw new HttpError(404, 'Código de convite inválido ou campanha não encontrada.');
+    }
+
+    const selectedAgentId =
+      rawAgentId !== undefined && rawAgentId !== null && rawAgentId !== ''
+        ? normalizeId(rawAgentId, 'Personagem')
+        : null;
+
+    let linkedAgentId: number | null = null;
+    if (selectedAgentId !== null) {
+      const [agent] = await db.select().from(agents).where(eq(agents.id, selectedAgentId)).limit(1);
+      if (!agent) {
+        throw new HttpError(404, 'O personagem selecionado não foi encontrado.');
+      }
+      if (!isUserAssignedToAgent(agent, user)) {
+        throw new HttpError(403, 'Você só pode vincular um personagem seu.');
+      }
+      if (agent.campaignId !== null && agent.campaignId !== campaign.id) {
+        throw new HttpError(400, 'Este personagem já está vinculado a outra campanha. Desvincule-o primeiro.');
+      }
+      const campSys = normalizeCampaignSystem(campaign.system);
+      const agentSys = getAgentDataSystem(agent.dataJson, campSys);
+      if (agentSys !== campSys) {
+        const label = campSys === 'dnd_2024' ? 'D&D 2024' : 'Ordem Paranormal II';
+        throw new HttpError(400, `O personagem escolhido não é de ${label}.`);
+      }
+      linkedAgentId = agent.id;
     }
 
     if (campaign.ownerUserId !== user.id) {
@@ -1032,6 +1235,17 @@ export async function joinCampaignByInviteCode(rawCode: unknown, user: DbUser) {
         .onConflictDoNothing({
           target: [campaignMembers.campaignId, campaignMembers.userId],
         });
+    }
+
+    if (linkedAgentId !== null) {
+      await db
+        .update(agents)
+        .set({
+          campaignId: campaign.id,
+          playerUserId: user.id,
+          playerEmail: String(user.username || user.email || '').trim().toLowerCase(),
+        })
+        .where(eq(agents.id, linkedAgentId));
     }
 
     // Link any pre-assigned agent sheets matching the user's username or email
@@ -1056,6 +1270,7 @@ export async function joinCampaignByInviteCode(rawCode: unknown, user: DbUser) {
         ok: true,
         campaign_id: campaign.id,
         campaign_name: campaign.name,
+        linked_agent_id: linkedAgentId,
       },
     };
   } catch (error) {
@@ -1629,7 +1844,11 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
     }
 
     if (routePath === '/api/campaigns/join') {
-      return await joinCampaignByInviteCode(body.invite_code ?? body.inviteCode, user);
+      return await joinCampaignByInviteCode(
+        body.invite_code ?? body.inviteCode,
+        user,
+        body.agent_id ?? body.agentId,
+      );
     }
 
     if (routePath === '/api/campaigns/import') {
@@ -2195,17 +2414,27 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
     }
 
     if (routePath === '/api/agents') {
-      const campaignId = normalizeId(body.campaign_id, 'Campanha');
-      await requireCampaignOwner(campaignId, user);
+      const hasCampaign =
+        body.campaign_id !== undefined && body.campaign_id !== null && body.campaign_id !== '';
+      const campaignId = hasCampaign ? normalizeId(body.campaign_id, 'Campanha') : null;
+      if (campaignId !== null) {
+        await requireCampaignOwner(campaignId, user);
+      }
       let dataRaw: unknown = body.data_json ?? '{}';
       if (isPlainObject(dataRaw)) {
         dataRaw = JSON.stringify(dataRaw);
       }
-      const playerEmail = String(body.player_email || '').trim().toLowerCase();
+      const userIdent = String(user.username || user.email || '').trim().toLowerCase();
+      const playerEmail =
+        campaignId === null
+          ? userIdent
+          : String(body.player_email || '').trim().toLowerCase();
+      const playerUserId = campaignId === null ? user.id : null;
       const [created] = await db
         .insert(agents)
         .values({
           campaignId,
+          playerUserId,
           playerEmail,
           name: String(body.name || 'Nome do Agente'),
           accentColor: String(body.accent_color || '#db2777'),
@@ -3432,16 +3661,23 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
     if (table === 'agents') {
       const [existing] = await db.select().from(agents).where(eq(agents.id, recordId)).limit(1);
       if (!existing) return { data: { error: 'Registro não encontrado.' }, status: 404 };
-      const { isOwner } = await getCampaignAccess(existing.campaignId, user);
       const isMine = isUserAssignedToAgent(existing, user);
-      if (!isOwner && !isMine) {
-        throw new HttpError(403, 'Você só pode editar a sua própria ficha de agente.');
+      let isOwner = false;
+      if (existing.campaignId !== null) {
+        const access = await getCampaignAccess(existing.campaignId, user);
+        isOwner = access.isOwner;
       }
-      if (!isOwner && updates.player_email !== undefined) {
+      if (!isOwner && !isMine) {
+        throw new HttpError(403, 'Você só pode editar a sua própria ficha de personagem.');
+      }
+      if (existing.campaignId !== null && !isOwner && updates.player_email !== undefined) {
         throw new HttpError(403, 'Apenas o Mestre pode atribuir o jogador desta ficha.');
       }
-      if (updates.campaign_id !== undefined && normalizeId(updates.campaign_id, 'Campanha') !== existing.campaignId) {
-        throw new HttpError(400, 'Não é permitido mover fichas entre campanhas.');
+      if (updates.campaign_id !== undefined) {
+        const nextCampId = normalizeOptionalId(updates.campaign_id, 'Campanha');
+        if (nextCampId !== existing.campaignId) {
+          throw new HttpError(400, 'Use a opção de vincular/desvincular para alterar a campanha do personagem.');
+        }
       }
       const nextEmail =
         updates.player_email !== undefined
@@ -3449,7 +3685,7 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
           : existing.playerEmail;
 
       let nextPlayerUserId = existing.playerUserId;
-      if (updates.player_email !== undefined && nextEmail !== existing.playerEmail.toLowerCase()) {
+      if (existing.campaignId !== null && updates.player_email !== undefined && nextEmail !== existing.playerEmail.toLowerCase()) {
         nextPlayerUserId = null;
       } else if (isMine && !nextPlayerUserId) {
         nextPlayerUserId = user.id;
@@ -3851,7 +4087,13 @@ export async function handleDelete(routePath: string, user: DbUser) {
     if (table === 'agents') {
       const [agent] = await db.select().from(agents).where(eq(agents.id, recordId)).limit(1);
       if (!agent) return { data: { ok: true }, status: 200 };
-      await requireCampaignOwner(agent.campaignId, user);
+      if (agent.campaignId === null) {
+        if (!isUserAssignedToAgent(agent, user)) {
+          throw new HttpError(403, 'Você só pode excluir o seu próprio personagem.');
+        }
+      } else {
+        await requireCampaignOwner(agent.campaignId, user);
+      }
       await db.transaction(async (tx) => {
         await tx.delete(boardTokens).where(and(eq(boardTokens.entityType, 'agent'), eq(boardTokens.entityId, recordId)));
         await tx.delete(agents).where(eq(agents.id, recordId));

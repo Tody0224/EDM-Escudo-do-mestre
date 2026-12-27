@@ -38,16 +38,25 @@ function closeMobileDrawers() {
   syncMobileDrawerBackdrop();
 }
 
+function isCampaignViewMode(mode) {
+  return ["scene", "board", "combat", "npcs", "mechanics", "sheets"].includes(mode);
+}
+
 function navigateSheetHash(hash) {
   const cleanHash = String(hash || "#fichas").startsWith("#") ? String(hash) : `#${hash}`;
   const parsed = typeof parseSheetRouteHash === "function" ? parseSheetRouteHash(cleanHash) : null;
   if (parsed) {
     state.sheetRoute = parsed;
     if (parsed.mode === "wizard" && !state.sheetWizardDraft) {
-      if (typeof resetSheetWizardDraft === "function") resetSheetWizardDraft();
+      if (typeof resetSheetWizardDraft === "function") {
+        resetSheetWizardDraft(
+          state.sheetContextMode === "personal" ? state.newCharacterSystem : getActiveCampaignSystem(),
+          state.sheetContextMode === "personal"
+        );
+      }
     }
   }
-  state.viewMode = "sheets";
+  state.viewMode = state.sheetContextMode === "personal" ? "characters" : "sheets";
   if (typeof window !== "undefined" && window.location.hash !== cleanHash) {
     window.location.hash = cleanHash;
     return;
@@ -68,9 +77,12 @@ function syncSheetRouteFromHash(shouldRender = true) {
   if (!parsed) return false;
   state.sheetRoute = parsed;
   if (parsed.mode === "wizard" && !state.sheetWizardDraft && typeof resetSheetWizardDraft === "function") {
-    resetSheetWizardDraft();
+    resetSheetWizardDraft(
+      state.sheetContextMode === "personal" ? state.newCharacterSystem : getActiveCampaignSystem(),
+      state.sheetContextMode === "personal"
+    );
   }
-  state.viewMode = "sheets";
+  state.viewMode = state.sheetContextMode === "personal" ? "characters" : "sheets";
   if (shouldRender && state.authUser) {
     if (isCompactViewport()) {
       $("leftSidebar")?.classList.add("collapsed");
@@ -90,14 +102,17 @@ function setMainView(mode) {
     state.boardMode = "overview";
     state.boardSelection = null;
   }
-  if (mode === "sheets") {
+  if (mode === "characters") {
+    state.sheetContextMode = "personal";
     state.sheetRoute = { mode: "list", agentId: null, step: null };
     if (typeof window !== "undefined" && window.location.hash !== "#fichas") {
-      try {
-        window.history.replaceState(null, "", "#fichas");
-      } catch {
-        window.location.hash = "#fichas";
-      }
+      try { window.history.replaceState(null, "", "#fichas"); } catch {}
+    }
+  } else if (mode === "sheets") {
+    state.sheetContextMode = "campaign";
+    state.sheetRoute = { mode: "list", agentId: null, step: null };
+    if (typeof window !== "undefined" && window.location.hash !== "#fichas") {
+      try { window.history.replaceState(null, "", "#fichas"); } catch {}
     }
   } else if (typeof window !== "undefined" && /^#fichas?(\/|$)/i.test(window.location.hash)) {
     try {
@@ -154,6 +169,8 @@ function renderAll() {
     state.viewMode = "scene";
   }
   if (state.viewMode !== "board") state.boardGameMode = false;
+  const inCampaign = isCampaignViewMode(state.viewMode) && Boolean(state.activeCampaignId);
+  document.body.classList.toggle("top-level-hub", !inCampaign);
   document.body.classList.toggle(
     "board-game-mode",
     state.viewMode === "board" && state.boardGameMode
@@ -164,7 +181,11 @@ function renderAll() {
   updateTopBreadcrumb();
   updateTopNavButtons();
 
-  if (state.viewMode === "combat") {
+  if (state.viewMode === "campaigns") {
+    if (typeof renderCampaignsHubWorkspace === "function") renderCampaignsHubWorkspace();
+  } else if (state.viewMode === "characters") {
+    if (typeof renderPersonalCharactersWorkspace === "function") renderPersonalCharactersWorkspace();
+  } else if (state.viewMode === "combat") {
     renderCombatWorkspace();
   } else if (state.viewMode === "npcs") {
     renderNpcsCatalogWorkspace();
@@ -184,29 +205,67 @@ function renderAll() {
 
 function updateTopNavButtons() {
   const playerMode = isPlayerView();
-  $("navSceneBtn").classList.toggle("primary", state.viewMode === "scene");
-  if ($("navBoardBtn")) {
-    $("navBoardBtn").classList.toggle("primary", state.viewMode === "board");
+  const camp = getActiveCampaign();
+  const inCampaign = isCampaignViewMode(state.viewMode) && Boolean(camp);
+
+  if ($("navCampaignsBtn")) {
+    $("navCampaignsBtn").classList.toggle("primary", state.viewMode === "campaigns" || inCampaign);
   }
-  if ($("navCombatBtn")) {
-    $("navCombatBtn").classList.toggle("hidden", playerMode);
-    $("navCombatBtn").classList.toggle("primary", state.viewMode === "combat");
-  }
-  if ($("navNpcsBtn")) {
-    $("navNpcsBtn").classList.toggle("primary", state.viewMode === "npcs");
+  if ($("navCharactersBtn")) {
+    $("navCharactersBtn").classList.toggle("primary", state.viewMode === "characters");
   }
   if ($("navRulesBtn")) {
     $("navRulesBtn").classList.toggle("primary", state.viewMode === "rules");
   }
+  if ($("toggleLeftSidebarBtn")) {
+    $("toggleLeftSidebarBtn").classList.toggle("hidden", !inCampaign);
+  }
+
+  const subnav = $("campaignSubnavBar");
+  if (subnav) {
+    subnav.classList.toggle("hidden", !inCampaign);
+    if (inCampaign && camp) {
+      if ($("campaignSubnavTitle")) $("campaignSubnavTitle").textContent = camp.name;
+      if ($("campaignSubnavSystem")) {
+        $("campaignSubnavSystem").textContent = getCampaignSystemLabel(camp.system);
+      }
+      if ($("subnavShareBtn")) {
+        $("subnavShareBtn").classList.toggle("hidden", !(camp.is_owner && !playerMode));
+      }
+    }
+  }
+
+  if ($("navSceneBtn")) $("navSceneBtn").classList.toggle("active", state.viewMode === "scene");
+  if ($("navBoardBtn")) $("navBoardBtn").classList.toggle("active", state.viewMode === "board");
+  if ($("navCombatBtn")) {
+    $("navCombatBtn").classList.toggle("hidden", playerMode);
+    $("navCombatBtn").classList.toggle("active", state.viewMode === "combat");
+  }
+  if ($("navNpcsBtn")) $("navNpcsBtn").classList.toggle("active", state.viewMode === "npcs");
   if ($("navMechanicsBtn")) {
     $("navMechanicsBtn").classList.toggle("hidden", playerMode);
-    $("navMechanicsBtn").classList.toggle("primary", state.viewMode === "mechanics");
+    $("navMechanicsBtn").classList.toggle("active", state.viewMode === "mechanics");
   }
-  $("navSheetsBtn").classList.toggle("primary", state.viewMode === "sheets");
+  if ($("navSheetsBtn")) $("navSheetsBtn").classList.toggle("active", state.viewMode === "sheets");
 }
 
 function updateTopBreadcrumb() {
   const el = $("topBreadcrumb");
+  if (!el) return;
+  if (state.viewMode === "campaigns") {
+    el.textContent = "Escudo do Mestre · Campanhas";
+    return;
+  }
+  if (state.viewMode === "characters") {
+    el.textContent = "Meus Personagens";
+    return;
+  }
+  if (state.viewMode === "rules") {
+    const activeRulesSys = state.rulesSystemOverride || getActiveCampaignSystem();
+    const sysLabel = typeof getCampaignSystemLabel === "function" ? getCampaignSystemLabel(activeRulesSys) : "Ordem Paranormal II";
+    el.textContent = `Regras · ${sysLabel}`;
+    return;
+  }
   const camp = getActiveCampaign();
   const scene = getActiveScene();
   if (!camp) {
@@ -217,53 +276,45 @@ function updateTopBreadcrumb() {
     const activeCombat = typeof getActiveCampaignCombat === "function" ? getActiveCampaignCombat() : null;
     if (activeCombat) {
       const count = (activeCombat.participants || []).length;
-      el.textContent = `${camp.name} / ${activeCombat.name} · Rodada ${activeCombat.round || 1} (${count})`;
+      el.textContent = `${activeCombat.name} · Rodada ${activeCombat.round || 1} (${count})`;
     } else {
-      el.textContent = `${camp.name} / Combates da Campanha`;
+      el.textContent = "Combates da Campanha";
     }
     return;
   }
   if (state.viewMode === "npcs") {
     const count = getCampaignNpcs(camp.id).length;
-    el.textContent = `${camp.name} / NPCs & Criaturas (${count})`;
+    el.textContent = `NPCs & Criaturas (${count})`;
     return;
   }
   if (state.viewMode === "board") {
     const sceneName = state.boardMode === "map"
       ? state.scenes.find((candidate) => candidate.id === state.boardSceneId)?.title
       : null;
-    el.textContent = `${camp.name} / Tabuleiro${sceneName ? ` / ${sceneName}` : ""}`;
-    return;
-  }
-  if (state.viewMode === "rules") {
-    const activeRulesSys = state.rulesSystemOverride || getActiveCampaignSystem();
-    const sysLabel = typeof getCampaignSystemLabel === "function" ? getCampaignSystemLabel(activeRulesSys) : "Ordem Paranormal II";
-    el.textContent = `Regras · ${sysLabel}`;
+    el.textContent = `Tabuleiro${sceneName ? ` / ${sceneName}` : ""}`;
     return;
   }
   if (state.viewMode === "mechanics") {
-    const sysLabel = typeof getCampaignSystemLabel === "function" ? getCampaignSystemLabel(getActiveCampaignSystem()) : "Ordem Paranormal II";
-    el.textContent = `${camp.name} · ${sysLabel} / Notas do Caso`;
+    el.textContent = "Notas do Caso";
     return;
   }
   if (state.viewMode === "sheets") {
     const count = getCampaignAgents().length;
-    const sysLabel = typeof getCampaignSystemLabel === "function" ? getCampaignSystemLabel(getActiveCampaignSystem()) : "Ordem Paranormal II";
     const route = state.sheetRoute || { mode: "list" };
     if (route.mode === "wizard") {
-      el.textContent = `${camp.name} · ${sysLabel} / Nova ficha assistida`;
+      el.textContent = "Nova ficha assistida";
     } else if (route.mode === "print") {
       const ag = state.agents.find((a) => a.id === route.agentId);
-      el.textContent = `${camp.name} / Impressão A4${ag ? ` · ${ag.name}` : ""}`;
+      el.textContent = `Impressão A4${ag ? ` · ${ag.name}` : ""}`;
     } else if (route.mode === "edit") {
       const ag = state.agents.find((a) => a.id === route.agentId);
-      el.textContent = `${camp.name} / Ficha${ag ? ` · ${ag.name}` : ""}`;
+      el.textContent = `Ficha${ag ? ` · ${ag.name}` : ""}`;
     } else {
-      el.textContent = `${camp.name} · ${sysLabel} / Fichas (${count})`;
+      el.textContent = `Personagens da Mesa (${count})`;
     }
     return;
   }
-  el.textContent = scene ? `${camp.name} / ${scene.title}` : camp.name;
+  el.textContent = scene ? scene.title : "Investigação";
 }
 
 function toggleSidebarDrawer(drawerId, btnEl) {

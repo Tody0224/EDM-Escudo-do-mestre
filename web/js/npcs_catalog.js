@@ -249,6 +249,41 @@ function setNpcPortraitPosition(pos) {
   updateNpcPortraitSlotDom();
 }
 
+const DND_NPC_ABILITY_FIELDS = [
+  { key: "str", label: "FOR", full: "Força" },
+  { key: "dex", label: "DES", full: "Destreza" },
+  { key: "con", label: "CON", full: "Constituição" },
+  { key: "int", label: "INT", full: "Inteligência" },
+  { key: "wis", label: "SAB", full: "Sabedoria" },
+  { key: "cha", label: "CAR", full: "Carisma" }
+];
+
+const DND_NPC_CREATURE_TYPES = [
+  "Humanoide",
+  "Fera",
+  "Morto-Vivo",
+  "Monstruosidade",
+  "Aberração",
+  "Celestial",
+  "Constructo",
+  "Dragão",
+  "Elemental",
+  "Fada",
+  "Demônio (Corruptor)",
+  "Gigante",
+  "Limo",
+  "Planta"
+];
+
+const DND_NPC_SIZES = ["Miúdo", "Pequeno", "Médio", "Grande", "Enorme", "Imenso"];
+
+function updateDndNpcModPreview(key, val) {
+  const el = $(`catNpcDndMod_${key}`);
+  if (!el) return;
+  const mod = computeNpcAbilityMod(val);
+  el.textContent = formatNpcSignedMod(mod);
+}
+
 function resetCatalogNpcSkillsToD4() {
   ORDEM_SKILLS_META.forEach((s) => {
     const sel = $(`catNpcSkill_${s.key}`);
@@ -273,6 +308,9 @@ async function saveCatalogNpcSheet(event) {
     ? state.npcs.find((n) => n.id === state.npcCatalogSelectedId) || null
     : null;
 
+  const campSys = getActiveCampaignSystem();
+  const isDnd = isEdit ? isDndNpc(existing, campSys) : campSys === "dnd_2024";
+
   const rawScene = $("catNpcSceneId")?.value ?? "";
   const sceneId = rawScene === "" ? null : Number(rawScene);
   const hpMax = Math.max(1, parseInt($("catNpcHpMax")?.value, 10) || 20);
@@ -280,61 +318,134 @@ async function saveCatalogNpcSheet(event) {
   const hpCurrent = isEdit && !Number.isNaN(rawHpCur)
     ? Math.max(0, Math.min(hpMax, rawHpCur))
     : hpMax;
-  const rawPdMax = parseInt($("catNpcPdMax")?.value, 10);
-  const pdMax = Number.isNaN(rawPdMax) ? 10 : Math.max(0, rawPdMax);
-  const rawPdCur = parseInt($("catNpcPdCur")?.value, 10);
-  const pdCurrent = isEdit && !Number.isNaN(rawPdCur)
-    ? Math.max(0, Math.min(pdMax, rawPdCur))
-    : pdMax;
 
-  const skillsObj = {};
-  ORDEM_SKILLS_META.forEach((s) => {
-    skillsObj[s.key] = Number($(`catNpcSkill_${s.key}`)?.value) || 4;
-  });
+  let payload;
+  if (isDnd) {
+    const clampDndScore = (id) => {
+      const n = parseInt($(id)?.value, 10);
+      return Number.isFinite(n) ? Math.max(1, Math.min(30, n)) : 10;
+    };
+    const sheetData = {
+      system: "dnd_2024",
+      vd: ($("catNpcVd")?.value || "").trim(),
+      defesa: ($("catNpcDefesa")?.value || "").trim(),
+      deslocamento: ($("catNpcDeslocamento")?.value || "").trim(),
+      tamanho: ($("catNpcTamanho")?.value || "").trim(),
+      sentidos: ($("catNpcSentidos")?.value || "").trim(),
+      imunidades: ($("catNpcImunidades")?.value || "").trim(),
+      resistencias: ($("catNpcResistencias")?.value || "").trim(),
+      vulnerabilidades: ($("catNpcVulnerabilidades")?.value || "").trim(),
+      enigma_medo: "",
+      ataques: ($("catNpcAtaques")?.value || "").trim(),
+      habilidades: ($("catNpcHabilidades")?.value || "").trim(),
+      notas: ($("catNpcNotas")?.value || "").trim(),
+      creature_type: ($("catNpcCreatureType")?.value || "").trim(),
+      alignment: ($("catNpcAlignment")?.value || "").trim(),
+      xp: ($("catNpcXp")?.value || "").trim(),
+      prof_bonus: ($("catNpcProfBonus")?.value || "").trim(),
+      init_bonus: ($("catNpcInitBonus")?.value || "").trim(),
+      passive_perception: ($("catNpcPassivePerc")?.value || "").trim(),
+      languages: ($("catNpcLanguages")?.value || "").trim(),
+      saves: ($("catNpcSaves")?.value || "").trim(),
+      skills_dnd: ($("catNpcSkillsDnd")?.value || "").trim(),
+      bonus_actions: ($("catNpcBonusActions")?.value || "").trim(),
+      reactions: ($("catNpcReactions")?.value || "").trim(),
+      legendary_actions: ($("catNpcLegendaryActions")?.value || "").trim(),
+      dnd_stats: {
+        str: clampDndScore("catNpcDnd_str"),
+        dex: clampDndScore("catNpcDnd_dex"),
+        con: clampDndScore("catNpcDnd_con"),
+        int: clampDndScore("catNpcDnd_int"),
+        wis: clampDndScore("catNpcDnd_wis"),
+        cha: clampDndScore("catNpcDnd_cha")
+      }
+    };
+    const combinedActions = [
+      sheetData.habilidades ? `Traços:\n${sheetData.habilidades}` : "",
+      sheetData.ataques ? `Ações:\n${sheetData.ataques}` : "",
+      sheetData.bonus_actions ? `Ações Bônus:\n${sheetData.bonus_actions}` : "",
+      sheetData.reactions ? `Reações:\n${sheetData.reactions}` : "",
+      sheetData.legendary_actions ? `Ações Lendárias:\n${sheetData.legendary_actions}` : ""
+    ].filter(Boolean).join("\n\n");
 
-  const sheetData = {
-    vd: ($("catNpcVd")?.value || "").trim(),
-    defesa: ($("catNpcDefesa")?.value || "").trim(),
-    deslocamento: ($("catNpcDeslocamento")?.value || "").trim(),
-    tamanho: ($("catNpcTamanho")?.value || "").trim(),
-    sentidos: ($("catNpcSentidos")?.value || "").trim(),
-    imunidades: ($("catNpcImunidades")?.value || "").trim(),
-    resistencias: ($("catNpcResistencias")?.value || "").trim(),
-    vulnerabilidades: ($("catNpcVulnerabilidades")?.value || "").trim(),
-    enigma_medo: ($("catNpcEnigma")?.value || "").trim(),
-    ataques: ($("catNpcAtaques")?.value || "").trim(),
-    habilidades: ($("catNpcHabilidades")?.value || "").trim(),
-    notas: ($("catNpcNotas")?.value || "").trim()
-  };
+    payload = {
+      campaign_id: state.activeCampaignId,
+      scene_id: sceneId,
+      name,
+      role: $("catNpcRole")?.value || "Criatura",
+      element: "Nenhum",
+      location: ($("catNpcLocation")?.value || "").trim(),
+      description: ($("catNpcDescription")?.value || "").trim(),
+      hp_max: hpMax,
+      hp_current: hpCurrent,
+      pd_max: 0,
+      pd_current: 0,
+      rd: 0,
+      attr_fisico: 4,
+      attr_mente: 4,
+      attr_emocao: 4,
+      skills_json: {},
+      actions: combinedActions,
+      sheet_json: sheetData,
+      image_position: state.npcFormImageDraft?.position || "center"
+    };
+  } else {
+    const rawPdMax = parseInt($("catNpcPdMax")?.value, 10);
+    const pdMax = Number.isNaN(rawPdMax) ? 10 : Math.max(0, rawPdMax);
+    const rawPdCur = parseInt($("catNpcPdCur")?.value, 10);
+    const pdCurrent = isEdit && !Number.isNaN(rawPdCur)
+      ? Math.max(0, Math.min(pdMax, rawPdCur))
+      : pdMax;
 
-  // Mantém o campo `actions` sincronizado com ataques/habilidades para exibição rápida em cenas e combate
-  const combinedActions = [
-    sheetData.ataques ? `Ataques:\n${sheetData.ataques}` : "",
-    sheetData.habilidades ? `Habilidades:\n${sheetData.habilidades}` : "",
-    sheetData.enigma_medo ? `Enigma de Medo:\n${sheetData.enigma_medo}` : ""
-  ].filter(Boolean).join("\n\n");
+    const skillsObj = {};
+    ORDEM_SKILLS_META.forEach((s) => {
+      skillsObj[s.key] = Number($(`catNpcSkill_${s.key}`)?.value) || 4;
+    });
 
-  const payload = {
-    campaign_id: state.activeCampaignId,
-    scene_id: sceneId,
-    name,
-    role: $("catNpcRole")?.value || "Criatura",
-    element: $("catNpcElement")?.value || "Nenhum",
-    location: ($("catNpcLocation")?.value || "").trim(),
-    description: ($("catNpcDescription")?.value || "").trim(),
-    hp_max: hpMax,
-    hp_current: hpCurrent,
-    pd_max: pdMax,
-    pd_current: pdCurrent,
-    rd: Number($("catNpcRd")?.value) || 0,
-    attr_fisico: Number($("catNpcAttrFisico")?.value) || 4,
-    attr_mente: Number($("catNpcAttrMente")?.value) || 4,
-    attr_emocao: Number($("catNpcAttrEmocao")?.value) || 4,
-    skills_json: skillsObj,
-    actions: combinedActions,
-    sheet_json: sheetData,
-    image_position: state.npcFormImageDraft?.position || "center"
-  };
+    const sheetData = {
+      system: "ordem_v2",
+      vd: ($("catNpcVd")?.value || "").trim(),
+      defesa: ($("catNpcDefesa")?.value || "").trim(),
+      deslocamento: ($("catNpcDeslocamento")?.value || "").trim(),
+      tamanho: ($("catNpcTamanho")?.value || "").trim(),
+      sentidos: ($("catNpcSentidos")?.value || "").trim(),
+      imunidades: ($("catNpcImunidades")?.value || "").trim(),
+      resistencias: ($("catNpcResistencias")?.value || "").trim(),
+      vulnerabilidades: ($("catNpcVulnerabilidades")?.value || "").trim(),
+      enigma_medo: ($("catNpcEnigma")?.value || "").trim(),
+      ataques: ($("catNpcAtaques")?.value || "").trim(),
+      habilidades: ($("catNpcHabilidades")?.value || "").trim(),
+      notas: ($("catNpcNotas")?.value || "").trim()
+    };
+
+    const combinedActions = [
+      sheetData.ataques ? `Ataques:\n${sheetData.ataques}` : "",
+      sheetData.habilidades ? `Habilidades:\n${sheetData.habilidades}` : "",
+      sheetData.enigma_medo ? `Enigma de Medo:\n${sheetData.enigma_medo}` : ""
+    ].filter(Boolean).join("\n\n");
+
+    payload = {
+      campaign_id: state.activeCampaignId,
+      scene_id: sceneId,
+      name,
+      role: $("catNpcRole")?.value || "Criatura",
+      element: $("catNpcElement")?.value || "Nenhum",
+      location: ($("catNpcLocation")?.value || "").trim(),
+      description: ($("catNpcDescription")?.value || "").trim(),
+      hp_max: hpMax,
+      hp_current: hpCurrent,
+      pd_max: pdMax,
+      pd_current: pdCurrent,
+      rd: Number($("catNpcRd")?.value) || 0,
+      attr_fisico: Number($("catNpcAttrFisico")?.value) || 4,
+      attr_mente: Number($("catNpcAttrMente")?.value) || 4,
+      attr_emocao: Number($("catNpcAttrEmocao")?.value) || 4,
+      skills_json: skillsObj,
+      actions: combinedActions,
+      sheet_json: sheetData,
+      image_position: state.npcFormImageDraft?.position || "center"
+    };
+  }
 
   if (state.npcFormImageDraft?.removed) {
     payload.image_data = "";
@@ -442,6 +553,8 @@ async function adjustCatalogNpcVital(npcId, field, delta) {
 
 function renderNpcSheetEditorHtml(npc, campScenes) {
   const isEdit = Boolean(npc);
+  const campSys = getActiveCampaignSystem();
+  const isDnd = isEdit ? isDndNpc(npc, campSys) : campSys === "dnd_2024";
   const sheet = isEdit ? parseNpcSheetData(npc.sheet_json) : parseNpcSheetData(null);
   const skills = isEdit ? parseSkills(npc.skills_json) : parseSkills(null);
   const draft = state.npcFormImageDraft || { dataUrl: null, removed: false, position: npc?.image_position || "center" };
@@ -457,14 +570,16 @@ function renderNpcSheetEditorHtml(npc, campScenes) {
     ? npc.actions
     : sheet.habilidades;
 
+  const dndStats = sheet.dnd_stats || { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
+
   return `
     <form class="monster-sheet-editor" onsubmit="saveCatalogNpcSheet(event)">
       <div class="monster-sheet-bar">
         <div class="monster-sheet-bar-left">
           <button type="button" class="icon-btn" onclick="closeCatalogNpcSheet()">&larr; Voltar</button>
           <div>
-            <h2 class="monster-sheet-heading">${isEdit ? `Editar: ${esc(npc.name)}` : "Nova Ficha de Monstro / NPC"}</h2>
-            <p class="monster-sheet-sub">Preencha imagem, atributos, defesas, ataques e habilidades para usar em cenas, tabuleiro e combates.</p>
+            <h2 class="monster-sheet-heading">${isEdit ? `Editar: ${esc(npc.name)}` : (isDnd ? "Nova Ficha de Criatura / NPC (D&amp;D 2024)" : "Nova Ficha de Monstro / NPC")}</h2>
+            <p class="monster-sheet-sub">${isDnd ? "Bloco de estatísticas D&amp;D 2024 com CA, PV, FOR/DES/CON/INT/SAB/CAR, salvaguardas, ações e reações." : "Preencha imagem, atributos, defesas, ataques e habilidades para usar em cenas, tabuleiro e combates."}</p>
           </div>
         </div>
         <div class="monster-sheet-bar-actions">
@@ -539,217 +654,431 @@ function renderNpcSheetEditorHtml(npc, campScenes) {
 
         <!-- IDENTIDADE & COMBATE -->
         <div class="monster-identity-column">
-          <section class="monster-section">
-            <h3 class="monster-section-title">Identidade &amp; Origem</h3>
-            <div class="monster-grid-3">
-              <div class="monster-field monster-span-2">
-                <label for="catNpcName">Nome *</label>
-                <input id="catNpcName" value="${esc(isEdit ? npc.name : "")}" placeholder="Ex: Zumbi de Sangue Bestial, Cultista Líder..." required />
-              </div>
-              <div class="monster-field">
-                <label for="catNpcVd">VD / Nível de Ameaça</label>
-                <input id="catNpcVd" value="${esc(sheet.vd)}" placeholder="Ex: VD 40, ND 3..." />
-              </div>
-            </div>
-
-            <div class="monster-grid-4">
-              <div class="monster-field">
-                <label for="catNpcRole">Categoria</label>
-                <select id="catNpcRole">
-                  <option value="Criatura" ${(!isEdit || npc.role === "Criatura") ? "selected" : ""}>Criatura</option>
-                  <option value="Inimigo" ${(isEdit && npc.role === "Inimigo") ? "selected" : ""}>Inimigo</option>
-                  <option value="Neutro" ${(isEdit && npc.role === "Neutro") ? "selected" : ""}>Neutro</option>
-                  <option value="Aliado" ${(isEdit && npc.role === "Aliado") ? "selected" : ""}>Aliado</option>
-                </select>
-              </div>
-              <div class="monster-field">
-                <label for="catNpcElement">Elemento</label>
-                <select id="catNpcElement">
-                  ${ELEMENTOS.map((el) => `<option value="${el}" ${el === (isEdit ? (npc.element || "Nenhum") : "Nenhum") ? "selected" : ""}>${el}</option>`).join("")}
-                </select>
-              </div>
-              <div class="monster-field">
-                <label for="catNpcTamanho">Tamanho</label>
-                <input id="catNpcTamanho" value="${esc(sheet.tamanho)}" placeholder="Ex: Médio, Grande..." />
-              </div>
-              <div class="monster-field">
-                <label for="catNpcSceneId">Vínculo</label>
-                <select id="catNpcSceneId">
-                  <option value="" ${selectedSceneId === "" ? "selected" : ""}>Geral da campanha</option>
-                  ${campScenes.map((sc, idx) => `
-                    <option value="${sc.id}" ${selectedSceneId === String(sc.id) ? "selected" : ""}>
-                      ${String(idx + 1).padStart(2, "0")} — ${esc(sc.title)}
-                    </option>
-                  `).join("")}
-                </select>
-              </div>
-            </div>
-
-            <div class="monster-grid-2">
-              <div class="monster-field">
-                <label for="catNpcLocation">Localização / Habitat</label>
-                <input id="catNpcLocation" value="${esc(isEdit ? (npc.location || "") : "")}" placeholder="Ex: Celeiro, Porão, Fazenda Picadilho..." />
-              </div>
-              <div class="monster-field">
-                <label for="catNpcSentidos">Sentidos &amp; Percepção</label>
-                <input id="catNpcSentidos" value="${esc(sheet.sentidos)}" placeholder="Ex: Percepção às cegas, Visão no escuro..." />
-              </div>
-            </div>
-          </section>
-
-          <section class="monster-section">
-            <h3 class="monster-section-title">Combate, Vida &amp; Defesas</h3>
-            <div class="monster-grid-stats">
-              <div class="monster-field">
-                <label for="catNpcHpMax">PV Máximo</label>
-                <input id="catNpcHpMax" class="mono" type="number" min="1" value="${isEdit ? (npc.hp_max || 20) : 40}" />
-              </div>
-              ${isEdit ? `
-                <div class="monster-field">
-                  <label for="catNpcHpCur">PV Atual</label>
-                  <input id="catNpcHpCur" class="mono" type="number" min="0" value="${npc.hp_current ?? npc.hp_max ?? 20}" />
+          ${isDnd ? `
+            <section class="monster-section">
+              <h3 class="monster-section-title">Identidade &amp; Origem (D&amp;D 2024)</h3>
+              <div class="monster-grid-4">
+                <div class="monster-field monster-span-2">
+                  <label for="catNpcName">Nome *</label>
+                  <input id="catNpcName" value="${esc(isEdit ? npc.name : "")}" placeholder="Ex: Goblin Saqueador, Dragão Vermelho Jovem..." required />
                 </div>
-              ` : ""}
-              <div class="monster-field">
-                <label for="catNpcPdMax">PD / Determinação</label>
-                <input id="catNpcPdMax" class="mono" type="number" min="0" value="${isEdit ? (npc.pd_max ?? 10) : 10}" />
-              </div>
-              ${isEdit ? `
                 <div class="monster-field">
-                  <label for="catNpcPdCur">PD Atual</label>
-                  <input id="catNpcPdCur" class="mono" type="number" min="0" value="${npc.pd_current ?? npc.pd_max ?? 10}" />
+                  <label for="catNpcVd">Nível de Desafio (ND)</label>
+                  <input id="catNpcVd" value="${esc(sheet.vd)}" placeholder="Ex: ND 1/4, ND 5..." />
                 </div>
-              ` : ""}
-              <div class="monster-field">
-                <label for="catNpcDefesa">Defesa / CA</label>
-                <input id="catNpcDefesa" class="mono" value="${esc(sheet.defesa)}" placeholder="Ex: 18" />
+                <div class="monster-field">
+                  <label for="catNpcXp">XP</label>
+                  <input id="catNpcXp" value="${esc(sheet.xp)}" placeholder="Ex: 50 XP, 1.800 XP..." />
+                </div>
               </div>
-              <div class="monster-field">
-                <label for="catNpcRd">RD</label>
-                <input id="catNpcRd" class="mono" type="number" min="0" value="${isEdit ? (npc.rd || 0) : 0}" />
-              </div>
-              <div class="monster-field">
-                <label for="catNpcDeslocamento">Deslocamento</label>
-                <input id="catNpcDeslocamento" value="${esc(sheet.deslocamento)}" placeholder="Ex: 9 m / 6 q" />
-              </div>
-            </div>
 
-            <div class="monster-grid-3" style="margin-top:10px;">
-              <div class="monster-field">
-                <label for="catNpcImunidades">Imunidades</label>
-                <input id="catNpcImunidades" value="${esc(sheet.imunidades)}" placeholder="Ex: Dano de Sangue, Condições mentais..." />
+              <div class="monster-grid-4">
+                <div class="monster-field">
+                  <label for="catNpcRole">Categoria</label>
+                  <select id="catNpcRole">
+                    <option value="Criatura" ${(!isEdit || npc.role === "Criatura") ? "selected" : ""}>Criatura</option>
+                    <option value="Inimigo" ${(isEdit && npc.role === "Inimigo") ? "selected" : ""}>Inimigo</option>
+                    <option value="Neutro" ${(isEdit && npc.role === "Neutro") ? "selected" : ""}>Neutro</option>
+                    <option value="Aliado" ${(isEdit && npc.role === "Aliado") ? "selected" : ""}>Aliado</option>
+                  </select>
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcCreatureType">Tipo de Criatura</label>
+                  <select id="catNpcCreatureType">
+                    <option value="">Selecionar...</option>
+                    ${DND_NPC_CREATURE_TYPES.map((t) => `<option value="${esc(t)}" ${sheet.creature_type === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcTamanho">Tamanho</label>
+                  <select id="catNpcTamanho">
+                    <option value="">Selecionar...</option>
+                    ${DND_NPC_SIZES.map((sz) => `<option value="${esc(sz)}" ${(sheet.tamanho || (isEdit ? "" : "Médio")) === sz ? "selected" : ""}>${esc(sz)}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcAlignment">Alinhamento</label>
+                  <input id="catNpcAlignment" value="${esc(sheet.alignment)}" placeholder="Ex: Neutro e Mau" />
+                </div>
               </div>
-              <div class="monster-field">
-                <label for="catNpcResistencias">Resistências</label>
-                <input id="catNpcResistencias" value="${esc(sheet.resistencias)}" placeholder="Ex: Balístico 5, Corte 5..." />
+
+              <div class="monster-grid-3">
+                <div class="monster-field">
+                  <label for="catNpcSceneId">Vínculo</label>
+                  <select id="catNpcSceneId">
+                    <option value="" ${selectedSceneId === "" ? "selected" : ""}>Geral da campanha</option>
+                    ${campScenes.map((sc, idx) => `
+                      <option value="${sc.id}" ${selectedSceneId === String(sc.id) ? "selected" : ""}>
+                        ${String(idx + 1).padStart(2, "0")} — ${esc(sc.title)}
+                      </option>
+                    `).join("")}
+                  </select>
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcLocation">Localização / Habitat</label>
+                  <input id="catNpcLocation" value="${esc(isEdit ? (npc.location || "") : "")}" placeholder="Ex: Floresta, Masmorra, Taverna..." />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcLanguages">Idiomas</label>
+                  <input id="catNpcLanguages" value="${esc(sheet.languages)}" placeholder="Ex: Comum, Goblin..." />
+                </div>
               </div>
-              <div class="monster-field">
-                <label for="catNpcVulnerabilidades">Vulnerabilidades</label>
-                <input id="catNpcVulnerabilidades" value="${esc(sheet.vulnerabilidades)}" placeholder="Ex: Morte, Fogo..." />
+
+              <div class="monster-grid-2">
+                <div class="monster-field">
+                  <label for="catNpcSentidos">Sentidos</label>
+                  <input id="catNpcSentidos" value="${esc(sheet.sentidos)}" placeholder="Ex: Visão no escuro 18 m..." />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcPassivePerc">Percepção Passiva</label>
+                  <input id="catNpcPassivePerc" class="mono" value="${esc(sheet.passive_perception)}" placeholder="Ex: 12" />
+                </div>
               </div>
-            </div>
-          </section>
+            </section>
+
+            <section class="monster-section">
+              <h3 class="monster-section-title">Combate, Vida &amp; Defesas</h3>
+              <div class="monster-grid-stats">
+                <div class="monster-field">
+                  <label for="catNpcHpMax">PV Máximo</label>
+                  <input id="catNpcHpMax" class="mono" type="number" min="1" value="${isEdit ? (npc.hp_max || 10) : 20}" />
+                </div>
+                ${isEdit ? `
+                  <div class="monster-field">
+                    <label for="catNpcHpCur">PV Atual</label>
+                    <input id="catNpcHpCur" class="mono" type="number" min="0" value="${npc.hp_current ?? npc.hp_max ?? 10}" />
+                  </div>
+                ` : ""}
+                <div class="monster-field">
+                  <label for="catNpcDefesa">CA (Armadura)</label>
+                  <input id="catNpcDefesa" class="mono" value="${esc(sheet.defesa)}" placeholder="Ex: 15" />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcDeslocamento">Deslocamento</label>
+                  <input id="catNpcDeslocamento" value="${esc(sheet.deslocamento)}" placeholder="Ex: 9 m, voo 18 m" />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcProfBonus">Bônus de Prof.</label>
+                  <input id="catNpcProfBonus" class="mono" value="${esc(sheet.prof_bonus)}" placeholder="Ex: +2" />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcInitBonus">Iniciativa</label>
+                  <input id="catNpcInitBonus" class="mono" value="${esc(sheet.init_bonus)}" placeholder="Ex: +2" />
+                </div>
+              </div>
+
+              <div class="monster-grid-3" style="margin-top:10px;">
+                <div class="monster-field">
+                  <label for="catNpcImunidades">Imunidades</label>
+                  <input id="catNpcImunidades" value="${esc(sheet.imunidades)}" placeholder="Ex: Veneno, Amedrontado..." />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcResistencias">Resistências</label>
+                  <input id="catNpcResistencias" value="${esc(sheet.resistencias)}" placeholder="Ex: Fogo, Frio..." />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcVulnerabilidades">Vulnerabilidades</label>
+                  <input id="catNpcVulnerabilidades" value="${esc(sheet.vulnerabilidades)}" placeholder="Ex: Radiante, Contundente..." />
+                </div>
+              </div>
+            </section>
+          ` : `
+            <section class="monster-section">
+              <h3 class="monster-section-title">Identidade &amp; Origem</h3>
+              <div class="monster-grid-3">
+                <div class="monster-field monster-span-2">
+                  <label for="catNpcName">Nome *</label>
+                  <input id="catNpcName" value="${esc(isEdit ? npc.name : "")}" placeholder="Ex: Zumbi de Sangue Bestial, Cultista Líder..." required />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcVd">VD / Nível de Ameaça</label>
+                  <input id="catNpcVd" value="${esc(sheet.vd)}" placeholder="Ex: VD 40, ND 3..." />
+                </div>
+              </div>
+
+              <div class="monster-grid-4">
+                <div class="monster-field">
+                  <label for="catNpcRole">Categoria</label>
+                  <select id="catNpcRole">
+                    <option value="Criatura" ${(!isEdit || npc.role === "Criatura") ? "selected" : ""}>Criatura</option>
+                    <option value="Inimigo" ${(isEdit && npc.role === "Inimigo") ? "selected" : ""}>Inimigo</option>
+                    <option value="Neutro" ${(isEdit && npc.role === "Neutro") ? "selected" : ""}>Neutro</option>
+                    <option value="Aliado" ${(isEdit && npc.role === "Aliado") ? "selected" : ""}>Aliado</option>
+                  </select>
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcElement">Elemento</label>
+                  <select id="catNpcElement">
+                    ${ELEMENTOS.map((el) => `<option value="${el}" ${el === (isEdit ? (npc.element || "Nenhum") : "Nenhum") ? "selected" : ""}>${el}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcTamanho">Tamanho</label>
+                  <input id="catNpcTamanho" value="${esc(sheet.tamanho)}" placeholder="Ex: Médio, Grande..." />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcSceneId">Vínculo</label>
+                  <select id="catNpcSceneId">
+                    <option value="" ${selectedSceneId === "" ? "selected" : ""}>Geral da campanha</option>
+                    ${campScenes.map((sc, idx) => `
+                      <option value="${sc.id}" ${selectedSceneId === String(sc.id) ? "selected" : ""}>
+                        ${String(idx + 1).padStart(2, "0")} — ${esc(sc.title)}
+                      </option>
+                    `).join("")}
+                  </select>
+                </div>
+              </div>
+
+              <div class="monster-grid-2">
+                <div class="monster-field">
+                  <label for="catNpcLocation">Localização / Habitat</label>
+                  <input id="catNpcLocation" value="${esc(isEdit ? (npc.location || "") : "")}" placeholder="Ex: Celeiro, Porão, Fazenda Picadilho..." />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcSentidos">Sentidos &amp; Percepção</label>
+                  <input id="catNpcSentidos" value="${esc(sheet.sentidos)}" placeholder="Ex: Percepção às cegas, Visão no escuro..." />
+                </div>
+              </div>
+            </section>
+
+            <section class="monster-section">
+              <h3 class="monster-section-title">Combate, Vida &amp; Defesas</h3>
+              <div class="monster-grid-stats">
+                <div class="monster-field">
+                  <label for="catNpcHpMax">PV Máximo</label>
+                  <input id="catNpcHpMax" class="mono" type="number" min="1" value="${isEdit ? (npc.hp_max || 20) : 40}" />
+                </div>
+                ${isEdit ? `
+                  <div class="monster-field">
+                    <label for="catNpcHpCur">PV Atual</label>
+                    <input id="catNpcHpCur" class="mono" type="number" min="0" value="${npc.hp_current ?? npc.hp_max ?? 20}" />
+                  </div>
+                ` : ""}
+                <div class="monster-field">
+                  <label for="catNpcPdMax">PD / Determinação</label>
+                  <input id="catNpcPdMax" class="mono" type="number" min="0" value="${isEdit ? (npc.pd_max ?? 10) : 10}" />
+                </div>
+                ${isEdit ? `
+                  <div class="monster-field">
+                    <label for="catNpcPdCur">PD Atual</label>
+                    <input id="catNpcPdCur" class="mono" type="number" min="0" value="${npc.pd_current ?? npc.pd_max ?? 10}" />
+                  </div>
+                ` : ""}
+                <div class="monster-field">
+                  <label for="catNpcDefesa">Defesa / CA</label>
+                  <input id="catNpcDefesa" class="mono" value="${esc(sheet.defesa)}" placeholder="Ex: 18" />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcRd">RD</label>
+                  <input id="catNpcRd" class="mono" type="number" min="0" value="${isEdit ? (npc.rd || 0) : 0}" />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcDeslocamento">Deslocamento</label>
+                  <input id="catNpcDeslocamento" value="${esc(sheet.deslocamento)}" placeholder="Ex: 9 m / 6 q" />
+                </div>
+              </div>
+
+              <div class="monster-grid-3" style="margin-top:10px;">
+                <div class="monster-field">
+                  <label for="catNpcImunidades">Imunidades</label>
+                  <input id="catNpcImunidades" value="${esc(sheet.imunidades)}" placeholder="Ex: Dano de Sangue, Condições mentais..." />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcResistencias">Resistências</label>
+                  <input id="catNpcResistencias" value="${esc(sheet.resistencias)}" placeholder="Ex: Balístico 5, Corte 5..." />
+                </div>
+                <div class="monster-field">
+                  <label for="catNpcVulnerabilidades">Vulnerabilidades</label>
+                  <input id="catNpcVulnerabilidades" value="${esc(sheet.vulnerabilidades)}" placeholder="Ex: Morte, Fogo..." />
+                </div>
+              </div>
+            </section>
+          `}
         </div>
       </div>
 
-      <!-- ATRIBUTOS & PERÍCIAS -->
-      <section class="monster-section">
-        <div class="monster-section-head">
-          <h3 class="monster-section-title">Atributos &amp; Perícias</h3>
-          <button type="button" class="icon-btn" onclick="resetCatalogNpcSkillsToD4()">Resetar perícias para d4</button>
-        </div>
+      ${isDnd ? `
+        <!-- ATRIBUTOS D&D 2024 -->
+        <section class="monster-section">
+          <h3 class="monster-section-title">Atributos, Salvaguardas &amp; Perícias</h3>
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap:10px; margin-bottom:12px;">
+            ${DND_NPC_ABILITY_FIELDS.map((ab) => {
+              const score = dndStats[ab.key] ?? 10;
+              const modStr = formatNpcSignedMod(computeNpcAbilityMod(score));
+              return `
+                <div class="monster-field">
+                  <label for="catNpcDnd_${ab.key}">${ab.label} <span id="catNpcDndMod_${ab.key}" class="mono" style="opacity:0.85;">${modStr}</span></label>
+                  <input id="catNpcDnd_${ab.key}" class="mono" type="number" min="1" max="30" value="${score}" oninput="updateDndNpcModPreview('${ab.key}', this.value)" />
+                </div>
+              `;
+            }).join("")}
+          </div>
+          <div class="monster-grid-2">
+            <div class="monster-field">
+              <label for="catNpcSaves">Testes de Resistência (Salvaguardas)</label>
+              <input id="catNpcSaves" value="${esc(sheet.saves)}" placeholder="Ex: Des +4, Con +3" />
+            </div>
+            <div class="monster-field">
+              <label for="catNpcSkillsDnd">Perícias</label>
+              <input id="catNpcSkillsDnd" value="${esc(sheet.skills_dnd)}" placeholder="Ex: Furtividade +6, Percepção +3" />
+            </div>
+          </div>
+        </section>
 
-        <div class="monster-grid-3" style="margin-bottom:12px;">
-          <div class="monster-field">
-            <label for="catNpcAttrFisico">Físico</label>
-            <select id="catNpcAttrFisico">
-              ${DIE_LEVELS.map((d) => `<option value="${d.value}" ${d.value === (isEdit ? (npc.attr_fisico || 4) : 6) ? "selected" : ""}>${d.label}</option>`).join("")}
-            </select>
-          </div>
-          <div class="monster-field">
-            <label for="catNpcAttrMente">Mente</label>
-            <select id="catNpcAttrMente">
-              ${DIE_LEVELS.map((d) => `<option value="${d.value}" ${d.value === (isEdit ? (npc.attr_mente || 4) : 4) ? "selected" : ""}>${d.label}</option>`).join("")}
-            </select>
-          </div>
-          <div class="monster-field">
-            <label for="catNpcAttrEmocao">Emoção</label>
-            <select id="catNpcAttrEmocao">
-              ${DIE_LEVELS.map((d) => `<option value="${d.value}" ${d.value === (isEdit ? (npc.attr_emocao || 4) : 4) ? "selected" : ""}>${d.label}</option>`).join("")}
-            </select>
-          </div>
-        </div>
+        <!-- AÇÕES & BLOCO D&D -->
+        <div class="monster-grid-2">
+          <section class="monster-section">
+            <h3 class="monster-section-title">Traços &amp; Ações</h3>
+            <div class="monster-field">
+              <label for="catNpcHabilidades">Traços &amp; Habilidades Passivas</label>
+              <textarea id="catNpcHabilidades" rows="4" placeholder="Ex: Escapatória Ágil, Tática de Matilha...">${esc(fallbackHabilidades)}</textarea>
+            </div>
+            <div class="monster-field" style="margin-top:10px;">
+              <label for="catNpcAtaques">Ações / Ataques</label>
+              <textarea id="catNpcAtaques" rows="5" placeholder="Ex: Cimitarra. Ataque Corpo a Corpo: +4, 1d6+2 cortante.&#10;Arco Curto. Ataque à Distância: +4, 1d6+2 perfurante.">${esc(sheet.ataques)}</textarea>
+            </div>
+            <div class="monster-field" style="margin-top:10px;">
+              <label for="catNpcBonusActions">Ações Bônus</label>
+              <textarea id="catNpcBonusActions" rows="2" placeholder="Ex: Desengajar ou Esconder-se com ação bônus...">${esc(sheet.bonus_actions)}</textarea>
+            </div>
+          </section>
 
-        <div class="skills-grid">
-          ${ORDEM_SKILLS_META.map((s) => `
-            <div class="skill-field">
-              <label for="catNpcSkill_${s.key}">${s.key} <span style="opacity:0.7;">(${s.attr.slice(0, 3)})</span></label>
-              <select id="catNpcSkill_${s.key}">
-                ${DIE_LEVELS.map((d) => `<option value="${d.value}" ${d.value === (skills[s.key] || 4) ? "selected" : ""}>${d.label}</option>`).join("")}
+          <section class="monster-section">
+            <h3 class="monster-section-title">Reações, Lendárias &amp; Notas</h3>
+            <div class="monster-field">
+              <label for="catNpcReactions">Reações</label>
+              <textarea id="catNpcReactions" rows="3" placeholder="Ex: Aparar (+2 na CA contra um ataque corpo a corpo)...">${esc(sheet.reactions)}</textarea>
+            </div>
+            <div class="monster-field" style="margin-top:10px;">
+              <label for="catNpcLegendaryActions">Ações Lendárias</label>
+              <textarea id="catNpcLegendaryActions" rows="3" placeholder="Opcional — para chefes e criaturas lendárias...">${esc(sheet.legendary_actions)}</textarea>
+            </div>
+            <div class="monster-field" style="margin-top:10px;">
+              <label for="catNpcDescription">Aparência &amp; Comportamento</label>
+              <textarea id="catNpcDescription" rows="2" placeholder="Como os personagens percebem a criatura ou o NPC...">${esc(isEdit ? (npc.description || "") : "")}</textarea>
+            </div>
+            <div class="monster-field" style="margin-top:10px;">
+              <label for="catNpcNotas">Notas do Mestre</label>
+              <textarea id="catNpcNotas" rows="2" placeholder="Táticas, tesouros, ganchos narrativos...">${esc(sheet.notas)}</textarea>
+            </div>
+          </section>
+        </div>
+      ` : `
+        <!-- ATRIBUTOS & PERÍCIAS -->
+        <section class="monster-section">
+          <div class="monster-section-head">
+            <h3 class="monster-section-title">Atributos &amp; Perícias</h3>
+            <button type="button" class="icon-btn" onclick="resetCatalogNpcSkillsToD4()">Resetar perícias para d4</button>
+          </div>
+
+          <div class="monster-grid-3" style="margin-bottom:12px;">
+            <div class="monster-field">
+              <label for="catNpcAttrFisico">Físico</label>
+              <select id="catNpcAttrFisico">
+                ${DIE_LEVELS.map((d) => `<option value="${d.value}" ${d.value === (isEdit ? (npc.attr_fisico || 4) : 6) ? "selected" : ""}>${d.label}</option>`).join("")}
               </select>
             </div>
-          `).join("")}
+            <div class="monster-field">
+              <label for="catNpcAttrMente">Mente</label>
+              <select id="catNpcAttrMente">
+                ${DIE_LEVELS.map((d) => `<option value="${d.value}" ${d.value === (isEdit ? (npc.attr_mente || 4) : 4) ? "selected" : ""}>${d.label}</option>`).join("")}
+              </select>
+            </div>
+            <div class="monster-field">
+              <label for="catNpcAttrEmocao">Emoção</label>
+              <select id="catNpcAttrEmocao">
+                ${DIE_LEVELS.map((d) => `<option value="${d.value}" ${d.value === (isEdit ? (npc.attr_emocao || 4) : 4) ? "selected" : ""}>${d.label}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+
+          <div class="skills-grid">
+            ${ORDEM_SKILLS_META.map((s) => `
+              <div class="skill-field">
+                <label for="catNpcSkill_${s.key}">${s.key} <span style="opacity:0.7;">(${s.attr.slice(0, 3)})</span></label>
+                <select id="catNpcSkill_${s.key}">
+                  ${DIE_LEVELS.map((d) => `<option value="${d.value}" ${d.value === (skills[s.key] || 4) ? "selected" : ""}>${d.label}</option>`).join("")}
+                </select>
+              </div>
+            `).join("")}
+          </div>
+        </section>
+
+        <!-- ATAQUES, HABILIDADES, ENIGMA & DESCRIÇÃO -->
+        <div class="monster-grid-2">
+          <section class="monster-section">
+            <h3 class="monster-section-title">Ataques &amp; Ações</h3>
+            <div class="monster-field">
+              <label for="catNpcAtaques">Ataques (padrão / completos / reações)</label>
+              <textarea id="catNpcAtaques" rows="5" placeholder="Ex: Garras (Ação Padrão) — Luta d10+d8 · Dano 2d8+4 corte&#10;Mordida Voraz — Agarre + 2d6 Sangue...">${esc(sheet.ataques)}</textarea>
+            </div>
+            <div class="monster-field" style="margin-top:10px;">
+              <label for="catNpcHabilidades">Habilidades &amp; Poderes Paranormais</label>
+              <textarea id="catNpcHabilidades" rows="5" placeholder="Ex: Presença Perturbadora (DT 16), Regeneração, Fúria Sanguinária...">${esc(fallbackHabilidades)}</textarea>
+            </div>
+          </section>
+
+          <section class="monster-section">
+            <h3 class="monster-section-title">Aparência, Enigma de Medo &amp; Notas</h3>
+            <div class="monster-field">
+              <label for="catNpcDescription">Descrição / Aparência &amp; Comportamento</label>
+              <textarea id="catNpcDescription" rows="3" placeholder="Como os agentes percebem a criatura ou o NPC ao encontrá-lo...">${esc(isEdit ? (npc.description || "") : "")}</textarea>
+            </div>
+            <div class="monster-field" style="margin-top:10px;">
+              <label for="catNpcEnigma">Enigma de Medo / Fraqueza Narrativa</label>
+              <textarea id="catNpcEnigma" rows="3" placeholder="Condição especial para enfraquecer ou encerrar a criatura...">${esc(sheet.enigma_medo)}</textarea>
+            </div>
+            <div class="monster-field" style="margin-top:10px;">
+              <label for="catNpcNotas">Notas do Mestre</label>
+              <textarea id="catNpcNotas" rows="2" placeholder="Segredos, táticas, recompensas ou pistas associadas...">${esc(sheet.notas)}</textarea>
+            </div>
+          </section>
         </div>
-      </section>
-
-      <!-- ATAQUES, HABILIDADES, ENIGMA & DESCRIÇÃO -->
-      <div class="monster-grid-2">
-        <section class="monster-section">
-          <h3 class="monster-section-title">Ataques &amp; Ações</h3>
-          <div class="monster-field">
-            <label for="catNpcAtaques">Ataques (padrão / completos / reações)</label>
-            <textarea id="catNpcAtaques" rows="5" placeholder="Ex: Garras (Ação Padrão) — Luta d10+d8 · Dano 2d8+4 corte&#10;Mordida Voraz — Agarre + 2d6 Sangue...">${esc(sheet.ataques)}</textarea>
-          </div>
-          <div class="monster-field" style="margin-top:10px;">
-            <label for="catNpcHabilidades">Habilidades &amp; Poderes Paranormais</label>
-            <textarea id="catNpcHabilidades" rows="5" placeholder="Ex: Presença Perturbadora (DT 16), Regeneração, Fúria Sanguinária...">${esc(fallbackHabilidades)}</textarea>
-          </div>
-        </section>
-
-        <section class="monster-section">
-          <h3 class="monster-section-title">Aparência, Enigma de Medo &amp; Notas</h3>
-          <div class="monster-field">
-            <label for="catNpcDescription">Descrição / Aparência &amp; Comportamento</label>
-            <textarea id="catNpcDescription" rows="3" placeholder="Como os agentes percebem a criatura ou o NPC ao encontrá-lo...">${esc(isEdit ? (npc.description || "") : "")}</textarea>
-          </div>
-          <div class="monster-field" style="margin-top:10px;">
-            <label for="catNpcEnigma">Enigma de Medo / Fraqueza Narrativa</label>
-            <textarea id="catNpcEnigma" rows="3" placeholder="Condição especial para enfraquecer ou encerrar a criatura...">${esc(sheet.enigma_medo)}</textarea>
-          </div>
-          <div class="monster-field" style="margin-top:10px;">
-            <label for="catNpcNotas">Notas do Mestre</label>
-            <textarea id="catNpcNotas" rows="2" placeholder="Segredos, táticas, recompensas ou pistas associadas...">${esc(sheet.notas)}</textarea>
-          </div>
-        </section>
-      </div>
+      `}
     </form>
   `;
 }
 
 function renderCatalogNpcCardHtml(npc, playerView) {
   const sheet = parseNpcSheetData(npc.sheet_json);
+  const isDnd = isDndNpc(npc, getActiveCampaignSystem());
   const skills = parseSkills(npc.skills_json);
-  const trainedSkills = ORDEM_SKILLS_META.filter((s) => (skills[s.key] || 4) > 4);
+  const trainedSkills = isDnd ? [] : ORDEM_SKILLS_META.filter((s) => (skills[s.key] || 4) > 4);
   const imgSrc = getNpcImageSrc(npc);
   const roleTone = getNpcRoleTone(npc.role);
   const originLabel = getNpcSceneTitle(npc);
   const hpPct = npc.hp_max > 0 ? Math.max(0, Math.min(100, Math.round((npc.hp_current / npc.hp_max) * 100))) : 0;
   const pdPct = npc.pd_max > 0 ? Math.max(0, Math.min(100, Math.round((npc.pd_current / npc.pd_max) * 100))) : 0;
 
-  const metaParts = [
-    npc.role || "NPC",
-    npc.element && npc.element !== "Nenhum" ? npc.element : "",
-    !playerView && sheet.vd ? sheet.vd : "",
-    originLabel
-  ].filter(Boolean);
+  const metaParts = isDnd
+    ? [
+        npc.role || "NPC",
+        sheet.creature_type || "",
+        !playerView && sheet.vd ? sheet.vd : "",
+        originLabel
+      ].filter(Boolean)
+    : [
+        npc.role || "NPC",
+        npc.element && npc.element !== "Nenhum" ? npc.element : "",
+        !playerView && sheet.vd ? sheet.vd : "",
+        originLabel
+      ].filter(Boolean);
 
-  const defenseBits = [
-    sheet.defesa ? `Def ${sheet.defesa}` : "",
-    `RD ${Number(npc.rd) || 0}`,
-    sheet.deslocamento ? sheet.deslocamento : "",
-    sheet.tamanho ? sheet.tamanho : ""
-  ].filter(Boolean);
+  const defenseBits = isDnd
+    ? [
+        sheet.defesa ? `CA ${sheet.defesa}` : "",
+        sheet.deslocamento ? sheet.deslocamento : "",
+        sheet.tamanho ? sheet.tamanho : "",
+        sheet.xp ? sheet.xp : ""
+      ].filter(Boolean)
+    : [
+        sheet.defesa ? `Def ${sheet.defesa}` : "",
+        `RD ${Number(npc.rd) || 0}`,
+        sheet.deslocamento ? sheet.deslocamento : "",
+        sheet.tamanho ? sheet.tamanho : ""
+      ].filter(Boolean);
 
+  const dndStats = sheet.dnd_stats || { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
   const attackPreview = sheet.ataques || sheet.habilidades || npc.actions || "";
 
   return `
@@ -786,35 +1115,50 @@ function renderCatalogNpcCardHtml(npc, playerView) {
             <div class="npc-vital-bar-track"><div class="npc-vital-bar-fill hp" style="width:${hpPct}%;"></div></div>
           </div>
 
-          <div class="monster-vital-row">
-            <div class="monster-vital-top">
-              <span class="mono monster-vital-label pd">PD ${npc.pd_current}/${npc.pd_max}</span>
-              <div class="monster-vital-step">
-                <button type="button" class="icon-btn danger" onclick="adjustCatalogNpcVital(${npc.id}, 'pd_current', -1)" title="-1 PD">-1</button>
-                <button type="button" class="icon-btn" onclick="adjustCatalogNpcVital(${npc.id}, 'pd_current', 1)" title="+1 PD">+1</button>
+          ${!isDnd ? `
+            <div class="monster-vital-row">
+              <div class="monster-vital-top">
+                <span class="mono monster-vital-label pd">PD ${npc.pd_current}/${npc.pd_max}</span>
+                <div class="monster-vital-step">
+                  <button type="button" class="icon-btn danger" onclick="adjustCatalogNpcVital(${npc.id}, 'pd_current', -1)" title="-1 PD">-1</button>
+                  <button type="button" class="icon-btn" onclick="adjustCatalogNpcVital(${npc.id}, 'pd_current', 1)" title="+1 PD">+1</button>
+                </div>
               </div>
+              <div class="npc-vital-bar-track"><div class="npc-vital-bar-fill pd" style="width:${pdPct}%;"></div></div>
             </div>
-            <div class="npc-vital-bar-track"><div class="npc-vital-bar-fill pd" style="width:${pdPct}%;"></div></div>
+          ` : ""}
+        </div>
+
+        ${isDnd ? `
+          <div class="monster-card-stats mono">
+            ${defenseBits.map((b, idx) => `<span${idx > 0 ? ' class="monster-stat-sep"' : ""}>${idx > 0 ? "· " : ""}${esc(b)}</span>`).join("")}
           </div>
-        </div>
-
-        <div class="monster-card-stats mono">
-          <span>FÍS d${npc.attr_fisico || 4}</span>
-          <span>MEN d${npc.attr_mente || 4}</span>
-          <span>EMO d${npc.attr_emocao || 4}</span>
-          ${defenseBits.map((b) => `<span class="monster-stat-sep">· ${esc(b)}</span>`).join("")}
-        </div>
-
-        ${trainedSkills.length ? `
           <div class="monster-card-skills">
-            ${trainedSkills.slice(0, 6).map((s) => {
-              const attrVal = s.attr === "Físico" ? (npc.attr_fisico || 4) : s.attr === "Mente" ? (npc.attr_mente || 4) : (npc.attr_emocao || 4);
-              const skillVal = skills[s.key];
-              return `<button type="button" class="icon-btn mono monster-skill-btn" onclick="rollNpcSkillById(${npc.id}, '${s.key}', ${attrVal}, ${skillVal})" title="Rolar ${esc(npc.name)}: ${s.key} (d${attrVal}+d${skillVal})">${s.key} d${skillVal}</button>`;
+            ${DND_NPC_ABILITY_FIELDS.map((ab) => {
+              const score = dndStats[ab.key] ?? 10;
+              const mod = computeNpcAbilityMod(score);
+              return `<button type="button" class="icon-btn mono monster-skill-btn" onclick="rollNpcDndCheck(${npc.id}, '${ab.label}', ${mod})" title="Rolar ${esc(npc.name)}: ${ab.full} (1d20${formatNpcSignedMod(mod)})">${ab.label} ${score} (${formatNpcSignedMod(mod)})</button>`;
             }).join("")}
-            ${trainedSkills.length > 6 ? `<span class="monster-skills-more mono">+${trainedSkills.length - 6}</span>` : ""}
           </div>
-        ` : ""}
+        ` : `
+          <div class="monster-card-stats mono">
+            <span>FÍS d${npc.attr_fisico || 4}</span>
+            <span>MEN d${npc.attr_mente || 4}</span>
+            <span>EMO d${npc.attr_emocao || 4}</span>
+            ${defenseBits.map((b) => `<span class="monster-stat-sep">· ${esc(b)}</span>`).join("")}
+          </div>
+
+          ${trainedSkills.length ? `
+            <div class="monster-card-skills">
+              ${trainedSkills.slice(0, 6).map((s) => {
+                const attrVal = s.attr === "Físico" ? (npc.attr_fisico || 4) : s.attr === "Mente" ? (npc.attr_mente || 4) : (npc.attr_emocao || 4);
+                const skillVal = skills[s.key];
+                return `<button type="button" class="icon-btn mono monster-skill-btn" onclick="rollNpcSkillById(${npc.id}, '${s.key}', ${attrVal}, ${skillVal})" title="Rolar ${esc(npc.name)}: ${s.key} (d${attrVal}+d${skillVal})">${s.key} d${skillVal}</button>`;
+              }).join("")}
+              ${trainedSkills.length > 6 ? `<span class="monster-skills-more mono">+${trainedSkills.length - 6}</span>` : ""}
+            </div>
+          ` : ""}
+        `}
 
         ${attackPreview ? `
           <div class="monster-card-preview">${esc(attackPreview)}</div>
@@ -901,7 +1245,7 @@ function renderNpcsCatalogWorkspace() {
               type="search"
               class="npc-catalog-search"
               value="${esc(filter.query || "")}"
-              placeholder="Buscar por nome, elemento, VD ou ataque..."
+              placeholder="${getActiveCampaignSystem() === "dnd_2024" ? "Buscar por nome, tipo, ND ou ataque..." : "Buscar por nome, elemento, VD ou ataque..."}"
               oninput="setNpcCatalogFilter({ query: this.value })"
               aria-label="Buscar NPCs e criaturas"
             />

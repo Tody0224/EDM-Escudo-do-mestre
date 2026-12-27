@@ -15,6 +15,8 @@ import { createRequireAuth, type AuthRequest } from '../src/middleware/auth.ts';
 import type { ApiDependencies } from '../src/routes.ts';
 import type { DbUser, PortalRole, UserWithPassword } from '../src/db/users.ts';
 import {
+  extractInviteCode,
+  getAgentDataSystem,
   HttpError,
   MAX_IMAGE_BYTES,
   normalizeBoardLayer,
@@ -164,10 +166,32 @@ function makeFakeDeps(
       effectiveView: viewAs || user.role,
       campaigns: [],
     }),
-    joinCampaignByInviteCode: async () => ({ status: 200, data: { joined: true } }),
+    previewCampaignByInviteCode: async (rawCode) => ({
+      status: 200,
+      data: {
+        campaign_id: 1,
+        campaign_name: 'Mesa Teste',
+        system: 'ordem_v2',
+        invite_code: extractInviteCode(rawCode),
+        is_owner: false,
+        already_member: false,
+      },
+    }),
+    joinCampaignByInviteCode: async (_rawCode, _user, rawAgentId) => ({
+      status: 200,
+      data: { joined: true, linked_agent_id: rawAgentId ? Number(rawAgentId) : null },
+    }),
     rotateCampaignInviteCode: async (campaignId) => ({
       status: 200,
       data: { id: Number(campaignId), invite_code: 'NEW999' },
+    }),
+    linkAgentToCampaign: async (agentId, campaignId) => ({
+      status: 200,
+      data: { ok: true, agent_id: Number(agentId), campaign_id: Number(campaignId) },
+    }),
+    unlinkAgentFromCampaign: async (agentId) => ({
+      status: 200,
+      data: { ok: true, agent_id: Number(agentId), campaign_id: null },
     }),
     fetchSceneMedia: async (id) => ({
       status: 200,
@@ -860,6 +884,36 @@ test('combat and NPC sheet validation helpers normalize and reject invalid paylo
   assert.equal(parsedParts[0].hp_max, 40);
   assert.throws(() => normalizeCombatParticipantsJson('{broken'), HttpError);
   assert.throws(() => normalizeCombatParticipantsJson({ not: 'array' }), HttpError);
+
+  const dndSheetJson = normalizeNpcSheetJson({
+    system: 'dnd_2024',
+    creature_type: 'Dragão',
+    alignment: 'Caótico e Mau',
+    xp: '5900',
+    prof_bonus: '+4',
+    init_bonus: '+2',
+    passive_perception: '18',
+    languages: 'Comum, Dracônico',
+    saves: 'DES +6, CON +8',
+    skills_dnd: 'Percepção +8',
+    bonus_actions: 'Rugido',
+    reactions: 'Cauda',
+    legendary_actions: 'Ataque de Asa',
+    dnd_stats: { str: 23, dex: 10, con: 0, int: 14, wis: 13, cha: 99 },
+  });
+  const parsedDndSheet = JSON.parse(dndSheetJson);
+  assert.equal(parsedDndSheet.system, 'dnd_2024');
+  assert.equal(parsedDndSheet.creature_type, 'Dragão');
+  assert.equal(parsedDndSheet.xp, '5900');
+  assert.equal(parsedDndSheet.legendary_actions, 'Ataque de Asa');
+  assert.deepEqual(parsedDndSheet.dnd_stats, {
+    str: 23,
+    dex: 10,
+    con: 1,
+    int: 14,
+    wis: 13,
+    cha: 30,
+  });
 });
 
 test('normalizeSceneBranchTargets enforces at least two distinct valid destination scenes', () => {
@@ -914,6 +968,65 @@ test('normalizeBoardLayer validates overlay layers and preserves default prop fa
   assert.equal(normalizeBoardLayer('invalid_layer'), 'prop');
   assert.equal(normalizeBoardLayer('invalid_layer', 'overlay'), 'overlay');
 });
+
+test('invite URL extraction, agent system detection, and invite/link routes work properly', async () => {
+  assert.equal(extractInviteCode(' ab12cd34 '), 'AB12CD34');
+  assert.equal(extractInviteCode('https://escudo.app/?convite=zx98yw76'), 'ZX98YW76');
+  assert.equal(extractInviteCode('?convite=mn12pq34&foo=bar'), 'MN12PQ34');
+  assert.equal(extractInviteCode('   '), '');
+
+  assert.equal(getAgentDataSystem(JSON.stringify({ system: 'dnd_2024' }), 'ordem_v2'), 'dnd_2024');
+  assert.equal(getAgentDataSystem(JSON.stringify({ system: 'ordem_v2' }), 'dnd_2024'), 'ordem_v2');
+  assert.equal(getAgentDataSystem('{}', 'dnd_2024'), 'dnd_2024');
+  assert.equal(getAgentDataSystem('{bad', 'ordem_v2'), 'ordem_v2');
+
+  const playerUser: DbUser = {
+    id: 7,
+    uid: 'local:jog',
+    username: 'jog',
+    email: 'jog',
+    displayName: 'Jogador',
+    role: 'player',
+  };
+  const app = createApp(makeFakeDeps({ 'player-tok': playerUser }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  try {
+    const preview = await request(
+      server,
+      'POST',
+      '/api/campaigns/preview_invite',
+      JSON.stringify({ invite_code: 'https://escudo.app/?convite=ab12cd34' }),
+      { 'Content-Type': 'application/json', Authorization: 'Bearer player-tok' },
+    );
+    assert.equal(preview.status, 200);
+    assert.equal(preview.json?.invite_code, 'AB12CD34');
+    assert.equal(preview.json?.system, 'ordem_v2');
+
+    const linked = await request(
+      server,
+      'POST',
+      '/api/agents/15/link_campaign',
+      JSON.stringify({ campaign_id: 2 }),
+      { 'Content-Type': 'application/json', Authorization: 'Bearer player-tok' },
+    );
+    assert.equal(linked.status, 200);
+    assert.equal(linked.json?.campaign_id, 2);
+
+    const unlinked = await request(
+      server,
+      'POST',
+      '/api/agents/15/unlink_campaign',
+      JSON.stringify({}),
+      { 'Content-Type': 'application/json', Authorization: 'Bearer player-tok' },
+    );
+    assert.equal(unlinked.status, 200);
+    assert.equal(unlinked.json?.campaign_id, null);
+  } finally {
+    server.close();
+  }
+});
+
 
 
 

@@ -54,10 +54,17 @@ const {
   buildUniqueCombatantCopyName,
   parseNpcSheetData,
   filterCampaignNpcs,
+  computeNpcAbilityMod,
+  formatNpcSignedMod,
+  isDndNpc,
   stripBinaryMediaFromCampaignJson,
   stepBoardZoom,
   parseSceneBranchTargets,
-  computeFlowEdgeCurve
+  computeFlowEdgeCurve,
+  extractInviteCodeClient,
+  buildCampaignInviteUrl,
+  getAgentSystemClient,
+  filterDetachedCompatibleAgents
 } = loadWorkspaceHelpers();
 
 test("computeBoardRulerMetrics calculates grid squares, meters, midpoint, and pt-BR label", () => {
@@ -825,5 +832,69 @@ test("index.html starts auth gate hidden and body in auth-checking state to prev
   assert.match(html, /<body[^>]*data-auth-checking="true"/);
   assert.match(html, /id="authGateOverlay"[^>]*hidden/);
 });
+
+test("D&D 2024 NPC helpers compute modifiers, detect system, format metadata, and parse stat blocks", () => {
+  assert.equal(computeNpcAbilityMod(10), 0);
+  assert.equal(computeNpcAbilityMod(16), 3);
+  assert.equal(computeNpcAbilityMod(7), -2);
+  assert.equal(formatNpcSignedMod(3), "+3");
+  assert.equal(formatNpcSignedMod(0), "+0");
+  assert.equal(formatNpcSignedMod(-2), "-2");
+
+  const dndSheet = parseNpcSheetData(JSON.stringify({
+    system: "dnd_2024",
+    creature_type: "Morto-vivo",
+    alignment: "Neutro e Mau",
+    vd: "ND 3",
+    xp: "700",
+    defesa: "14",
+    dnd_stats: { str: 16, dex: 8, con: 15, int: 6, wis: 10, cha: 50 }
+  }));
+  assert.equal(dndSheet.system, "dnd_2024");
+  assert.equal(dndSheet.creature_type, "Morto-vivo");
+  assert.equal(dndSheet.dnd_stats.str, 16);
+  assert.equal(dndSheet.dnd_stats.cha, 30);
+
+  const dndNpc = {
+    id: 101,
+    name: "Carniçal",
+    role: "Criatura",
+    element: "Nenhum",
+    rd: 0,
+    location: "Cripta",
+    sheet_json: JSON.stringify(dndSheet)
+  };
+  assert.equal(isDndNpc(dndNpc, "ordem_v2"), true);
+  assert.equal(isDndNpc({ sheet_json: "{}" }, "dnd_2024"), true);
+  assert.equal(isDndNpc({ sheet_json: JSON.stringify({ system: "ordem_v2" }) }, "dnd_2024"), false);
+  assert.equal(formatNpcMetaText(dndNpc, false, "dnd_2024"), "Criatura · Morto-vivo · ND 3 · CA 14 · Cripta");
+  assert.equal(formatNpcMetaText(dndNpc, true, "dnd_2024"), "Criatura · Morto-vivo · Cripta");
+  assert.equal(filterCampaignNpcs([dndNpc], { query: "morto-vivo" }).length, 1);
+  assert.equal(filterCampaignNpcs([dndNpc], { query: "neutro e mau" }).length, 1);
+});
+
+test("invite link parsing and detached compatible character filtering behave accurately", () => {
+  assert.equal(extractInviteCodeClient("ab12cd34"), "AB12CD34");
+  assert.equal(extractInviteCodeClient("https://mesa.local/?convite=qw99er88"), "QW99ER88");
+  assert.equal(buildCampaignInviteUrl("https://mesa.local/", "ab12cd34"), "https://mesa.local/?convite=AB12CD34");
+
+  const list = [
+    { id: 1, name: "Kael", is_mine: true, campaign_id: null, data_json: JSON.stringify({ system: "dnd_2024" }) },
+    { id: 2, name: "Luna", is_mine: true, campaign_id: null, data_json: JSON.stringify({ system: "ordem_v2" }) },
+    { id: 3, name: "Ocupado", is_mine: true, campaign_id: 5, data_json: JSON.stringify({ system: "dnd_2024" }) },
+    { id: 4, name: "Outro", is_mine: false, campaign_id: null, data_json: JSON.stringify({ system: "dnd_2024" }) }
+  ];
+  assert.equal(getAgentSystemClient(list[0], "ordem_v2"), "dnd_2024");
+  assert.deepEqual(
+    Array.from(filterDetachedCompatibleAgents(list, "dnd_2024"), (a) => a.id),
+    [1]
+  );
+  assert.deepEqual(
+    Array.from(filterDetachedCompatibleAgents(list, "ordem_v2"), (a) => a.id),
+    [2]
+  );
+});
+
+
 
 

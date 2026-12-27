@@ -21,8 +21,8 @@ function renderWorkspace() {
         <h2>Nenhuma campanha ativa</h2>
         <p>Informe o código de convite compartilhado pelo Mestre para entrar na mesa.</p>
         <div class="player-join-inline-box">
-          <input id="sceneEmptyJoinCode" placeholder="Código (ex: AB12CD34)" maxlength="16" aria-label="Código de convite da campanha" />
-          <button class="primary" onclick="joinCampaignByCode($('sceneEmptyJoinCode').value)">Entrar</button>
+          <input id="sceneEmptyJoinCode" placeholder="Código ou link de convite" aria-label="Código ou link de convite da campanha" />
+          <button class="primary" onclick="joinCampaignByCode('sceneEmptyJoinCode')">Entrar</button>
         </div>
       </div>
     `

@@ -208,6 +208,8 @@ function renderSceneItemQuickCardHtml(item, poi, step) {
 
 function renderNpcQuickCardHtml(n) {
   const playerView = isPlayerView();
+  const isDnd = typeof isDndNpc === "function" && isDndNpc(n, getActiveCampaignSystem());
+  const sheet = isDnd && typeof parseNpcSheetData === "function" ? parseNpcSheetData(n.sheet_json) : null;
   const hpPct = n.hp_max > 0 ? Math.max(0, Math.min(100, Math.round((n.hp_current / n.hp_max) * 100))) : 0;
   const pdPct = n.pd_max > 0 ? Math.max(0, Math.min(100, Math.round((n.pd_current / n.pd_max) * 100))) : 0;
   const roleBadgeCls = n.role === "Inimigo" || n.role === "Criatura" ? "danger" : n.role === "Aliado" ? "success" : "warning";
@@ -229,12 +231,21 @@ function renderNpcQuickCardHtml(n) {
               </div>
               <div class="npc-vital-bar-track"><div class="npc-vital-bar-fill hp" style="width:${hpPct}%;"></div></div>
             </div>
-            <div class="npc-quick-vital">
-              <div class="npc-quick-vital-label">
-                <span>PD</span><span class="mono">${n.pd_current}/${n.pd_max}</span>
+            ${isDnd ? `
+              <div class="npc-quick-vital">
+                <div class="npc-quick-vital-label">
+                  <span>CA</span><span class="mono">${esc(sheet?.defesa || "—")}</span>
+                </div>
+                ${sheet?.vd ? `<div class="npc-quick-location" style="margin:0;">${esc(sheet.vd)}</div>` : ""}
               </div>
-              <div class="npc-vital-bar-track"><div class="npc-vital-bar-fill pd" style="width:${pdPct}%;"></div></div>
-            </div>
+            ` : `
+              <div class="npc-quick-vital">
+                <div class="npc-quick-vital-label">
+                  <span>PD</span><span class="mono">${n.pd_current}/${n.pd_max}</span>
+                </div>
+                <div class="npc-vital-bar-track"><div class="npc-vital-bar-fill pd" style="width:${pdPct}%;"></div></div>
+              </div>
+            `}
           </div>
         `}
     </article>
@@ -242,6 +253,92 @@ function renderNpcQuickCardHtml(n) {
 }
 
 function renderNewNpcFormHtml() {
+  const isDnd = getActiveCampaignSystem() === "dnd_2024";
+  if (isDnd) {
+    const types = typeof DND_NPC_CREATURE_TYPES !== "undefined" ? DND_NPC_CREATURE_TYPES : ["Humanoide", "Fera", "Morto-Vivo", "Monstruosidade"];
+    const abils = typeof DND_NPC_ABILITY_FIELDS !== "undefined"
+      ? DND_NPC_ABILITY_FIELDS
+      : [{ key: "str", label: "FOR" }, { key: "dex", label: "DES" }, { key: "con", label: "CON" }, { key: "int", label: "INT" }, { key: "wis", label: "SAB" }, { key: "cha", label: "CAR" }];
+    return `
+      <div class="inline-drawer-form">
+        <strong style="display:block; font-size:15px; margin-bottom:10px;">Novo NPC / Criatura (D&amp;D 2024)</strong>
+        <div class="grid-3" style="margin-bottom:10px;">
+          <div>
+            <label>Nome</label>
+            <input id="npcName" placeholder="Ex: Goblin Saqueador / Guarda da Vila" />
+          </div>
+          <div>
+            <label>Papel</label>
+            <select id="npcRole">
+              <option value="Inimigo">Inimigo</option>
+              <option value="Criatura">Criatura</option>
+              <option value="Neutro">Neutro</option>
+              <option value="Aliado">Aliado</option>
+            </select>
+          </div>
+          <div>
+            <label>Tipo de Criatura</label>
+            <select id="npcCreatureType">
+              <option value="">Selecionar...</option>
+              ${types.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div>
+            <label>Localização / Onde Encontrar</label>
+            <input id="npcLocation" placeholder="Ex: Taverna, Ruínas, Entrada da caverna..." />
+          </div>
+          <div>
+            <label>Descrição / Aparência &amp; Comportamento</label>
+            <input id="npcDescription" placeholder="Aparência, postura e comportamento..." />
+          </div>
+        </div>
+
+        ${renderNpcStepAppearanceFields(getActiveScene()?.id, "newNpcStepId")}
+
+        <div class="grid-4" style="margin-bottom:10px;">
+          <div>
+            <label>PV Máximo</label>
+            <input id="npcHp" type="number" min="1" value="15" />
+          </div>
+          <div>
+            <label>CA (Armadura)</label>
+            <input id="npcAc" placeholder="Ex: 13" />
+          </div>
+          <div>
+            <label>ND (Desafio)</label>
+            <input id="npcCr" placeholder="Ex: ND 1/4" />
+          </div>
+          <div>
+            <label>Deslocamento</label>
+            <input id="npcSpeed" placeholder="Ex: 9 m" />
+          </div>
+        </div>
+
+        <label>Atributos (D&amp;D 2024)</label>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap:8px; margin-bottom:10px;">
+          ${abils.map((ab) => `
+            <div>
+              <label for="npcDnd_${ab.key}">${ab.label}</label>
+              <input id="npcDnd_${ab.key}" class="mono" type="number" min="1" max="30" value="10" />
+            </div>
+          `).join("")}
+        </div>
+
+        <div style="margin-bottom:10px;">
+          <label>Ações / Ataques &amp; Habilidades</label>
+          <textarea id="npcActions" rows="2" placeholder="Descreva ataques, traços e reações..."></textarea>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button onclick="state.showNewNpcForm = false; renderWorkspace();">Cancelar</button>
+          <button class="primary" onclick="addNpc()">Salvar NPC</button>
+        </div>
+      </div>
+    `;
+  }
   return `
     <div class="inline-drawer-form">
       <strong style="display:block; font-size:15px; margin-bottom:10px;">Novo NPC / Criatura Paranormal</strong>
@@ -343,18 +440,22 @@ function renderNewNpcFormHtml() {
 
 function renderNpcCardHtml(n) {
   const playerView = isPlayerView();
+  const campSys = getActiveCampaignSystem();
+  const isDnd = typeof isDndNpc === "function" && isDndNpc(n, campSys);
+  const sheet = parseNpcSheetData(n.sheet_json);
+  const dndStats = sheet.dnd_stats || { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
   const skills = parseSkills(n.skills_json);
   const npcStepIds = state.npc_step_appearances
     .filter((appearance) => appearance.npc_id === n.id)
     .map((appearance) => appearance.step_id);
-  const trainedSkills = ORDEM_SKILLS_META.filter(s => (skills[s.key] || 4) > 4);
+  const trainedSkills = isDnd ? [] : ORDEM_SKILLS_META.filter(s => (skills[s.key] || 4) > 4);
   const isEditing = !playerView && state.editingNpcId === n.id;
 
   const roleCls = n.role === "Aliado" ? "role-aliado" : n.role === "Neutro" ? "role-neutro" : "role-inimigo";
   const hpPct = n.hp_max > 0 ? Math.max(0, Math.min(100, Math.round((n.hp_current / n.hp_max) * 100))) : 0;
   const pdPct = n.pd_max > 0 ? Math.max(0, Math.min(100, Math.round((n.pd_current / n.pd_max) * 100))) : 0;
   const npcMeta = typeof formatNpcMetaText === "function"
-    ? formatNpcMetaText(n, playerView)
+    ? formatNpcMetaText(n, playerView, campSys)
     : [n.role, n.element && n.element !== "Nenhum" ? n.element : "", !playerView ? `RD ${n.rd || 0}` : "", n.location].filter(Boolean).join(" · ");
 
   const npcImgSrc = n.image_url ? authMediaUrl(n.image_url) : "";
@@ -385,7 +486,7 @@ function renderNpcCardHtml(n) {
         ` : ""}
 
         ${!playerView ? `
-          <div class="npc-vitals-grid">
+          <div class="npc-vitals-grid" ${isDnd ? 'style="grid-template-columns:1fr;"' : ""}>
             <div class="npc-vital-meter">
               <div class="npc-vital-top">
                 <span class="stat-label mono" style="color:var(--danger);">PV: ${n.hp_current} / ${n.hp_max}</span>
@@ -400,33 +501,124 @@ function renderNpcCardHtml(n) {
               </div>
             </div>
 
-            <div class="npc-vital-meter">
-              <div class="npc-vital-top">
-                <span class="stat-label mono" style="color:var(--info);">PD: ${n.pd_current} / ${n.pd_max}</span>
-                <div style="display:flex; align-items:center; gap:5px;">
-                  <input id="pdDelta_${n.id}" class="stat-delta-input" type="number" min="1" value="1" />
-                  <button class="icon-btn danger" onclick="applyNpcDelta(${n.id}, 'pd_current', -1, ${n.pd_max})">-</button>
-                  <button class="icon-btn" onclick="applyNpcDelta(${n.id}, 'pd_current', 1, ${n.pd_max})">+</button>
+            ${!isDnd ? `
+              <div class="npc-vital-meter">
+                <div class="npc-vital-top">
+                  <span class="stat-label mono" style="color:var(--info);">PD: ${n.pd_current} / ${n.pd_max}</span>
+                  <div style="display:flex; align-items:center; gap:5px;">
+                    <input id="pdDelta_${n.id}" class="stat-delta-input" type="number" min="1" value="1" />
+                    <button class="icon-btn danger" onclick="applyNpcDelta(${n.id}, 'pd_current', -1, ${n.pd_max})">-</button>
+                    <button class="icon-btn" onclick="applyNpcDelta(${n.id}, 'pd_current', 1, ${n.pd_max})">+</button>
+                  </div>
+                </div>
+                <div class="npc-vital-bar-track">
+                  <div class="npc-vital-bar-fill pd" style="width:${pdPct}%;"></div>
                 </div>
               </div>
-              <div class="npc-vital-bar-track">
-                <div class="npc-vital-bar-fill pd" style="width:${pdPct}%;"></div>
-              </div>
-            </div>
+            ` : ""}
           </div>
 
-          <div class="npc-stats-line">
-            <span class="mono">FÍS d${n.attr_fisico || 4} · MEN d${n.attr_mente || 4} · EMO d${n.attr_emocao || 4}</span>
-            <span style="color:var(--text-muted);">|</span>
-            ${trainedSkills.length ? trainedSkills.map(s => {
-              const attrVal = s.attr === "Físico" ? (n.attr_fisico || 4) : s.attr === "Mente" ? (n.attr_mente || 4) : (n.attr_emocao || 4);
-              const skillVal = skills[s.key];
-              return `<button type="button" class="icon-btn mono" style="padding:2px 7px; font-size:11.5px;" title="Clique para rolar ${esc(n.name)}: ${s.key}" onclick="rollNpcSkillById(${n.id}, '${s.key}', ${attrVal}, ${skillVal})">${s.key} d${skillVal}</button>`;
-            }).join("") : `<span style="font-size:12.5px; color:var(--text-muted);">Todas em d4</span>`}
-          </div>
+          ${isDnd ? `
+            <div class="npc-stats-line">
+              ${(typeof DND_NPC_ABILITY_FIELDS !== "undefined" ? DND_NPC_ABILITY_FIELDS : [{ key: "str", label: "FOR" }, { key: "dex", label: "DES" }, { key: "con", label: "CON" }, { key: "int", label: "INT" }, { key: "wis", label: "SAB" }, { key: "cha", label: "CAR" }]).map((ab) => {
+                const sc = dndStats[ab.key] ?? 10;
+                const mod = computeNpcAbilityMod(sc);
+                return `<button type="button" class="icon-btn mono" style="padding:2px 7px; font-size:11.5px;" title="Rolar ${esc(n.name)}: ${ab.label} (1d20${formatNpcSignedMod(mod)})" onclick="rollNpcDndCheck(${n.id}, '${ab.label}', ${mod})">${ab.label} ${sc} (${formatNpcSignedMod(mod)})</button>`;
+              }).join("")}
+            </div>
+          ` : `
+            <div class="npc-stats-line">
+              <span class="mono">FÍS d${n.attr_fisico || 4} · MEN d${n.attr_mente || 4} · EMO d${n.attr_emocao || 4}</span>
+              <span style="color:var(--text-muted);">|</span>
+              ${trainedSkills.length ? trainedSkills.map(s => {
+                const attrVal = s.attr === "Físico" ? (n.attr_fisico || 4) : s.attr === "Mente" ? (n.attr_mente || 4) : (n.attr_emocao || 4);
+                const skillVal = skills[s.key];
+                return `<button type="button" class="icon-btn mono" style="padding:2px 7px; font-size:11.5px;" title="Clique para rolar ${esc(n.name)}: ${s.key}" onclick="rollNpcSkillById(${n.id}, '${s.key}', ${attrVal}, ${skillVal})">${s.key} d${skillVal}</button>`;
+              }).join("") : `<span style="font-size:12.5px; color:var(--text-muted);">Todas em d4</span>`}
+            </div>
+          `}
         ` : ""}
 
-        ${isEditing ? `
+        ${isEditing ? (isDnd ? `
+          <div class="inline-drawer-form" style="margin-top:12px;">
+            <div class="grid-3" style="margin-bottom:10px;">
+              <div>
+                <label>Nome</label>
+                <input id="editNpcName_${n.id}" value="${esc(n.name)}" />
+              </div>
+              <div>
+                <label>Papel</label>
+                <select id="editNpcRole_${n.id}">
+                  <option value="Inimigo" ${n.role === "Inimigo" ? "selected" : ""}>Inimigo</option>
+                  <option value="Criatura" ${n.role === "Criatura" ? "selected" : ""}>Criatura</option>
+                  <option value="Neutro" ${n.role === "Neutro" ? "selected" : ""}>Neutro</option>
+                  <option value="Aliado" ${n.role === "Aliado" ? "selected" : ""}>Aliado</option>
+                </select>
+              </div>
+              <div>
+                <label>Tipo de Criatura</label>
+                <select id="editNpcCreatureType_${n.id}">
+                  <option value="">Selecionar...</option>
+                  ${(typeof DND_NPC_CREATURE_TYPES !== "undefined" ? DND_NPC_CREATURE_TYPES : ["Humanoide", "Fera", "Morto-Vivo", "Monstruosidade"]).map((t) => `<option value="${esc(t)}" ${sheet.creature_type === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
+                </select>
+              </div>
+            </div>
+
+            <div class="grid-4" style="margin-bottom:10px;">
+              <div>
+                <label>PV Máximo</label>
+                <input id="editNpcHpMax_${n.id}" type="number" min="1" value="${n.hp_max || 1}" />
+              </div>
+              <div>
+                <label>CA (Armadura)</label>
+                <input id="editNpcAc_${n.id}" value="${esc(sheet.defesa)}" placeholder="Ex: 13" />
+              </div>
+              <div>
+                <label>ND (Desafio)</label>
+                <input id="editNpcCr_${n.id}" value="${esc(sheet.vd)}" placeholder="Ex: ND 1/4" />
+              </div>
+              <div>
+                <label>Deslocamento</label>
+                <input id="editNpcSpeed_${n.id}" value="${esc(sheet.deslocamento)}" placeholder="Ex: 9 m" />
+              </div>
+            </div>
+
+            <div style="margin-bottom:10px;">
+              <label>Localização / Onde Encontrar</label>
+              <input id="editNpcLocation_${n.id}" value="${esc(n.location || "")}" placeholder="Ex: Taverna, Masmorra..." />
+            </div>
+
+            <div style="margin-bottom:10px;">
+              <label>Descrição / Aparência &amp; Comportamento</label>
+              <textarea id="editNpcDescription_${n.id}" rows="2">${esc(n.description || "")}</textarea>
+            </div>
+
+            ${renderNpcStepAppearanceFields(
+              n.scene_id,
+              `editNpcStepId_${n.id}`,
+              npcStepIds,
+              n.appearance_mode
+            )}
+
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap:8px; margin-bottom:10px;">
+              ${(typeof DND_NPC_ABILITY_FIELDS !== "undefined" ? DND_NPC_ABILITY_FIELDS : [{ key: "str", label: "FOR" }, { key: "dex", label: "DES" }, { key: "con", label: "CON" }, { key: "int", label: "INT" }, { key: "wis", label: "SAB" }, { key: "cha", label: "CAR" }]).map((ab) => `
+                <div>
+                  <label>${ab.label}</label>
+                  <input id="editNpcDnd_${n.id}_${ab.key}" class="mono" type="number" min="1" max="30" value="${dndStats[ab.key] ?? 10}" />
+                </div>
+              `).join("")}
+            </div>
+
+            <div style="margin-bottom:10px;">
+              <label>Ações &amp; Habilidades</label>
+              <textarea id="editNpcActions_${n.id}" rows="2">${esc(n.actions || "")}</textarea>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end;">
+              <button class="primary" onclick="saveNpcSkills(${n.id})">Salvar Alterações do NPC</button>
+            </div>
+          </div>
+        ` : `
           <div class="inline-drawer-form" style="margin-top:12px;">
             <div class="grid-3" style="margin-bottom:10px;">
               <div>
@@ -523,7 +715,7 @@ function renderNpcCardHtml(n) {
               <button class="primary" onclick="saveNpcSkills(${n.id})">Salvar Alterações do NPC</button>
             </div>
           </div>
-        ` : ""}
+        `) : ""}
 
         ${!playerView && n.actions ? `<div class="npc-actions-box"><strong>Ações &amp; Habilidades:</strong>
 ${esc(n.actions)}</div>` : ""}

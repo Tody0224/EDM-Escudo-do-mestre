@@ -34,8 +34,10 @@
       </div>
 
       <p class="auth-gate-lead">
-        Entre com seu usuário e senha. Você atua como <strong>Mestre</strong> nas campanhas que criar e como <strong>Jogador</strong> nas mesas em que entrar por código.
+        Entre com seu usuário e senha. Você atua como <strong>Mestre</strong> nas campanhas que criar e como <strong>Jogador</strong> nas mesas em que entrar por convite.
       </p>
+
+      <div id="authInviteNotice" class="auth-invite-notice hidden" role="status" aria-live="polite"></div>
 
       <div class="auth-mode-tabs" role="tablist" aria-label="Modo de autenticação">
         <button
@@ -155,7 +157,8 @@
       <div id="campaignInviteStrip" class="campaign-invite-strip hidden">
         <span class="invite-label">Convite</span>
         <strong id="campaignInviteCodeText" class="mono invite-code-pill">--------</strong>
-        <button id="copyInviteCodeBtn" type="button" class="sidebar-sub-btn" onclick="copyCampaignInviteCode()" title="Copiar código de convite">Copiar</button>
+        <button id="copyInviteLinkBtn" type="button" class="sidebar-sub-btn" onclick="copyCampaignInviteLink()" title="Copiar link de convite">Link</button>
+        <button id="copyInviteCodeBtn" type="button" class="sidebar-sub-btn" onclick="copyCampaignInviteCode()" title="Copiar código de convite">Código</button>
         <button id="rotateInviteCodeBtn" type="button" class="sidebar-sub-btn" onclick="rotateCampaignInviteCode()" title="Gerar novo código de convite">↻</button>
       </div>
 
@@ -242,17 +245,13 @@
       <div class="topbar-left-group">
         <button id="toggleLeftSidebarBtn" class="icon-btn" onclick="toggleLeftSidebar()" title="Mostrar ou ocultar arquivo de cenas">&laquo; Arquivo</button>
         <div id="topBreadcrumb" class="top-context-breadcrumb mono">
-          Dossiê → Etapas → Locais &amp; Pistas
+          Escudo do Mestre
         </div>
       </div>
-      <div class="topbar-actions">
-        <button id="navSceneBtn" class="icon-btn primary" onclick="setMainView('scene')">Investigação</button>
-        <button id="navBoardBtn" class="icon-btn" onclick="setMainView('board')">Tabuleiro</button>
-        <button id="navCombatBtn" class="icon-btn" onclick="setMainView('combat')">Combate</button>
-        <button id="navNpcsBtn" class="icon-btn" onclick="setMainView('npcs')">NPCs &amp; Criaturas</button>
+      <div class="topbar-actions" role="navigation" aria-label="Seções principais">
+        <button id="navCampaignsBtn" class="icon-btn primary" onclick="setMainView('campaigns')">Campanhas</button>
+        <button id="navCharactersBtn" class="icon-btn" onclick="setMainView('characters')">Personagens</button>
         <button id="navRulesBtn" class="icon-btn" onclick="setMainView('rules')">Regras</button>
-        <button id="navMechanicsBtn" class="icon-btn" onclick="setMainView('mechanics')">Notas do Caso</button>
-        <button id="navSheetsBtn" class="icon-btn" onclick="setMainView('sheets')">Agentes</button>
       </div>
       <div class="topbar-utility">
         <span class="topbar-divider" aria-hidden="true"></span>
@@ -260,8 +259,31 @@
       </div>
     </nav>
 
+    <div id="campaignSubnavBar" class="campaign-subnav-bar hidden" role="navigation" aria-label="Sub-abas da campanha">
+      <div class="campaign-subnav-left">
+        <button type="button" class="subnav-back-btn" onclick="setMainView('campaigns')" title="Voltar para Campanhas">←</button>
+        <div class="campaign-subnav-meta">
+          <strong id="campaignSubnavTitle">Campanha</strong>
+          <span id="campaignSubnavSystem" class="mono">Ordem II</span>
+        </div>
+      </div>
+      <div class="campaign-subnav-tabs">
+        <button id="navSceneBtn" class="subnav-tab-btn" onclick="setMainView('scene')">Investigação</button>
+        <button id="navBoardBtn" class="subnav-tab-btn" onclick="setMainView('board')">Tabuleiro</button>
+        <button id="navCombatBtn" class="subnav-tab-btn" onclick="setMainView('combat')">Combate</button>
+        <button id="navNpcsBtn" class="subnav-tab-btn" onclick="setMainView('npcs')">NPCs &amp; Criaturas</button>
+        <button id="navMechanicsBtn" class="subnav-tab-btn" onclick="setMainView('mechanics')">Notas do Caso</button>
+        <button id="navSheetsBtn" class="subnav-tab-btn" onclick="setMainView('sheets')">Personagens da Mesa</button>
+      </div>
+      <div class="campaign-subnav-right">
+        <button id="subnavShareBtn" type="button" class="icon-btn hidden" onclick="openCampaignShareModal(state.activeCampaignId)">Convite</button>
+      </div>
+    </div>
+
     <div id="mainWorkspace" style="flex:1 1 0%; min-height:0; display:flex; flex-direction:column; overflow:hidden;"></div>
   </main>
+
+  <div id="inviteJoinModal" class="hub-modal-overlay hidden" aria-hidden="true" onclick="if (event.target === this) closeInviteJoinModal()"></div>
 
   <!-- =======================================================================
        PAINEL DIREITO: CENTRAL DE DADOS
@@ -297,6 +319,7 @@
   <script src="js/rules_reference.js"></script>
   <script src="js/dice.js"></script>
   <script src="js/board.js"></script>
+  <script src="js/campaigns_hub.js"></script>
   <script src="js/crud.js"></script>
 </body>
 </html>
