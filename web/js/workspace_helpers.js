@@ -220,6 +220,21 @@ function computeFlowEdgeCurve(fromRect, toRect) {
   };
 }
 
+var BOARD_LAYER_ORDER = ["map", "terrain", "prop", "character", "overlay"];
+
+var BOARD_LAYER_META = {
+  map: { key: "map", label: "Mapa", shortLabel: "Mapa", icon: "map", z2d: 100, z3d: 100 },
+  terrain: { key: "terrain", label: "Terreno", shortLabel: "Terreno", icon: "floor", z2d: 200, z3d: 300 },
+  prop: { key: "prop", label: "Objetos", shortLabel: "Objetos", icon: "prop", z2d: 300, z3d: 500 },
+  character: { key: "character", label: "Personagens", shortLabel: "Person.", icon: "character", z2d: 400, z3d: 700 },
+  overlay: { key: "overlay", label: "Sobreposto", shortLabel: "Sobrep.", icon: "overlay", z2d: 500, z3d: 900 }
+};
+
+function normalizeBoardLayerClient(layer, fallback = "prop") {
+  const clean = String(layer || "").trim().toLowerCase();
+  return BOARD_LAYER_META[clean] ? clean : (BOARD_LAYER_META[fallback] ? fallback : "prop");
+}
+
 function computeBoardDioramaDepth(xPct, yPct, yawDeg = 0, isSelected = false, isMarker = false) {
   const x = Number.isFinite(Number(xPct)) ? Math.max(0, Math.min(100, Number(xPct))) : 50;
   const y = Number.isFinite(Number(yPct)) ? Math.max(0, Math.min(100, Number(yPct))) : 50;
@@ -227,6 +242,35 @@ function computeBoardDioramaDepth(xPct, yPct, yawDeg = 0, isSelected = false, is
   const screenDepth = (x - 50) * Math.sin(rad) + (y - 50) * Math.cos(rad);
   const baseDepth = 160 + Math.round(screenDepth * 2) + (isMarker ? 1 : 0);
   return isSelected ? baseDepth + 400 : Math.max(10, baseDepth);
+}
+
+function computeBoardElementZIndex(
+  layer,
+  isDiorama = false,
+  xPct = 50,
+  yPct = 50,
+  yawDeg = 0,
+  isSelected = false,
+  isMarker = false
+) {
+  const safeLayer = normalizeBoardLayerClient(layer, "prop");
+  const meta = BOARD_LAYER_META[safeLayer];
+  if (isMarker) {
+    if (!isDiorama) return isSelected ? 670 : 650;
+    const x = Number.isFinite(Number(xPct)) ? Math.max(0, Math.min(100, Number(xPct))) : 50;
+    const y = Number.isFinite(Number(yPct)) ? Math.max(0, Math.min(100, Number(yPct))) : 50;
+    const rad = (normalizeBoardYaw(yawDeg) * Math.PI) / 180;
+    const screenDepth = (x - 50) * Math.sin(rad) + (y - 50) * Math.cos(rad);
+    return 1150 + Math.round(screenDepth) + 75 + (isSelected ? 4 : 0);
+  }
+  if (!isDiorama) {
+    return meta.z2d + (isSelected ? 20 : 0);
+  }
+  const x = Number.isFinite(Number(xPct)) ? Math.max(0, Math.min(100, Number(xPct))) : 50;
+  const y = Number.isFinite(Number(yPct)) ? Math.max(0, Math.min(100, Number(yPct))) : 50;
+  const rad = (normalizeBoardYaw(yawDeg) * Math.PI) / 180;
+  const screenDepth = (x - 50) * Math.sin(rad) + (y - 50) * Math.cos(rad);
+  return meta.z3d + Math.round(screenDepth) + 75 + (isSelected ? 2 : 0);
 }
 
 function computeStandeeFacingTowardAgents(item, agentTokens, yawDeg = 0) {
@@ -273,21 +317,25 @@ function computeStandeeFacingTowardAgents(item, agentTokens, yawDeg = 0) {
   };
 }
 
-function collectMediaFolderNames(folders, mediaItems) {
+function collectMediaFolderNames(folders, mediaItems, layer = null) {
+  const targetLayer = layer ? normalizeBoardLayerClient(layer, "prop") : null;
   const names = new Set();
   for (const folder of Array.isArray(folders) ? folders : []) {
+    if (targetLayer && normalizeBoardLayerClient(folder?.layer, "prop") !== targetLayer) continue;
     const clean = String(folder?.name || "").trim();
     if (clean) names.add(clean);
   }
   for (const item of Array.isArray(mediaItems) ? mediaItems : []) {
     if (item?.kind !== "image") continue;
+    if (targetLayer && normalizeBoardLayerClient(item?.layer, "prop") !== targetLayer) continue;
     const clean = String(item?.folder || "").trim();
     if (clean) names.add(clean);
   }
   return Array.from(names).sort((a, b) => a.localeCompare(b, "pt-BR"));
 }
 
-function filterSceneImageMedia(mediaItems, activeFolder = "__all__", searchQuery = "") {
+function filterSceneImageMedia(mediaItems, activeFolder = "__all__", searchQuery = "", layer = null) {
+  const targetLayer = layer ? normalizeBoardLayerClient(layer, "prop") : null;
   const norm = (value) =>
     String(value || "")
       .normalize("NFD")
@@ -297,6 +345,7 @@ function filterSceneImageMedia(mediaItems, activeFolder = "__all__", searchQuery
   const q = norm(searchQuery);
   return (Array.isArray(mediaItems) ? mediaItems : []).filter((item) => {
     if (!item || item.kind !== "image") return false;
+    if (targetLayer && normalizeBoardLayerClient(item.layer, "prop") !== targetLayer) return false;
     const folder = String(item.folder || "").trim();
     if (activeFolder === "__none__" && folder) return false;
     if (activeFolder && activeFolder !== "__all__" && activeFolder !== "__none__" && folder !== activeFolder) {
@@ -310,7 +359,8 @@ function filterSceneImageMedia(mediaItems, activeFolder = "__all__", searchQuery
   });
 }
 
-function getMediaFolderCounts(folderNames, mediaItems) {
+function getMediaFolderCounts(folderNames, mediaItems, layer = null) {
+  const targetLayer = layer ? normalizeBoardLayerClient(layer, "prop") : null;
   const byFolder = {};
   for (const name of Array.isArray(folderNames) ? folderNames : []) {
     if (name) byFolder[name] = 0;
@@ -319,6 +369,7 @@ function getMediaFolderCounts(folderNames, mediaItems) {
   let unassigned = 0;
   for (const item of Array.isArray(mediaItems) ? mediaItems : []) {
     if (!item || item.kind !== "image") continue;
+    if (targetLayer && normalizeBoardLayerClient(item.layer, "prop") !== targetLayer) continue;
     total += 1;
     const folder = String(item.folder || "").trim();
     if (!folder) {
@@ -328,6 +379,16 @@ function getMediaFolderCounts(folderNames, mediaItems) {
     }
   }
   return { total, unassigned, byFolder };
+}
+
+function getMediaLayerCounts(mediaItems) {
+  const byLayer = { map: 0, terrain: 0, prop: 0, character: 0, overlay: 0 };
+  for (const item of Array.isArray(mediaItems) ? mediaItems : []) {
+    if (!item || item.kind !== "image") continue;
+    const key = normalizeBoardLayerClient(item.layer, "prop");
+    byLayer[key] = (byLayer[key] || 0) + 1;
+  }
+  return byLayer;
 }
 
 function computeCropDrawRect(imgW, imgH, boxW, boxH, zoom = 1, panX = 0, panY = 0) {
@@ -527,10 +588,36 @@ function computeBoardDeltaPercent(dxPx, dyPx, stageW, stageH, diorama = false, y
 function computePropResizeScale(startScale, startDist, currentDist, minScale = 0.2, maxScale = 8) {
   const baseScale = Number.isFinite(Number(startScale)) && Number(startScale) > 0 ? Number(startScale) : 1;
   const baseDist = Math.max(12, Number(startDist) || 12);
-  const curDist = Math.max(6, Number(currentDist) || 6);
+  const curDist = Math.max(0, Number(currentDist) || 0);
   const raw = baseScale * (curDist / baseDist);
   const clamped = Math.max(minScale, Math.min(maxScale, raw));
-  return Math.round(clamped * 20) / 20;
+  return Math.round(clamped * 100) / 100;
+}
+
+function computePropCornerResizeScale(
+  startScale,
+  centerX,
+  centerY,
+  startX,
+  startY,
+  curX,
+  curY,
+  minScale = 0.2,
+  maxScale = 8
+) {
+  const baseScale = Number.isFinite(Number(startScale)) && Number(startScale) > 0 ? Number(startScale) : 1;
+  const cx = Number(centerX) || 0;
+  const cy = Number(centerY) || 0;
+  const vx = (Number(startX) || 0) - cx;
+  const vy = (Number(startY) || 0) - cy;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq < 36) return Math.round(Math.max(minScale, Math.min(maxScale, baseScale)) * 100) / 100;
+  const dx = (Number(curX) || 0) - cx;
+  const dy = (Number(curY) || 0) - cy;
+  const ratio = (dx * vx + dy * vy) / lenSq;
+  const raw = baseScale * ratio;
+  const clamped = Math.max(minScale, Math.min(maxScale, raw));
+  return Math.round(clamped * 100) / 100;
 }
 
 function computeTightPropBoxMetrics(naturalWidth, naturalHeight, bounds = null) {
@@ -755,11 +842,16 @@ if (typeof module !== "undefined" && module.exports) {
     stepBoardZoom,
     parseSceneBranchTargets,
     computeFlowEdgeCurve,
+    BOARD_LAYER_ORDER,
+    BOARD_LAYER_META,
+    normalizeBoardLayerClient,
     computeBoardDioramaDepth,
+    computeBoardElementZIndex,
     computeStandeeFacingTowardAgents,
     collectMediaFolderNames,
     filterSceneImageMedia,
     getMediaFolderCounts,
+    getMediaLayerCounts,
     computeCropDrawRect,
     getCampaignSystemLabel,
     normalizeClientCampaignSystem,
@@ -774,6 +866,7 @@ if (typeof module !== "undefined" && module.exports) {
     filterDndSpells,
     computeBoardDeltaPercent,
     computePropResizeScale,
+    computePropCornerResizeScale,
     computeTightPropBoxMetrics,
     sortCombatantsByInitiative,
     advanceCombatTurn,

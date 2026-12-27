@@ -43,7 +43,12 @@ const {
   filterDndSpells,
   computeBoardDeltaPercent,
   computePropResizeScale,
+  computePropCornerResizeScale,
   computeTightPropBoxMetrics,
+  BOARD_LAYER_ORDER,
+  normalizeBoardLayerClient,
+  computeBoardElementZIndex,
+  getMediaLayerCounts,
   sortCombatantsByInitiative,
   advanceCombatTurn,
   buildUniqueCombatantCopyName,
@@ -208,8 +213,8 @@ test("board renders hidden token/marker flags and toggles interactive ruler over
   assert.match(main.innerHTML, /id="boardStageGrid" class="board-stage-grid"\s+aria-hidden="true"/);
   assert.match(main.innerHTML, /class="board-map-stage is-diorama has-grid"/);
   assert.match(main.innerHTML, /--board-standee-pitch:-54deg/);
-  assert.match(main.innerHTML, /z-index:140;/);
-  assert.match(main.innerHTML, /z-index:161;/);
+  assert.match(main.innerHTML, /z-index:765;/);
+  assert.match(main.innerHTML, /z-index:1225;/);
   assert.match(main.innerHTML, /id="boardDioramaYawSlider"/);
   assert.match(main.innerHTML, /class="active-diorama"\s+aria-pressed="true"/);
 
@@ -752,6 +757,73 @@ test("player/game view hides POIs, lock indicators, and prop names, and supports
   context.toggleBoardPlayerHud(false);
   assert.equal(state.boardPlayerHudHidden, false);
   assert.equal(bodyClasses.has("board-player-hud-hidden"), false);
+});
+
+test("computePropCornerResizeScale tracks signed diagonal projection without bouncing past center", () => {
+  // Center (100, 100), grabbing SE corner at (150, 150) at scale 1.0
+  assert.equal(computePropCornerResizeScale(1, 100, 100, 150, 150, 150, 150), 1);
+  // Drag outward 2x -> scale 2.0
+  assert.equal(computePropCornerResizeScale(1, 100, 100, 150, 150, 200, 200), 2);
+  // Drag inward halfway -> scale 0.5
+  assert.equal(computePropCornerResizeScale(1, 100, 100, 150, 150, 125, 125), 0.5);
+  // Drag inward PAST center to (20, 20) -> clamps at minScale 0.2 instead of bouncing up
+  assert.equal(computePropCornerResizeScale(1, 100, 100, 150, 150, 20, 20), 0.2);
+  // Drag NW corner at (50, 50) outward to (25, 25) -> 1.5x
+  assert.equal(computePropCornerResizeScale(1, 100, 100, 50, 50, 25, 25), 1.5);
+  // Smooth 1% precision (not chunky 5% steps)
+  assert.equal(computePropCornerResizeScale(1, 100, 100, 150, 150, 156, 156), 1.12);
+});
+
+test("overlay layers enforce strict bottom-to-top z-index order in 2D and 3D and scope folders per layer", () => {
+  assert.deepEqual(Array.from(BOARD_LAYER_ORDER), ["map", "terrain", "prop", "character", "overlay"]);
+  assert.equal(normalizeBoardLayerClient("overlay"), "overlay");
+  assert.equal(normalizeBoardLayerClient("unknown"), "prop");
+
+  const z2d = BOARD_LAYER_ORDER.map((l) => computeBoardElementZIndex(l, false, 50, 50, 0, false, false));
+  for (let i = 1; i < z2d.length; i++) {
+    assert.ok(z2d[i] > z2d[i - 1], `Expected 2D layer ${BOARD_LAYER_ORDER[i]} > ${BOARD_LAYER_ORDER[i - 1]}`);
+  }
+  // Even selected lower layer stays strictly below higher layer
+  assert.ok(
+    computeBoardElementZIndex("terrain", false, 50, 50, 0, true, false) <
+      computeBoardElementZIndex("prop", false, 50, 50, 0, false, false)
+  );
+  // Markers always sit above overlay layer
+  assert.ok(
+    computeBoardElementZIndex("overlay", false, 50, 50, 0, true, false) <
+      computeBoardElementZIndex("overlay", false, 50, 50, 0, false, true)
+  );
+
+  // 3D Maquete: even worst-case front/back positions never cross layer boundaries
+  const propFront3d = computeBoardElementZIndex("prop", true, 100, 100, 45, true, false);
+  const overlayBack3d = computeBoardElementZIndex("overlay", true, 0, 0, 45, false, false);
+  assert.ok(propFront3d < overlayBack3d, `Expected propFront3d (${propFront3d}) < overlayBack3d (${overlayBack3d})`);
+
+  // Folders and media counts are scoped per layer
+  const folders = [
+    { id: 1, name: "Telhados", layer: "overlay" },
+    { id: 2, name: "Móveis", layer: "prop" }
+  ];
+  const media = [
+    { id: 10, kind: "image", title: "Telhado.png", folder: "Telhados", layer: "overlay" },
+    { id: 11, kind: "image", title: "Cadeira.png", folder: "Móveis", layer: "prop" },
+    { id: 12, kind: "image", title: "Lama.png", folder: "", layer: "terrain" }
+  ];
+  assert.deepEqual(collectMediaFolderNames(folders, media, "overlay"), ["Telhados"]);
+  assert.deepEqual(collectMediaFolderNames(folders, media, "prop"), ["Móveis"]);
+  assert.equal(filterSceneImageMedia(media, "__all__", "", "overlay").length, 1);
+  assert.equal(filterSceneImageMedia(media, "__all__", "", "terrain").length, 1);
+  const layerCounts = getMediaLayerCounts(media);
+  assert.equal(layerCounts.overlay, 1);
+  assert.equal(layerCounts.prop, 1);
+  assert.equal(layerCounts.terrain, 1);
+  assert.equal(layerCounts.map, 0);
+});
+
+test("index.html starts auth gate hidden and body in auth-checking state to prevent F5 login flash", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "web", "index.html"), "utf8");
+  assert.match(html, /<body[^>]*data-auth-checking="true"/);
+  assert.match(html, /id="authGateOverlay"[^>]*hidden/);
 });
 
 

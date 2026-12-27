@@ -17,6 +17,7 @@ import type { DbUser, PortalRole, UserWithPassword } from '../src/db/users.ts';
 import {
   HttpError,
   MAX_IMAGE_BYTES,
+  normalizeBoardLayer,
   normalizeBoardOffset,
   normalizeBoolean,
   normalizeCombatParticipantsJson,
@@ -900,6 +901,18 @@ test('normalizeSceneBranchTargets enforces at least two distinct valid destinati
   );
   // Reject malformed JSON
   assert.throws(() => normalizeSceneBranchTargets('{bad', 1, validScenes), HttpError);
+});
+
+test('normalizeBoardLayer validates overlay layers and preserves default prop fallback', () => {
+  assert.equal(normalizeBoardLayer(undefined), 'prop');
+  assert.equal(normalizeBoardLayer(''), 'prop');
+  assert.equal(normalizeBoardLayer('map'), 'map');
+  assert.equal(normalizeBoardLayer('TERRAIN'), 'terrain');
+  assert.equal(normalizeBoardLayer('prop'), 'prop');
+  assert.equal(normalizeBoardLayer('character'), 'character');
+  assert.equal(normalizeBoardLayer('overlay'), 'overlay');
+  assert.equal(normalizeBoardLayer('invalid_layer'), 'prop');
+  assert.equal(normalizeBoardLayer('invalid_layer', 'overlay'), 'overlay');
 });
 
 

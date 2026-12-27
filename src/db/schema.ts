@@ -124,6 +124,7 @@ export const sceneMedia = pgTable('scene_media', {
     .notNull(),
   title: text('title').notNull(),
   kind: text('kind').notNull(),
+  layer: text('layer').notNull().default('prop'), // 'map' | 'terrain' | 'prop' | 'character' | 'overlay'
   folder: text('folder').notNull().default(''),
   dataUrl: text('data_url').notNull().default(''),
   videoMime: text('video_mime').notNull().default(''),
@@ -137,9 +138,10 @@ export const mediaFolders = pgTable(
     sceneId: integer('scene_id')
       .references(() => scenes.id, { onDelete: 'cascade' })
       .notNull(),
+    layer: text('layer').notNull().default('prop'),
     name: text('name').notNull(),
   },
-  (table) => [uniqueIndex('idx_media_folders_unique').on(table.sceneId, table.name)],
+  (table) => [uniqueIndex('idx_media_folders_unique').on(table.sceneId, table.layer, table.name)],
 );
 
 export const sceneMediaChunks = pgTable(
@@ -364,6 +366,7 @@ export const boardProps = pgTable('board_props', {
     .notNull(),
   mediaId: integer('media_id').references(() => sceneMedia.id, { onDelete: 'set null' }),
   label: text('label').notNull().default('Objeto'),
+  layer: text('layer').notNull().default('prop'), // 'map' | 'terrain' | 'prop' | 'character' | 'overlay'
   x: doublePrecision('x').notNull().default(50),
   y: doublePrecision('y').notNull().default(50),
   imageData: text('image_data').notNull().default(''),

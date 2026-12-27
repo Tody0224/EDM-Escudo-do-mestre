@@ -31,6 +31,7 @@ import {
   HttpError,
   isPlainObject,
   MAX_STREAMED_VIDEO_BYTES,
+  normalizeBoardLayer,
   normalizeBoardOffset,
   normalizeBoolean,
   normalizeCampaignSystem,
@@ -147,9 +148,9 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
   ]),
   board_tokens: new Set(['scene_id', 'entity_type', 'entity_id', 'x', 'y', 'image_data', 'locked', 'is_hidden', 'image_position']),
   board_markers: new Set(['scene_id', 'target_type', 'target_id', 'x', 'y', 'label', 'locked', 'is_hidden']),
-  board_props: new Set(['scene_id', 'media_id', 'label', 'x', 'y', 'image_data', 'scale', 'facing_mode', 'locked', 'is_hidden']),
-  media_folders: new Set(['scene_id', 'name']),
-  scene_media: new Set(['title', 'folder', 'data_url']),
+  board_props: new Set(['scene_id', 'media_id', 'label', 'layer', 'x', 'y', 'image_data', 'scale', 'facing_mode', 'locked', 'is_hidden']),
+  media_folders: new Set(['scene_id', 'layer', 'name']),
+  scene_media: new Set(['title', 'layer', 'folder', 'data_url']),
 };
 
 function generateInviteCode(): string {
@@ -533,7 +534,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
     const sceneIds = sceneRows.map((s) => s.id);
     const sceneToCampaign = new Map(sceneRows.map((s) => [s.id, s.campaignId]));
 
-    let mediaRows: Array<{ id: number; sceneId: number; title: string; kind: string; folder: string }> = [];
+    let mediaRows: Array<{ id: number; sceneId: number; title: string; kind: string; layer: string; folder: string }> = [];
     let folderRows: Array<typeof mediaFolders.$inferSelect> = [];
     let stepRows: Array<typeof sceneSteps.$inferSelect> = [];
     let poiRows: Array<typeof pois.$inferSelect> = [];
@@ -582,6 +583,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
       sceneId: number;
       mediaId: number | null;
       label: string;
+      layer: string;
       x: number;
       y: number;
       hasImage: number;
@@ -631,6 +633,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
               sceneId: sceneMedia.sceneId,
               title: sceneMedia.title,
               kind: sceneMedia.kind,
+              layer: sceneMedia.layer,
               folder: sceneMedia.folder,
             })
             .from(sceneMedia)
@@ -665,6 +668,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
               sceneId: boardProps.sceneId,
               mediaId: boardProps.mediaId,
               label: boardProps.label,
+              layer: boardProps.layer,
               x: boardProps.x,
               y: boardProps.y,
               hasImage: sql<number>`CASE WHEN ${boardProps.imageData} <> '' OR ${boardProps.mediaId} IS NOT NULL THEN 1 ELSE 0 END`,
@@ -792,11 +796,13 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
         scene_id: m.sceneId,
         title: m.title,
         kind: m.kind,
+        layer: normalizeBoardLayer(m.layer, 'prop'),
         folder: m.folder || '',
       })),
       media_folders: folderRows.map((f) => ({
         id: f.id,
         scene_id: f.sceneId,
+        layer: normalizeBoardLayer(f.layer, 'prop'),
         name: f.name,
       })),
       campaign_sounds: soundRows.map((s) => ({
@@ -954,6 +960,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
           scene_id: p.sceneId,
           media_id: p.mediaId,
           label: isGm ? p.label : '',
+          layer: normalizeBoardLayer(p.layer, 'prop'),
           x: p.x,
           y: p.y,
           has_image: Number(p.hasImage) || 0,
@@ -1689,14 +1696,15 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
         throw new HttpError(400, 'O título da mídia deve ter de 1 a 200 caracteres.');
       }
       const kind = String(body.kind || '');
+      const layer = normalizeBoardLayer(body.layer, 'prop');
       const folder = normalizeFolderName(body.folder, true);
       const dataUrl = normalizeSceneMedia(kind, body.data_url);
       const [created] = await db.transaction(async (tx) => {
         if (folder) {
           await tx
             .insert(mediaFolders)
-            .values({ sceneId, name: folder })
-            .onConflictDoNothing({ target: [mediaFolders.sceneId, mediaFolders.name] });
+            .values({ sceneId, layer, name: folder })
+            .onConflictDoNothing({ target: [mediaFolders.sceneId, mediaFolders.layer, mediaFolders.name] });
         }
         return tx
           .insert(sceneMedia)
@@ -1704,6 +1712,7 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
             sceneId,
             title: title.trim(),
             kind,
+            layer,
             folder,
             dataUrl,
             videoMime: '',
@@ -1712,26 +1721,33 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
           .returning({ id: sceneMedia.id });
       });
 
-      return { data: { id: created.id, folder }, status: 201 };
+      return { data: { id: created.id, layer, folder }, status: 201 };
     }
 
     if (routePath === '/api/media_folders') {
       const sceneId = normalizeId(body.scene_id, 'Cena');
       await getSceneWithAccess(sceneId, user, true);
+      const layer = normalizeBoardLayer(body.layer, 'prop');
       const name = normalizeFolderName(body.name, false);
       const existing = await db
         .select({ id: mediaFolders.id })
         .from(mediaFolders)
-        .where(and(eq(mediaFolders.sceneId, sceneId), eq(mediaFolders.name, name)))
+        .where(
+          and(
+            eq(mediaFolders.sceneId, sceneId),
+            eq(mediaFolders.layer, layer),
+            eq(mediaFolders.name, name),
+          ),
+        )
         .limit(1);
       if (existing.length > 0) {
-        throw new HttpError(409, 'Já existe uma pasta com este nome nesta cena.');
+        throw new HttpError(409, 'Já existe uma pasta com este nome nesta camada.');
       }
       const [created] = await db
         .insert(mediaFolders)
-        .values({ sceneId, name })
+        .values({ sceneId, layer, name })
         .returning({ id: mediaFolders.id });
-      return { data: { id: created.id, scene_id: sceneId, name }, status: 201 };
+      return { data: { id: created.id, scene_id: sceneId, layer, name }, status: 201 };
     }
 
     if (routePath === '/api/board_props') {
@@ -1741,6 +1757,7 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
       const customImageData = normalizeImageData(body.image_data || '', 'Imagem do objeto');
       let fallbackTitle = '';
       let linkedMediaLen = 0;
+      let linkedMediaLayer: 'map' | 'terrain' | 'prop' | 'character' | 'overlay' = 'prop';
       if (rawMediaId !== null) {
         const [media] = await db
           .select({
@@ -1748,6 +1765,7 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
             sceneId: sceneMedia.sceneId,
             title: sceneMedia.title,
             kind: sceneMedia.kind,
+            layer: sceneMedia.layer,
             imgLen: sql<number>`COALESCE(octet_length(${sceneMedia.dataUrl}), 0)`,
           })
           .from(sceneMedia)
@@ -1758,12 +1776,14 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
         }
         fallbackTitle = media.title;
         linkedMediaLen = Number(media.imgLen);
+        linkedMediaLayer = normalizeBoardLayer(media.layer, 'prop');
       }
       if (!customImageData && linkedMediaLen <= 0) {
         throw new HttpError(400, 'A imagem do objeto é obrigatória.');
       }
       const rawLabel = typeof body.label === 'string' && body.label.trim() ? body.label.trim() : fallbackTitle || 'Objeto';
       const label = rawLabel.slice(0, 120);
+      const layer = body.layer !== undefined ? normalizeBoardLayer(body.layer, linkedMediaLayer) : linkedMediaLayer;
       const x = normalizeCoordinate(body.x ?? 50, 'Posição horizontal');
       const y = normalizeCoordinate(body.y ?? 50, 'Posição vertical');
       const scale = normalizePropScale(body.scale);
@@ -1775,6 +1795,7 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
           sceneId,
           mediaId: rawMediaId,
           label,
+          layer,
           x,
           y,
           imageData: customImageData,
@@ -1793,6 +1814,7 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
           scene_id: sceneId,
           media_id: rawMediaId,
           label,
+          layer,
           x,
           y,
           has_image: 1,
@@ -2616,11 +2638,12 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
         for (const folderRow of importedFolders) {
           if (!isPlainObject(folderRow)) continue;
           const folderName = normalizeFolderName(folderRow.name, true);
+          const folderLayer = normalizeBoardLayer(folderRow.layer, 'prop');
           if (folderName) {
             await tx
               .insert(mediaFolders)
-              .values({ sceneId: newScId, name: folderName })
-              .onConflictDoNothing({ target: [mediaFolders.sceneId, mediaFolders.name] });
+              .values({ sceneId: newScId, layer: folderLayer, name: folderName })
+              .onConflictDoNothing({ target: [mediaFolders.sceneId, mediaFolders.layer, mediaFolders.name] });
           }
         }
       }
@@ -2639,12 +2662,13 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
           throw new HttpError(400, 'O título da mídia importada é inválido.');
         }
         const kind = String(media.kind || '');
+        const mediaLayer = normalizeBoardLayer(media.layer, 'prop');
         const folder = normalizeFolderName(media.folder, true);
         if (folder) {
           await tx
             .insert(mediaFolders)
-            .values({ sceneId: newScId, name: folder })
-            .onConflictDoNothing({ target: [mediaFolders.sceneId, mediaFolders.name] });
+            .values({ sceneId: newScId, layer: mediaLayer, name: folder })
+            .onConflictDoNothing({ target: [mediaFolders.sceneId, mediaFolders.layer, mediaFolders.name] });
         }
         // Clean text JSON exports omit binary data_url; preserve folders and skip empty binary rows cleanly
         if (!media.data_url) {
@@ -2657,6 +2681,7 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
             sceneId: newScId,
             title: title.trim(),
             kind,
+            layer: mediaLayer,
             folder,
             dataUrl,
             videoMime: '',
@@ -2682,6 +2707,7 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
             sceneId: newScId,
             mediaId: mappedMediaId,
             label: String(prop.label || 'Objeto').trim().slice(0, 120) || 'Objeto',
+            layer: normalizeBoardLayer(prop.layer, 'prop'),
             x: normalizeCoordinate(prop.x ?? 50, 'Posição horizontal'),
             y: normalizeCoordinate(prop.y ?? 50, 'Posição vertical'),
             imageData: img,
@@ -3561,7 +3587,14 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
                   throw new HttpError(400, 'O título da mídia deve ter de 1 a 200 caracteres.');
                 })())
           : existing.title;
-      const nextFolder = updates.folder !== undefined ? normalizeFolderName(updates.folder, true) : existing.folder;
+      const existingLayer = normalizeBoardLayer(existing.layer, 'prop');
+      const nextLayer = updates.layer !== undefined ? normalizeBoardLayer(updates.layer, existingLayer) : existingLayer;
+      const nextFolder =
+        updates.folder !== undefined
+          ? normalizeFolderName(updates.folder, true)
+          : nextLayer !== existingLayer
+            ? ''
+            : existing.folder;
       const nextDataUrl =
         updates.data_url !== undefined
           ? (existing.kind === 'image'
@@ -3578,40 +3611,57 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
         if (nextFolder) {
           await tx
             .insert(mediaFolders)
-            .values({ sceneId: existing.sceneId, name: nextFolder })
-            .onConflictDoNothing({ target: [mediaFolders.sceneId, mediaFolders.name] });
+            .values({ sceneId: existing.sceneId, layer: nextLayer, name: nextFolder })
+            .onConflictDoNothing({ target: [mediaFolders.sceneId, mediaFolders.layer, mediaFolders.name] });
         }
         await tx
           .update(sceneMedia)
-          .set({ title: nextTitle, folder: nextFolder, dataUrl: nextDataUrl })
+          .set({ title: nextTitle, layer: nextLayer, folder: nextFolder, dataUrl: nextDataUrl })
           .where(eq(sceneMedia.id, recordId));
       });
-      return { data: { ok: true, title: nextTitle, folder: nextFolder }, status: 200 };
+      return { data: { ok: true, title: nextTitle, layer: nextLayer, folder: nextFolder }, status: 200 };
     }
 
     if (table === 'media_folders') {
       const [existing] = await db.select().from(mediaFolders).where(eq(mediaFolders.id, recordId)).limit(1);
       if (!existing) return { data: { error: 'Pasta não encontrada.' }, status: 404 };
       await getSceneWithAccess(existing.sceneId, user, true);
-      const nextName = normalizeFolderName(updates.name, false);
-      if (nextName !== existing.name) {
+      const existingLayer = normalizeBoardLayer(existing.layer, 'prop');
+      const nextLayer = updates.layer !== undefined ? normalizeBoardLayer(updates.layer, existingLayer) : existingLayer;
+      const nextName = updates.name !== undefined ? normalizeFolderName(updates.name, false) : existing.name;
+      if (nextName !== existing.name || nextLayer !== existingLayer) {
         const conflict = await db
           .select({ id: mediaFolders.id })
           .from(mediaFolders)
-          .where(and(eq(mediaFolders.sceneId, existing.sceneId), eq(mediaFolders.name, nextName)))
+          .where(
+            and(
+              eq(mediaFolders.sceneId, existing.sceneId),
+              eq(mediaFolders.layer, nextLayer),
+              eq(mediaFolders.name, nextName),
+            ),
+          )
           .limit(1);
         if (conflict.length > 0) {
-          throw new HttpError(409, 'Já existe uma pasta com este nome nesta cena.');
+          throw new HttpError(409, 'Já existe uma pasta com este nome nesta camada.');
         }
       }
       await db.transaction(async (tx) => {
-        await tx.update(mediaFolders).set({ name: nextName }).where(eq(mediaFolders.id, recordId));
+        await tx
+          .update(mediaFolders)
+          .set({ name: nextName, layer: nextLayer })
+          .where(eq(mediaFolders.id, recordId));
         await tx
           .update(sceneMedia)
-          .set({ folder: nextName })
-          .where(and(eq(sceneMedia.sceneId, existing.sceneId), eq(sceneMedia.folder, existing.name)));
+          .set({ folder: nextName, layer: nextLayer })
+          .where(
+            and(
+              eq(sceneMedia.sceneId, existing.sceneId),
+              eq(sceneMedia.layer, existingLayer),
+              eq(sceneMedia.folder, existing.name),
+            ),
+          );
       });
-      return { data: { ok: true, name: nextName }, status: 200 };
+      return { data: { ok: true, name: nextName, layer: nextLayer }, status: 200 };
     }
 
     if (table === 'board_props') {
@@ -3632,6 +3682,10 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
       const nextHidden = updates.is_hidden !== undefined ? normalizeBoolean(updates.is_hidden, 'Ocultação do objeto') : existing.isHidden;
       const nextScale = updates.scale !== undefined ? normalizePropScale(updates.scale) : existing.scale;
       const nextFacing = updates.facing_mode !== undefined ? normalizeFacingMode(updates.facing_mode) : existing.facingMode;
+      const nextLayer =
+        updates.layer !== undefined
+          ? normalizeBoardLayer(updates.layer, normalizeBoardLayer(existing.layer, 'prop'))
+          : normalizeBoardLayer(existing.layer, 'prop');
       const nextLabel =
         updates.label !== undefined
           ? String(updates.label || 'Objeto').trim().slice(0, 120) || 'Objeto'
@@ -3649,6 +3703,7 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
         .update(boardProps)
         .set({
           label: nextLabel,
+          layer: nextLayer,
           x: nextX,
           y: nextY,
           imageData: nextImageData,
@@ -3658,7 +3713,7 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
           isHidden: nextHidden,
         })
         .where(eq(boardProps.id, recordId));
-      return { data: { ok: true }, status: 200 };
+      return { data: { ok: true, layer: nextLayer }, status: 200 };
     }
 
     return { data: { error: 'Tabela inválida' }, status: 400 };
@@ -3848,11 +3903,18 @@ export async function handleDelete(routePath: string, user: DbUser) {
       const [folder] = await db.select().from(mediaFolders).where(eq(mediaFolders.id, recordId)).limit(1);
       if (!folder) return { data: { ok: true }, status: 200 };
       await getSceneWithAccess(folder.sceneId, user, true);
+      const folderLayer = normalizeBoardLayer(folder.layer, 'prop');
       await db.transaction(async (tx) => {
         await tx
           .update(sceneMedia)
           .set({ folder: '' })
-          .where(and(eq(sceneMedia.sceneId, folder.sceneId), eq(sceneMedia.folder, folder.name)));
+          .where(
+            and(
+              eq(sceneMedia.sceneId, folder.sceneId),
+              eq(sceneMedia.layer, folderLayer),
+              eq(sceneMedia.folder, folder.name)
+            )
+          );
         await tx.delete(mediaFolders).where(eq(mediaFolders.id, recordId));
       });
       return { data: { ok: true }, status: 200 };

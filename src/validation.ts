@@ -417,6 +417,28 @@ export function normalizeNpcSheetJson(value: unknown): string {
   return JSON.stringify(cleanObj);
 }
 
+export type BoardLayer = 'map' | 'terrain' | 'prop' | 'character' | 'overlay';
+
+export const BOARD_LAYERS: readonly BoardLayer[] = [
+  'map',
+  'terrain',
+  'prop',
+  'character',
+  'overlay',
+];
+
+const BOARD_LAYER_SET = new Set<string>(BOARD_LAYERS);
+
+export function normalizeBoardLayer(value: unknown, fallback: BoardLayer = 'prop'): BoardLayer {
+  if (typeof value === 'string') {
+    const clean = value.trim().toLowerCase();
+    if (BOARD_LAYER_SET.has(clean)) {
+      return clean as BoardLayer;
+    }
+  }
+  return fallback;
+}
+
 export interface NormalizedSceneBranchTarget {
   scene_id: number;
   label: string;

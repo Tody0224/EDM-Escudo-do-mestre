@@ -668,19 +668,20 @@ function buildCampaignJsonObject(campaignId) {
     );
     const scMediaFolders = (state.media_folders || [])
       .filter((folder) => folder.scene_id === sc.id)
-      .map(({ id, name }) => ({ id, name }));
+      .map(({ id, name, layer }) => ({ id, name, layer: layer || "prop" }));
     const scMediaMeta = (state.scene_media || [])
       .filter((media) => media.scene_id === sc.id)
-      .map(({ id, title, kind, folder }) => ({ id, title, kind, folder }));
+      .map(({ id, title, kind, folder, layer }) => ({ id, title, kind, folder, layer: layer || "prop" }));
     const scBoardPropsMeta = (state.board_props || [])
       .filter((prop) => prop.scene_id === sc.id)
-      .map(({ id, label, x, y, scale, facing_mode, locked, is_hidden }) => ({
+      .map(({ id, label, x, y, scale, facing_mode, layer, locked, is_hidden }) => ({
         id,
         label,
         x,
         y,
         scale,
         facing_mode,
+        layer: layer || "prop",
         locked,
         is_hidden
       }));
@@ -1107,13 +1108,21 @@ function setAuthChecking(checking) {
   if (lead) lead.classList.toggle("hidden", checking);
 }
 
+function finishAuthBoot() {
+  if (typeof document !== "undefined" && document.body) {
+    document.body.removeAttribute("data-auth-checking");
+  }
+}
+
 function showAuthGate(visible, errorMessage = "") {
   const overlay = $("authGateOverlay");
   if (overlay) {
     overlay.classList.toggle("hidden", !visible);
+    overlay.setAttribute("aria-hidden", String(!visible));
   }
   if (visible) {
     setAuthChecking(false);
+    finishAuthBoot();
   }
   const errBox = $("authGateError");
   if (errBox) {
@@ -1133,7 +1142,7 @@ function updateAuthSubmitLabel() {
   submitBtn.textContent = state.authMode === "register" ? "Criar conta" : "Entrar";
 }
 
-function setAuthMode(mode) {
+function setAuthMode(mode, options = {}) {
   const normalized = mode === "register" ? "register" : "login";
   state.authMode = normalized;
   const loginBtn = $("authModeLoginBtn");
@@ -1157,7 +1166,9 @@ function setAuthMode(mode) {
       normalized === "register" ? "new-password" : "current-password"
     );
   }
-  showAuthGate(true, "");
+  if (options.showGate !== false) {
+    showAuthGate(true, "");
+  }
   updateAuthSubmitLabel();
 }
 
@@ -1382,7 +1393,7 @@ $("newSceneBtn").onclick = createScene;
 $("toggleDiceBtn").onclick = toggleDiceSidebar;
 
 function initAuthPortal() {
-  setAuthMode(state.authMode || "login");
+  setAuthMode(state.authMode || "login", { showGate: false });
   if (typeof EscudoAuth === "undefined") {
     showAuthGate(true, "Serviço de autenticação não carregado.");
     return;
@@ -1390,7 +1401,7 @@ function initAuthPortal() {
 
   let syncGeneration = 0;
   let handledSessionCheck = false;
-  EscudoAuth.onAuthChange(async (authUser, token) => {
+  const syncAuthenticatedUser = async (authUser, token) => {
     const gen = ++syncGeneration;
     if (!authUser || !token) {
       resetClientDataOnSignOut();
@@ -1410,19 +1421,37 @@ function initAuthPortal() {
       showAuthGate(false, "");
       await loadAllData();
       if (gen !== syncGeneration) return;
+      finishAuthBoot();
     } catch (error) {
       if (gen !== syncGeneration) return;
       showAuthGate(true, error.message || "Não foi possível entrar. Tente novamente.");
     }
-  }, false);
+  };
+
+  EscudoAuth.onAuthChange(syncAuthenticatedUser, false);
+
+  const existingUser = typeof EscudoAuth.getCurrentUser === "function" ? EscudoAuth.getCurrentUser() : null;
+  const existingToken = typeof EscudoAuth.getCachedToken === "function" ? EscudoAuth.getCachedToken() : "";
+  if (existingUser && existingToken) {
+    void syncAuthenticatedUser(existingUser, existingToken);
+    return;
+  }
 
   if (typeof EscudoAuth.restoreSession === "function") {
-    setAuthChecking(true);
-    EscudoAuth.restoreSession().finally(() => {
+    EscudoAuth.restoreSession().then((restored) => {
       handledSessionCheck = true;
-      if (!EscudoAuth.getCurrentUser()) {
+      if (!restored && !EscudoAuth.getCurrentUser()) {
+        state.authReady = true;
+        renderAll();
         showAuthGate(true, "");
+      } else if (restored && !state.authUser) {
+        void syncAuthenticatedUser(restored.user, restored.token);
       }
+    }).catch(() => {
+      handledSessionCheck = true;
+      state.authReady = true;
+      renderAll();
+      showAuthGate(true, "");
     });
   } else {
     handledSessionCheck = true;

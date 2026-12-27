@@ -1271,12 +1271,12 @@ body.theme-medo .board-map-ground.is-diorama {
 }
 
 .board-prop.selected {
-  z-index: 4;
   outline: 1.5px dashed rgba(192, 132, 252, 0.92) !important;
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 
 .board-prop.is-resizing {
+  z-index: 1200 !important;
   transition: none !important;
 }
 
@@ -1328,17 +1328,25 @@ body.theme-medo .board-map-ground.is-diorama {
 
 .board-prop-resize-handle {
   position: absolute;
-  z-index: 6;
-  width: 12px;
-  height: 12px;
+  z-index: 20;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
   border-radius: 999px;
   border: 2px solid #c084fc;
-  background: #f8fafc;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.62);
   opacity: 0;
   pointer-events: none;
   touch-action: none;
-  transition: opacity 0.12s ease, transform 0.12s ease;
+  transition: opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.board-prop-resize-handle::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 999px;
 }
 
 .board-prop.selected .board-prop-resize-handle,
@@ -1348,33 +1356,38 @@ body.theme-medo .board-map-ground.is-diorama {
 }
 
 .board-prop-resize-handle.is-nw {
-  top: -7px;
-  left: -7px;
+  top: 0;
+  left: 0;
+  transform: translate(-50%, -50%) translateZ(4px);
   cursor: nwse-resize;
 }
 
 .board-prop-resize-handle.is-ne {
-  top: -7px;
-  right: -7px;
+  top: 0;
+  left: 100%;
+  transform: translate(-50%, -50%) translateZ(4px);
   cursor: nesw-resize;
 }
 
 .board-prop-resize-handle.is-sw {
-  bottom: -7px;
-  left: -7px;
+  top: 100%;
+  left: 0;
+  transform: translate(-50%, -50%) translateZ(4px);
   cursor: nesw-resize;
 }
 
 .board-prop-resize-handle.is-se {
-  bottom: -7px;
-  right: -7px;
+  top: 100%;
+  left: 100%;
+  transform: translate(-50%, -50%) translateZ(4px);
   cursor: nwse-resize;
 }
 
-.board-prop-resize-handle:hover {
-  transform: scale(1.22);
+.board-prop-resize-handle:hover,
+.board-prop.is-resizing .board-prop-resize-handle:active {
   background: #c084fc;
   border-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(192, 132, 252, 0.36), 0 2px 8px rgba(0, 0, 0, 0.65);
 }
 
 .board-prop-scale-badge {
@@ -1622,8 +1635,7 @@ body.theme-medo .board-map-ground.is-diorama {
   transform:
     translate(-50%, -50%)
     rotateZ(var(--board-standee-yaw, 0deg))
-    rotateX(var(--board-standee-pitch, -54deg))
-    scale(1.05);
+    rotateX(var(--board-standee-pitch, -54deg));
 }
 
 .board-map-stage.is-diorama .board-token small {
@@ -1813,6 +1825,42 @@ body.theme-medo .board-zoom-controls button.active-diorama {
 
 .board-context-menu button.danger {
   color: var(--danger);
+}
+
+.board-context-section-label {
+  padding: 6px 10px 3px;
+  margin-top: 3px;
+  border-top: 1px solid var(--board-glass-border);
+  color: var(--board-glass-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.board-context-layer-grid {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 4px;
+  margin-bottom: 3px;
+  border-bottom: 1px solid var(--board-glass-border);
+}
+
+.board-context-menu .board-context-layer-btn {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.board-context-menu .board-context-layer-btn.active {
+  color: #e9d5ff;
+  background: rgba(192, 132, 252, 0.22);
+}
+
+body.theme-medo .board-context-menu .board-context-layer-btn.active {
+  color: #6d28d9;
+  background: rgba(124, 58, 237, 0.14);
 }
 
 .board-presentation {
@@ -2916,6 +2964,22 @@ body.theme-medo .board-owlbear-dock {
   border-color: rgba(192, 132, 252, 0.38);
 }
 
+.board-dock-layer-btn {
+  position: relative;
+}
+
+.board-dock-layer-dot {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 999px;
+  background: var(--dock-accent);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
 .board-dock-expand-btn {
   color: var(--board-glass-text);
 }
@@ -3674,6 +3738,31 @@ body.theme-medo .board-assets-add-btn {
 
 .board-asset-card-top > * {
   pointer-events: auto;
+}
+
+.board-asset-card-pickers {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.board-assets-tab-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--assets-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+body.theme-medo .board-assets-tab-count {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.board-assets-tab.active .board-assets-tab-count {
+  color: var(--assets-accent);
+  background: var(--assets-accent-soft);
 }
 
 .board-asset-move-btn {

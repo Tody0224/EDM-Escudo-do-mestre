@@ -23,6 +23,17 @@ aside.left-sidebar.collapsed {
   display: none !important;
 }
 
+body[data-auth-checking="true"] aside.left-sidebar,
+body[data-auth-checking="true"] main {
+  opacity: 0;
+  pointer-events: none;
+}
+
+aside.left-sidebar,
+main {
+  transition: opacity 0.14s ease;
+}
+
 /* 1. Cabeçalho */
 .brand-header {
   padding: 9px 12px;

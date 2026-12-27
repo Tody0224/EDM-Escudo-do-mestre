@@ -76,39 +76,68 @@ export function getCurrentUser(): AuthUser | null {
   return currentUser;
 }
 
-export async function restoreSession(): Promise<{ user: AuthUser; token: string } | null> {
-  try {
-    const res = await fetch('/api/auth/me', {
-      method: 'GET',
-      credentials: 'same-origin',
-      headers: { 'X-Requested-With': AUTH_CSRF_HEADER },
-    });
-    const contentType = (res.headers.get('Content-Type') || '')
-      .split(';')[0]
-      .trim()
-      .toLowerCase();
-    if (!res.ok || contentType !== 'application/json') {
-      setMemorySession(null, '');
-      notifyListeners();
-      return null;
+let inFlightRestore: Promise<{ user: AuthUser; token: string } | null> | null = null;
+let initialRestoreSettled = false;
+
+export async function restoreSession(options?: {
+  force?: boolean;
+}): Promise<{ user: AuthUser; token: string } | null> {
+  if (!options?.force) {
+    if (inFlightRestore) {
+      return inFlightRestore;
     }
-    const data = (await res.json()) as {
-      user?: AuthUser;
-      token?: string;
-    };
-    if (!data.user || !data.token) {
-      setMemorySession(null, '');
-      notifyListeners();
-      return null;
+    if (initialRestoreSettled && currentUser && cachedToken) {
+      return { user: currentUser, token: cachedToken };
     }
-    setMemorySession(data.user, data.token);
-    notifyListeners();
-    return { user: data.user, token: data.token };
-  } catch {
-    setMemorySession(null, '');
-    notifyListeners();
-    return null;
   }
+
+  let run: Promise<{ user: AuthUser; token: string } | null> | null = null;
+  run = (async () => {
+    try {
+      const res = await fetch('/api/auth/me', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': AUTH_CSRF_HEADER },
+      });
+      const contentType = (res.headers.get('Content-Type') || '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+      if (!res.ok || contentType !== 'application/json') {
+        setMemorySession(null, '');
+        notifyListeners();
+        return null;
+      }
+      const data = (await res.json()) as {
+        user?: AuthUser;
+        token?: string;
+      };
+      if (!data.user || !data.token) {
+        setMemorySession(null, '');
+        notifyListeners();
+        return null;
+      }
+      setMemorySession(data.user, data.token);
+      notifyListeners();
+      return { user: data.user, token: data.token };
+    } catch {
+      setMemorySession(null, '');
+      notifyListeners();
+      return null;
+    } finally {
+      initialRestoreSettled = true;
+      if (inFlightRestore === run) {
+        inFlightRestore = null;
+      }
+    }
+  })();
+
+  inFlightRestore = run;
+  return run;
+}
+
+if (typeof window !== 'undefined' && typeof fetch === 'function') {
+  void restoreSession();
 }
 
 export async function registerWithPassword(input: {

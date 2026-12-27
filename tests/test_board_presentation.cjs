@@ -745,9 +745,10 @@ test("image assets modal shows literal folder cards, scene list, Fundo/+ Mapa ac
   assert.doesNotMatch(html, /Sem pasta/i);
   assert.match(html, /board-folder-card/);
   assert.match(html, /Objetos/);
+  assert.match(html, /Sobreposto/);
   assert.match(html, /Fazenda Picadilho/);
   assert.match(html, /Fundo/);
-  assert.match(html, /\+ Mapa/);
+  assert.match(html, /\+ Objetos/);
   // Root view shows loose image Mapa.webp and folder card Objetos, not Cerca.png directly
   assert.match(html, /Mapa/);
   assert.doesNotMatch(html, /data-media-id="10"/);

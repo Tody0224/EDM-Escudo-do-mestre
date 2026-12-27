@@ -77,33 +77,55 @@ var EscudoAuth = (() => {
   function getCurrentUser() {
     return currentUser;
   }
-  async function restoreSession() {
-    try {
-      const res = await fetch("/api/auth/me", {
-        method: "GET",
-        credentials: "same-origin",
-        headers: { "X-Requested-With": AUTH_CSRF_HEADER }
-      });
-      const contentType = (res.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
-      if (!res.ok || contentType !== "application/json") {
-        setMemorySession(null, "");
-        notifyListeners();
-        return null;
+  var inFlightRestore = null;
+  var initialRestoreSettled = false;
+  async function restoreSession(options) {
+    if (!options?.force) {
+      if (inFlightRestore) {
+        return inFlightRestore;
       }
-      const data = await res.json();
-      if (!data.user || !data.token) {
-        setMemorySession(null, "");
-        notifyListeners();
-        return null;
+      if (initialRestoreSettled && currentUser && cachedToken) {
+        return { user: currentUser, token: cachedToken };
       }
-      setMemorySession(data.user, data.token);
-      notifyListeners();
-      return { user: data.user, token: data.token };
-    } catch {
-      setMemorySession(null, "");
-      notifyListeners();
-      return null;
     }
+    const run = (async () => {
+      try {
+        const res = await fetch("/api/auth/me", {
+          method: "GET",
+          credentials: "same-origin",
+          headers: { "X-Requested-With": AUTH_CSRF_HEADER }
+        });
+        const contentType = (res.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+        if (!res.ok || contentType !== "application/json") {
+          setMemorySession(null, "");
+          notifyListeners();
+          return null;
+        }
+        const data = await res.json();
+        if (!data.user || !data.token) {
+          setMemorySession(null, "");
+          notifyListeners();
+          return null;
+        }
+        setMemorySession(data.user, data.token);
+        notifyListeners();
+        return { user: data.user, token: data.token };
+      } catch {
+        setMemorySession(null, "");
+        notifyListeners();
+        return null;
+      } finally {
+        initialRestoreSettled = true;
+        if (inFlightRestore === run) {
+          inFlightRestore = null;
+        }
+      }
+    })();
+    inFlightRestore = run;
+    return run;
+  }
+  if (typeof window !== "undefined" && typeof fetch === "function") {
+    void restoreSession();
   }
   async function registerWithPassword(input) {
     const normalizedRole = input.role === "player" ? "player" : "mestre";

@@ -65,6 +65,7 @@ let state = {
   boardDioramaMode: false,
   boardDioramaYaw: 0,
   boardDioramaTilt: 54,
+  boardImageLayer: "prop",
   boardImageFolder: "__all__",
   boardImageSearch: "",
   boardDockExpanded: false,
