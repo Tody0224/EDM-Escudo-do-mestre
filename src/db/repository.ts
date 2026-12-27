@@ -78,6 +78,7 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
     'flow_x',
     'flow_y',
     'map_image_data',
+    'map_media_id',
     'grid_enabled',
     'grid_size',
     'snap_to_grid',
@@ -190,6 +191,27 @@ async function requireCampaignOwner(
     throw new HttpError(403, 'Apenas o Mestre proprietário da campanha pode realizar esta ação.');
   }
   return access.campaign;
+}
+
+async function assertSceneAccess(
+  sceneId: number,
+  user: DbUser,
+  requireOwner = false,
+  exec: DbExecutor = db,
+): Promise<{ id: number; campaignId: number; isOwner: boolean }> {
+  const [scene] = await exec
+    .select({ id: scenes.id, campaignId: scenes.campaignId })
+    .from(scenes)
+    .where(eq(scenes.id, sceneId))
+    .limit(1);
+  if (!scene) {
+    throw new HttpError(404, 'Cena não encontrada.');
+  }
+  const access = await getCampaignAccess(scene.campaignId, user, exec);
+  if (requireOwner && !access.isOwner) {
+    throw new HttpError(403, 'Apenas o Mestre proprietário da campanha pode realizar esta ação.');
+  }
+  return { id: scene.id, campaignId: scene.campaignId, isOwner: access.isOwner };
 }
 
 async function getSceneWithAccess(
@@ -567,7 +589,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
               label: boardProps.label,
               x: boardProps.x,
               y: boardProps.y,
-              hasImage: sql<number>`CASE WHEN ${boardProps.imageData} <> '' THEN 1 ELSE 0 END`,
+              hasImage: sql<number>`CASE WHEN ${boardProps.imageData} <> '' OR ${boardProps.mediaId} IS NOT NULL THEN 1 ELSE 0 END`,
               scale: boardProps.scale,
               facingMode: boardProps.facingMode,
               locked: boardProps.locked,
@@ -936,6 +958,136 @@ export async function rotateCampaignInviteCode(rawCampaignId: string, user: DbUs
   }
 }
 
+const BINARY_IMAGE_DATA_URL_RE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/;
+const BINARY_IMAGE_CACHE = new Map<string, { mime: string; buffer: Buffer; etag: string }>();
+const BINARY_IMAGE_CACHE_MAX = 48;
+
+function decodeBinaryImage(
+  cacheKey: string,
+  dataUrl: string,
+): { mime: string; buffer: Buffer; etag: string } {
+  const cached = BINARY_IMAGE_CACHE.get(cacheKey);
+  if (cached) {
+    BINARY_IMAGE_CACHE.delete(cacheKey);
+    BINARY_IMAGE_CACHE.set(cacheKey, cached);
+    return cached;
+  }
+  const match = BINARY_IMAGE_DATA_URL_RE.exec(String(dataUrl || ''));
+  if (!match) {
+    throw new HttpError(404, 'Imagem não encontrada.');
+  }
+  const mime = match[1];
+  const buffer = Buffer.from(match[2], 'base64');
+  const hash = crypto.createHash('sha1').update(buffer).digest('hex').slice(0, 16);
+  const entry = { mime, buffer, etag: `"${hash}"` };
+  if (BINARY_IMAGE_CACHE.size >= BINARY_IMAGE_CACHE_MAX) {
+    const firstKey = BINARY_IMAGE_CACHE.keys().next().value;
+    if (firstKey) BINARY_IMAGE_CACHE.delete(firstKey);
+  }
+  BINARY_IMAGE_CACHE.set(cacheKey, entry);
+  return entry;
+}
+
+export async function getBoardBinaryImage(
+  kind: 'scene_map' | 'scene_media' | 'board_prop' | 'board_token',
+  rawId: string,
+  user: DbUser,
+) {
+  try {
+    const id = normalizeOptionalId(rawId, 'ID de imagem');
+    if (id === null) {
+      throw new HttpError(400, 'ID de imagem inválido.');
+    }
+
+    if (kind === 'scene_map') {
+      await assertSceneAccess(id, user, false);
+      const [row] = await db
+        .select({ mapImageData: scenes.mapImageData })
+        .from(scenes)
+        .where(eq(scenes.id, id))
+        .limit(1);
+      if (!row || !row.mapImageData) {
+        throw new HttpError(404, 'Mapa não encontrado.');
+      }
+      return decodeBinaryImage(`scene_map:${id}:${row.mapImageData.length}`, row.mapImageData);
+    }
+
+    if (kind === 'scene_media') {
+      const [row] = await db
+        .select({
+          id: sceneMedia.id,
+          sceneId: sceneMedia.sceneId,
+          kind: sceneMedia.kind,
+          dataUrl: sceneMedia.dataUrl,
+        })
+        .from(sceneMedia)
+        .where(eq(sceneMedia.id, id))
+        .limit(1);
+      if (!row || row.kind !== 'image' || !row.dataUrl) {
+        throw new HttpError(404, 'Imagem não encontrada.');
+      }
+      await assertSceneAccess(row.sceneId, user, false);
+      return decodeBinaryImage(`scene_media:${id}:${row.dataUrl.length}`, row.dataUrl);
+    }
+
+    if (kind === 'board_prop') {
+      const [prop] = await db
+        .select({
+          id: boardProps.id,
+          sceneId: boardProps.sceneId,
+          mediaId: boardProps.mediaId,
+          imageData: boardProps.imageData,
+          isHidden: boardProps.isHidden,
+        })
+        .from(boardProps)
+        .where(eq(boardProps.id, id))
+        .limit(1);
+      if (!prop) {
+        throw new HttpError(404, 'Objeto não encontrado.');
+      }
+      const access = await assertSceneAccess(prop.sceneId, user, false);
+      if (prop.isHidden === 1 && !access.isOwner) {
+        throw new HttpError(404, 'Objeto não encontrado.');
+      }
+      if (prop.imageData) {
+        return decodeBinaryImage(`board_prop:${id}:${prop.imageData.length}`, prop.imageData);
+      }
+      if (prop.mediaId !== null) {
+        const [media] = await db
+          .select({ dataUrl: sceneMedia.dataUrl })
+          .from(sceneMedia)
+          .where(eq(sceneMedia.id, prop.mediaId))
+          .limit(1);
+        if (media && media.dataUrl) {
+          return decodeBinaryImage(`scene_media:${prop.mediaId}:${media.dataUrl.length}`, media.dataUrl);
+        }
+      }
+      throw new HttpError(404, 'Imagem do objeto não encontrada.');
+    }
+
+    const [token] = await db
+      .select({
+        id: boardTokens.id,
+        sceneId: boardTokens.sceneId,
+        imageData: boardTokens.imageData,
+        isHidden: boardTokens.isHidden,
+      })
+      .from(boardTokens)
+      .where(eq(boardTokens.id, id))
+      .limit(1);
+    if (!token || !token.imageData) {
+      throw new HttpError(404, 'Imagem do token não encontrada.');
+    }
+    const access = await assertSceneAccess(token.sceneId, user, false);
+    if (token.isHidden === 1 && !access.isOwner) {
+      throw new HttpError(404, 'Imagem do token não encontrada.');
+    }
+    return decodeBinaryImage(`board_token:${id}:${token.imageData.length}`, token.imageData);
+  } catch (error) {
+    wrapDbError('getBoardBinaryImage', error);
+  }
+}
+
 export async function fetchSceneMedia(rawMediaId: string, user: DbUser) {
   try {
     const mediaId = normalizeOptionalId(rawMediaId, 'ID de mídia');
@@ -946,7 +1098,7 @@ export async function fetchSceneMedia(rawMediaId: string, user: DbUser) {
     if (!media) {
       return { data: { error: 'Mídia não encontrada.' }, status: 404 };
     }
-    await getSceneWithAccess(media.sceneId, user, false);
+    await assertSceneAccess(media.sceneId, user, false);
     const result: Record<string, unknown> = {
       id: media.id,
       scene_id: media.sceneId,
@@ -956,6 +1108,9 @@ export async function fetchSceneMedia(rawMediaId: string, user: DbUser) {
       data_url: media.dataUrl,
       video_mime: media.videoMime || '',
     };
+    if (media.kind === 'image' && media.dataUrl) {
+      result.file_url = `/api/scene_media/${mediaId}/file?v=${media.dataUrl.length}`;
+    }
     if (media.videoMime) {
       result.video_url = `/api/scene_media/${mediaId}/video`;
     }
@@ -971,43 +1126,75 @@ export async function fetchBoardSceneAssets(rawSceneId: string, user: DbUser) {
     if (sceneId === null) {
       return { data: { error: 'ID de cena inválido.' }, status: 400 };
     }
-    const scene = await getSceneWithAccess(sceneId, user, false);
-    const [tokens, props, images] = await Promise.all([
+    const access = await assertSceneAccess(sceneId, user, false);
+    const [[sceneMeta], tokens, props, images] = await Promise.all([
       db
-        .select({ id: boardTokens.id, imageData: boardTokens.imageData })
+        .select({
+          mapLen: sql<number>`COALESCE(octet_length(${scenes.mapImageData}), 0)`,
+        })
+        .from(scenes)
+        .where(eq(scenes.id, sceneId))
+        .limit(1),
+      db
+        .select({
+          id: boardTokens.id,
+          isHidden: boardTokens.isHidden,
+          imgLen: sql<number>`COALESCE(octet_length(${boardTokens.imageData}), 0)`,
+        })
         .from(boardTokens)
         .where(eq(boardTokens.sceneId, sceneId)),
       db
-        .select({ id: boardProps.id, imageData: boardProps.imageData })
+        .select({
+          id: boardProps.id,
+          mediaId: boardProps.mediaId,
+          isHidden: boardProps.isHidden,
+          imgLen: sql<number>`COALESCE(octet_length(${boardProps.imageData}), 0)`,
+        })
         .from(boardProps)
         .where(eq(boardProps.sceneId, sceneId)),
       db
-        .select({ id: sceneMedia.id, dataUrl: sceneMedia.dataUrl })
+        .select({
+          id: sceneMedia.id,
+          imgLen: sql<number>`COALESCE(octet_length(${sceneMedia.dataUrl}), 0)`,
+        })
         .from(sceneMedia)
         .where(and(eq(sceneMedia.sceneId, sceneId), eq(sceneMedia.kind, 'image'))),
     ]);
 
+    const mapLen = Number(sceneMeta?.mapLen || 0);
     const tokenImages: Record<string, string> = {};
     for (const token of tokens) {
-      if (token.imageData) {
-        tokenImages[String(token.id)] = token.imageData;
+      if (!access.isOwner && token.isHidden === 1) continue;
+      const len = Number(token.imgLen || 0);
+      if (len > 0) {
+        tokenImages[String(token.id)] = `/api/board_tokens/${token.id}/image?v=${len}`;
+      }
+    }
+    const mediaLenById = new Map<number, number>();
+    const mediaImages: Record<string, string> = {};
+    for (const img of images) {
+      const len = Number(img.imgLen || 0);
+      if (len > 0) {
+        mediaLenById.set(img.id, len);
+        mediaImages[String(img.id)] = `/api/scene_media/${img.id}/file?v=${len}`;
       }
     }
     const propImages: Record<string, string> = {};
     for (const prop of props) {
-      if (prop.imageData) {
-        propImages[String(prop.id)] = prop.imageData;
-      }
-    }
-    const mediaImages: Record<string, string> = {};
-    for (const img of images) {
-      if (img.dataUrl) {
-        mediaImages[String(img.id)] = img.dataUrl;
+      if (!access.isOwner && prop.isHidden === 1) continue;
+      const len = Number(prop.imgLen || 0);
+      if (len > 0) {
+        propImages[String(prop.id)] = `/api/board_props/${prop.id}/image?v=${len}`;
+      } else if (prop.mediaId !== null) {
+        const mediaLen = mediaLenById.get(prop.mediaId);
+        if (mediaLen) {
+          propImages[String(prop.id)] = `/api/scene_media/${prop.mediaId}/file?v=${mediaLen}`;
+        }
       }
     }
     return {
       data: {
-        map_image_data: scene.mapImageData || '',
+        map_image_data: mapLen > 0 ? `/api/scenes/${sceneId}/map?v=${mapLen}` : '',
         token_images: tokenImages,
         prop_images: propImages,
         media_images: mediaImages,
@@ -1052,7 +1239,7 @@ export async function fetchCampaignBoardAssets(rawCampaignId: string, user: DbUs
           .from(boardTokens)
           .where(inArray(boardTokens.sceneId, sceneIds)),
         db
-          .select({ id: boardProps.id, imageData: boardProps.imageData })
+          .select({ id: boardProps.id, mediaId: boardProps.mediaId, imageData: boardProps.imageData })
           .from(boardProps)
           .where(inArray(boardProps.sceneId, sceneIds)),
         db
@@ -1061,14 +1248,19 @@ export async function fetchCampaignBoardAssets(rawCampaignId: string, user: DbUs
           .where(and(inArray(sceneMedia.sceneId, sceneIds), eq(sceneMedia.kind, 'image')))
           .orderBy(asc(sceneMedia.id)),
       ]);
+      const mediaDataById = new Map<number, string>();
+      for (const m of images) {
+        if (m.dataUrl) mediaDataById.set(m.id, m.dataUrl);
+      }
       for (const token of tokens) {
         if (token.imageData) {
           tokenImages[String(token.id)] = token.imageData;
         }
       }
       for (const prop of props) {
-        if (prop.imageData) {
-          propImages[String(prop.id)] = prop.imageData;
+        const resolved = prop.imageData || (prop.mediaId !== null ? mediaDataById.get(prop.mediaId) || '' : '');
+        if (resolved) {
+          propImages[String(prop.id)] = resolved;
         }
       }
       mediaRows = images.map((m) => ({
@@ -1395,19 +1587,30 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
 
     if (routePath === '/api/board_props') {
       const sceneId = normalizeId(body.scene_id, 'Cena');
-      await getSceneWithAccess(sceneId, user, true);
+      await assertSceneAccess(sceneId, user, true);
       const rawMediaId = normalizeOptionalId(body.media_id, 'Imagem');
-      let imageData = normalizeImageData(body.image_data || '', 'Imagem do objeto');
+      const customImageData = normalizeImageData(body.image_data || '', 'Imagem do objeto');
       let fallbackTitle = '';
+      let linkedMediaLen = 0;
       if (rawMediaId !== null) {
-        const [media] = await db.select().from(sceneMedia).where(eq(sceneMedia.id, rawMediaId)).limit(1);
-        if (!media || media.sceneId !== sceneId || media.kind !== 'image') {
+        const [media] = await db
+          .select({
+            id: sceneMedia.id,
+            sceneId: sceneMedia.sceneId,
+            title: sceneMedia.title,
+            kind: sceneMedia.kind,
+            imgLen: sql<number>`COALESCE(octet_length(${sceneMedia.dataUrl}), 0)`,
+          })
+          .from(sceneMedia)
+          .where(eq(sceneMedia.id, rawMediaId))
+          .limit(1);
+        if (!media || media.sceneId !== sceneId || media.kind !== 'image' || Number(media.imgLen) <= 0) {
           throw new HttpError(400, 'A imagem selecionada não pertence a esta cena.');
         }
         fallbackTitle = media.title;
-        if (!imageData) imageData = media.dataUrl || '';
+        linkedMediaLen = Number(media.imgLen);
       }
-      if (!imageData) {
+      if (!customImageData && linkedMediaLen <= 0) {
         throw new HttpError(400, 'A imagem do objeto é obrigatória.');
       }
       const rawLabel = typeof body.label === 'string' && body.label.trim() ? body.label.trim() : fallbackTitle || 'Objeto';
@@ -1425,13 +1628,16 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
           label,
           x,
           y,
-          imageData,
+          imageData: customImageData,
           scale,
           facingMode,
           locked: 0,
           isHidden,
         })
         .returning({ id: boardProps.id });
+      const imageUrl = customImageData
+        ? `/api/board_props/${created.id}/image?v=${Buffer.byteLength(customImageData, 'utf8')}`
+        : `/api/scene_media/${rawMediaId}/file?v=${linkedMediaLen}`;
       return {
         data: {
           id: created.id,
@@ -1441,6 +1647,7 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
           x,
           y,
           has_image: 1,
+          image_url: imageUrl,
           scale,
           facing_mode: facingMode,
           locked: 0,
@@ -2405,7 +2612,7 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
     }
 
     if (table === 'scenes') {
-      await getSceneWithAccess(recordId, user, true);
+      await assertSceneAccess(recordId, user, true);
       const setPayload: Partial<typeof scenes.$inferInsert> = {};
       if (updates.position !== undefined) setPayload.position = normalizeInt(updates.position, 0);
       if (updates.title !== undefined) setPayload.title = String(updates.title || '').trim() || 'Cena';
@@ -2413,12 +2620,31 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
       if (updates.gm_notes !== undefined) setPayload.gmNotes = String(updates.gm_notes || '');
       if (updates.flow_x !== undefined) setPayload.flowX = normalizeBoardOffset(updates.flow_x, 'Posição horizontal da cena');
       if (updates.flow_y !== undefined) setPayload.flowY = normalizeBoardOffset(updates.flow_y, 'Posição vertical da cena');
-      if (updates.map_image_data !== undefined) setPayload.mapImageData = normalizeImageData(updates.map_image_data, 'Imagem do mapa');
+      if (updates.map_media_id !== undefined) {
+        const mediaId = normalizeId(updates.map_media_id, 'Imagem do mapa');
+        const [media] = await db
+          .select({ sceneId: sceneMedia.sceneId, kind: sceneMedia.kind, dataUrl: sceneMedia.dataUrl })
+          .from(sceneMedia)
+          .where(eq(sceneMedia.id, mediaId))
+          .limit(1);
+        if (!media || media.sceneId !== recordId || media.kind !== 'image' || !media.dataUrl) {
+          throw new HttpError(400, 'A imagem selecionada não pertence a esta cena.');
+        }
+        setPayload.mapImageData = media.dataUrl;
+      } else if (updates.map_image_data !== undefined) {
+        setPayload.mapImageData = normalizeImageData(updates.map_image_data, 'Imagem do mapa');
+      }
       if (updates.grid_enabled !== undefined) setPayload.gridEnabled = normalizeBoolean(updates.grid_enabled, 'Ativação da grade');
       if (updates.snap_to_grid !== undefined) setPayload.snapToGrid = normalizeBoolean(updates.snap_to_grid, 'Encaixe na grade');
       if (updates.grid_size !== undefined) setPayload.gridSize = normalizeGridSize(updates.grid_size);
       await db.update(scenes).set(setPayload).where(eq(scenes.id, recordId));
-      return { data: { ok: true }, status: 200 };
+      const mapUrl =
+        setPayload.mapImageData !== undefined
+          ? setPayload.mapImageData
+            ? `/api/scenes/${recordId}/map?v=${Buffer.byteLength(setPayload.mapImageData, 'utf8')}`
+            : ''
+          : undefined;
+      return { data: mapUrl !== undefined ? { ok: true, map_image_url: mapUrl } : { ok: true }, status: 200 };
     }
 
     if (table === 'scene_links') {
@@ -2915,8 +3141,16 @@ export async function handleDelete(routePath: string, user: DbUser) {
       const mediaId = normalizeId(parts[2], 'Mídia');
       const [media] = await db.select().from(sceneMedia).where(eq(sceneMedia.id, mediaId)).limit(1);
       if (!media) return { data: { error: 'Mídia não encontrada.' }, status: 404 };
-      await getSceneWithAccess(media.sceneId, user, true);
-      await db.delete(sceneMedia).where(eq(sceneMedia.id, mediaId));
+      await assertSceneAccess(media.sceneId, user, true);
+      await db.transaction(async (tx) => {
+        if (media.kind === 'image' && media.dataUrl) {
+          await tx
+            .update(boardProps)
+            .set({ imageData: media.dataUrl, mediaId: null })
+            .where(and(eq(boardProps.mediaId, mediaId), eq(boardProps.imageData, '')));
+        }
+        await tx.delete(sceneMedia).where(eq(sceneMedia.id, mediaId));
+      });
       return { data: { ok: true }, status: 200 };
     }
 

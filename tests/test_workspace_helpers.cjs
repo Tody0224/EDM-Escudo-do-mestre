@@ -40,7 +40,10 @@ const {
   ordemDieMaxValue,
   computeOrdemSheetDerived,
   parseSheetRouteHash,
-  filterDndSpells
+  filterDndSpells,
+  computeBoardDeltaPercent,
+  computePropResizeScale,
+  computeTightPropBoxMetrics
 } = loadWorkspaceHelpers();
 
 test("computeBoardRulerMetrics calculates grid squares, meters, midpoint, and pt-BR label", () => {
@@ -418,4 +421,46 @@ test("Ordem II derived vitals, hash route parsing, and spell filtering work prop
   assert.equal(filterDndSpells(sampleSpells, { query: "explosao" }).length, 1);
 });
 
+test("computeBoardDeltaPercent preserves position on zero movement and unprojects 2.5D rotation/tilt", () => {
+  const zero = computeBoardDeltaPercent(0, 0, 1000, 800, false, 0, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(zero)), { dxPct: 0, dyPct: 0 });
 
+  const moved2d = computeBoardDeltaPercent(100, -80, 1000, 800, false, 0, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(moved2d)), { dxPct: 10, dyPct: -10 });
+
+  // 2.5D tilted at 60deg (cos(60)=0.5): 40px screen Y corresponds to 80px map Y (10% of 800px)
+  const tilted = computeBoardDeltaPercent(0, 40, 1000, 800, true, 0, 60);
+  assert.equal(Math.round(tilted.dxPct * 100) / 100, 0);
+  assert.equal(Math.round(tilted.dyPct * 100) / 100, 10);
+});
+
+test("computePropResizeScale computes proportional scaling and clamps to 0.2..8", () => {
+  assert.equal(computePropResizeScale(1, 50, 100), 2);
+  assert.equal(computePropResizeScale(1.5, 100, 50), 0.75);
+  assert.equal(computePropResizeScale(2, 100, 1000), 8);
+  assert.equal(computePropResizeScale(0.5, 100, 5), 0.2);
+  assert.equal(computePropResizeScale(1, 12, 12), 1);
+});
+
+test("computeTightPropBoxMetrics trims transparent margins and adapts box ratio to wide art", () => {
+  // Square image with a wide wooden fence occupying only the bottom 25% of height
+  const fence = computeTightPropBoxMetrics(1024, 1024, {
+    u0: 0.08,
+    v0: 0.65,
+    uw: 0.84,
+    vh: 0.25
+  });
+  assert.equal(fence.cropped, true);
+  assert.ok(fence.widthRatio > fence.heightRatio * 2, "wide fence box should be much wider than tall");
+  assert.ok(fence.imgWidthPct > 110 && fence.imgHeightPct >= 400, "image scales to fill trimmed region");
+
+  // Full opaque square stays uncropped with balanced aspect ratio
+  const full = computeTightPropBoxMetrics(512, 512, {
+    u0: 0,
+    v0: 0,
+    uw: 1,
+    vh: 1
+  });
+  assert.equal(full.cropped, false);
+  assert.equal(full.widthRatio, full.heightRatio);
+});

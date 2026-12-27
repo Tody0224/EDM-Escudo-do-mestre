@@ -241,8 +241,8 @@ export function normalizePropScale(value: unknown): number {
     throw new HttpError(400, 'Escala do objeto inválida.');
   }
   const num = Number(value);
-  if (!Number.isFinite(num) || num < 0.25 || num > 4) {
-    throw new HttpError(400, 'A escala do objeto deve estar entre 0,25 e 4.');
+  if (!Number.isFinite(num) || num < 0.2 || num > 8) {
+    throw new HttpError(400, 'A escala do objeto deve estar entre 0,2 e 8.');
   }
   return Math.round(num * 100) / 100;
 }

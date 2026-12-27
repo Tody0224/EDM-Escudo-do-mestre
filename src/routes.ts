@@ -4,6 +4,7 @@ import {
   fetchBoardSceneAssets,
   fetchCampaignBoardAssets,
   fetchSceneMedia,
+  getBoardBinaryImage,
   getStreamMedia,
   handleDelete,
   handlePost,
@@ -46,6 +47,12 @@ export interface MediaStreamPayload {
   buffer: Buffer;
 }
 
+export interface BinaryImagePayload {
+  mime: string;
+  buffer: Buffer;
+  etag: string;
+}
+
 export interface ApiResult {
   status: number;
   data: unknown;
@@ -76,6 +83,11 @@ export interface ApiDependencies {
     rawMediaId: string,
     user: DbUser,
   ) => Promise<MediaStreamPayload>;
+  getBoardBinaryImage: (
+    kind: 'scene_map' | 'scene_media' | 'board_prop' | 'board_token',
+    rawId: string,
+    user: DbUser,
+  ) => Promise<BinaryImagePayload>;
   storeSceneVideo: (
     sceneIdVal: string,
     title: string,
@@ -107,6 +119,7 @@ const DEFAULT_DEPS: ApiDependencies = {
   fetchBoardSceneAssets,
   fetchCampaignBoardAssets,
   getStreamMedia,
+  getBoardBinaryImage,
   storeSceneVideo,
   storeCampaignSound,
   handlePost,
@@ -152,7 +165,31 @@ function sendMediaStream(req: Request, res: Response, media: MediaStreamPayload)
   res.setHeader('Content-Type', mime);
   res.setHeader('Accept-Ranges', 'bytes');
   res.setHeader('Content-Length', String(end - start + 1));
+  if (req.query.download === '1' || req.query.download === 'true') {
+    const rawName = typeof req.query.filename === 'string' ? req.query.filename : 'midia';
+    const safeName =
+      rawName.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '') || 'midia';
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+  }
   res.send(buffer.subarray(start, end + 1));
+}
+
+function sendBinaryImage(req: Request, res: Response, image: BinaryImagePayload): void {
+  res.setHeader('Content-Type', image.mime);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('ETag', image.etag);
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  if (req.query.download === '1' || req.query.download === 'true') {
+    const rawName = typeof req.query.filename === 'string' ? req.query.filename : 'imagem';
+    const safeName =
+      rawName.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '') || 'imagem';
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+  } else if (req.headers['if-none-match'] === image.etag) {
+    res.status(304).end();
+    return;
+  }
+  res.setHeader('Content-Length', String(image.buffer.length));
+  res.status(200).send(image.buffer);
 }
 
 function readRawBody(req: Request, maxBytes = MAX_STREAMED_VIDEO_BYTES): Promise<Buffer> {
@@ -339,6 +376,42 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
     wrap(async (req, res) => {
       const media = await deps.getStreamMedia('sound', String(req.params.id), req.dbUser!);
       sendMediaStream(req, res, media);
+    }),
+  );
+
+  router.get(
+    '/scenes/:id/map',
+    authMediaStream,
+    wrap(async (req, res) => {
+      const image = await deps.getBoardBinaryImage('scene_map', String(req.params.id), req.dbUser!);
+      sendBinaryImage(req, res, image);
+    }),
+  );
+
+  router.get(
+    '/scene_media/:id/file',
+    authMediaStream,
+    wrap(async (req, res) => {
+      const image = await deps.getBoardBinaryImage('scene_media', String(req.params.id), req.dbUser!);
+      sendBinaryImage(req, res, image);
+    }),
+  );
+
+  router.get(
+    '/board_props/:id/image',
+    authMediaStream,
+    wrap(async (req, res) => {
+      const image = await deps.getBoardBinaryImage('board_prop', String(req.params.id), req.dbUser!);
+      sendBinaryImage(req, res, image);
+    }),
+  );
+
+  router.get(
+    '/board_tokens/:id/image',
+    authMediaStream,
+    wrap(async (req, res) => {
+      const image = await deps.getBoardBinaryImage('board_token', String(req.params.id), req.dbUser!);
+      sendBinaryImage(req, res, image);
     }),
   );
 

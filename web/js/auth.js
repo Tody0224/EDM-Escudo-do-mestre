@@ -27,6 +27,7 @@ var EscudoAuth = (() => {
     loginWithPassword: () => loginWithPassword,
     onAuthChange: () => onAuthChange,
     registerWithPassword: () => registerWithPassword,
+    restoreSession: () => restoreSession,
     signOutUser: () => signOutUser,
     switchRole: () => switchRole
   });
@@ -42,13 +43,18 @@ var EscudoAuth = (() => {
     currentUser = user;
     cachedToken = token;
   }
+  var AUTH_CSRF_HEADER = "EscudoDoMestre";
   async function postAuthJson(url, payload, bearerToken) {
-    const headers = { "Content-Type": "application/json" };
+    const headers = {
+      "Content-Type": "application/json",
+      "X-Requested-With": AUTH_CSRF_HEADER
+    };
     if (bearerToken) {
       headers.Authorization = `Bearer ${bearerToken}`;
     }
     const res = await fetch(url, {
       method: "POST",
+      credentials: "same-origin",
       headers,
       body: JSON.stringify(payload)
     });
@@ -71,13 +77,42 @@ var EscudoAuth = (() => {
   function getCurrentUser() {
     return currentUser;
   }
+  async function restoreSession() {
+    try {
+      const res = await fetch("/api/auth/me", {
+        method: "GET",
+        credentials: "same-origin",
+        headers: { "X-Requested-With": AUTH_CSRF_HEADER }
+      });
+      const contentType = (res.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+      if (!res.ok || contentType !== "application/json") {
+        setMemorySession(null, "");
+        notifyListeners();
+        return null;
+      }
+      const data = await res.json();
+      if (!data.user || !data.token) {
+        setMemorySession(null, "");
+        notifyListeners();
+        return null;
+      }
+      setMemorySession(data.user, data.token);
+      notifyListeners();
+      return { user: data.user, token: data.token };
+    } catch {
+      setMemorySession(null, "");
+      notifyListeners();
+      return null;
+    }
+  }
   async function registerWithPassword(input) {
     const normalizedRole = input.role === "player" ? "player" : "mestre";
     const session = await postAuthJson("/api/auth/register", {
       username: input.username,
       password: input.password,
       display_name: input.displayName || "",
-      role: normalizedRole
+      role: normalizedRole,
+      remember: input.remember !== false
     });
     setMemorySession(session.user, session.token);
     notifyListeners();
@@ -88,7 +123,8 @@ var EscudoAuth = (() => {
     const session = await postAuthJson("/api/auth/login", {
       username: input.username,
       password: input.password,
-      role: normalizedRole
+      role: normalizedRole,
+      remember: input.remember !== false
     });
     setMemorySession(session.user, session.token);
     notifyListeners();
@@ -109,15 +145,21 @@ var EscudoAuth = (() => {
   }
   async function signOutUser() {
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "X-Requested-With": AUTH_CSRF_HEADER }
+      });
     } catch {
     }
     setMemorySession(null, "");
     notifyListeners();
   }
-  function onAuthChange(callback) {
+  function onAuthChange(callback, emitInitial = true) {
     listeners.add(callback);
-    callback(currentUser, cachedToken);
+    if (emitInitial) {
+      callback(currentUser, cachedToken);
+    }
     return () => {
       listeners.delete(callback);
     };

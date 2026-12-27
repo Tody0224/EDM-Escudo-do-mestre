@@ -182,6 +182,46 @@ test("video upload sends the file directly and enforces the 4 GB limit", async (
   assert.match(alerts[0], /4096 MB/);
 });
 
+test("video upload infers MIME from .mp4 when browser type is empty and toggles spinner UI", async () => {
+  const { context, state, alerts } = createBoardContext();
+  let uploadingDuringApi = false;
+  let spinnerHtmlDuringApi = "";
+  const saveBtn = {
+    disabled: false,
+    innerHTML: "+ Salvar vídeo",
+    classes: new Set(),
+    classList: {
+      toggle(name, active) {
+        if (active) saveBtn.classes.add(name);
+        else saveBtn.classes.delete(name);
+      }
+    }
+  };
+  const statusEl = { textContent: "" };
+  const fileInput = { files: [{ name: "Cinematica estrangeiro.mp4", type: "", size: 2048 }], disabled: false };
+  context.testNodes = {
+    boardVideoFile: fileInput,
+    boardVideoSaveBtn: saveBtn,
+    boardVideoPresentationStatus: statusEl
+  };
+  context.testUpload = async () => {
+    uploadingDuringApi = state.boardVideoUploading;
+    spinnerHtmlDuringApi = saveBtn.innerHTML;
+  };
+  vm.runInContext(
+    "$ = id => testNodes[id] || null; api = async (...args) => testUpload(...args); loadAllData = async () => {}",
+    context
+  );
+  await context.addSceneMedia(1, "video");
+  assert.equal(uploadingDuringApi, true);
+  assert.match(spinnerHtmlDuringApi, /board-btn-spinner/);
+  assert.equal(state.boardVideoUploading, false);
+  assert.equal(saveBtn.disabled, false);
+  assert.match(saveBtn.innerHTML, /Salvar vídeo/);
+  assert.match(statusEl.textContent, /Vídeo salvo/);
+  assert.equal(alerts.length, 0);
+});
+
 test("media upload derives the image title from its file name and rejects oversized names", async () => {
   const { context, alerts } = createBoardContext();
   const nodes = {
@@ -424,6 +464,63 @@ test("downloads use the streaming URL or legacy data with the appropriate extens
   ]);
 });
 
+test("video download uses fetch blob URL with download=1 and toggles spinning circle", async () => {
+  const { context, state } = createBoardContext();
+  const downloads = [];
+  const fetchUrls = [];
+  let spinnerHtmlDuringFetch = "";
+  let downloadingDuringFetch = false;
+  const dlBtn = {
+    disabled: false,
+    innerHTML: "↓",
+    title: "Baixar mídia",
+    classes: new Set(),
+    classList: {
+      toggle(name, active) {
+        if (active) dlBtn.classes.add(name);
+        else dlBtn.classes.delete(name);
+      }
+    }
+  };
+  const statusEl = { textContent: "" };
+  context.testNodes = { boardVideoPresentationStatus: statusEl };
+  context.document = {
+    body: { appendChild() {} },
+    querySelectorAll(selector) {
+      return selector === '[data-media-download-id="7"]' ? [dlBtn] : [];
+    },
+    createElement() {
+      return { click() { downloads.push({ href: this.href, name: this.download }); }, remove() {} };
+    }
+  };
+  context.URL = class extends URL {
+    static createObjectURL() { return "blob:http://127.0.0.1/video-7"; }
+    static revokeObjectURL() {}
+  };
+  context.fetch = async (url) => {
+    fetchUrls.push(url);
+    downloadingDuringFetch = Boolean(state.boardDownloadingMediaIds?.[7]);
+    spinnerHtmlDuringFetch = dlBtn.innerHTML;
+    return {
+      ok: true,
+      async blob() { return { size: 4 }; }
+    };
+  };
+  vm.runInContext(
+    "$ = id => testNodes[id] || null; api = async () => ({ id: 7, kind: 'video', title: 'Cinematica', video_mime: 'video/mp4', video_url: '/api/scene_media/7/video' })",
+    context
+  );
+  await context.downloadSceneMedia(7);
+  assert.equal(downloadingDuringFetch, true);
+  assert.match(spinnerHtmlDuringFetch, /board-btn-spinner/);
+  assert.equal(Boolean(state.boardDownloadingMediaIds?.[7]), false);
+  assert.equal(dlBtn.disabled, false);
+  assert.equal(dlBtn.innerHTML, "↓");
+  assert.match(fetchUrls[0], /\/api\/scene_media\/7\/video\?download=1&filename=Cinematica\.mp4$/);
+  assert.deepEqual(downloads, [{ href: "blob:http://127.0.0.1/video-7", name: "Cinematica.mp4" }]);
+  assert.match(statusEl.textContent, /concluído/i);
+});
+
 test("master receives video state and sends commands only for the active campaign", () => {
   const { context, state, messages } = createBoardContext();
   state.boardGameMode = false;
@@ -603,3 +700,91 @@ test("master panel displays and clears the browser authorization notice", () => 
   assert.doesNotMatch(controls.innerHTML, /Ativar som/);
   assert.match(status.textContent, /liberada/);
 });
+
+test("board props render corner drag-resize handles without auto-facing and context menu omits facing controls", () => {
+  const { context, state } = createBoardContext();
+  state.boardGameMode = false;
+  state.boardSelection = { type: "prop", id: 21 };
+  state.boardSceneAssets = { 1: { prop_images: { "21": "/api/board_props/21/image?v=1" } } };
+  state.board_props = [
+    { id: 21, scene_id: 1, label: "Cerca", x: 40, y: 60, scale: 1.25, locked: 0, is_hidden: 0 }
+  ];
+  state.boardContextMenu = { kind: "prop", id: 21, x: 100, y: 120 };
+  vm.runInContext("esc = value => String(value)", context);
+
+  const propHtml = context.renderBoardProp(state.board_props[0]);
+  assert.match(propHtml, /board-prop-resize-handle is-nw/);
+  assert.match(propHtml, /board-prop-resize-handle is-se/);
+  assert.match(propHtml, /125%/);
+  assert.doesNotMatch(propHtml, /is-facing-left/);
+
+  const menuHtml = context.renderBoardContextMenu();
+  assert.match(menuHtml, /Recortar \/ Editar/);
+  assert.match(menuHtml, /Redefinir tamanho \(100%\)/);
+  assert.doesNotMatch(menuHtml, /Virar para personagens/);
+  assert.doesNotMatch(menuHtml, /Fixar olhando/);
+});
+
+test("image assets modal shows literal folder cards, scene list, Fundo/+ Mapa actions, and omits Sem pasta", () => {
+  const { context, state } = createBoardContext();
+  state.boardGameMode = false;
+  state.boardToolbarTab = "image";
+  state.boardImageFolder = "__all__";
+  state.scenes = [{ id: 1, campaign_id: 1, title: "Fazenda Picadilho", position: 0, has_map: true }];
+  state.media_folders = [{ id: 5, scene_id: 1, name: "Objetos" }];
+  state.boardSceneAssets = {
+    1: { media_images: { "10": "/api/scene_media/10/file?v=1", "11": "/api/scene_media/11/file?v=2" } }
+  };
+  const sceneMedia = [
+    { id: 10, scene_id: 1, kind: "image", title: "Cerca.png", folder: "Objetos" },
+    { id: 11, scene_id: 1, kind: "image", title: "Mapa.webp", folder: "" }
+  ];
+  vm.runInContext("esc = value => String(value)", context);
+
+  const html = context.renderBoardMediaPanel(1, "image", sceneMedia);
+  assert.doesNotMatch(html, /Sem pasta/i);
+  assert.match(html, /board-folder-card/);
+  assert.match(html, /Objetos/);
+  assert.match(html, /Fazenda Picadilho/);
+  assert.match(html, /Fundo/);
+  assert.match(html, /\+ Mapa/);
+  // Root view shows loose image Mapa.webp and folder card Objetos, not Cerca.png directly
+  assert.match(html, /Mapa/);
+  assert.doesNotMatch(html, /data-media-id="10"/);
+
+  // Opening the folder shows Cerca.png and hides folder cards
+  state.boardImageFolder = "Objetos";
+  const folderHtml = context.renderBoardMediaPanel(1, "image", sceneMedia);
+  assert.match(folderHtml, /data-media-id="10"/);
+  assert.doesNotMatch(folderHtml, /board-folder-card/);
+});
+
+test("placeMediaAsBoardProp sends lightweight media_id payload without base64 and honors drop coordinates", async () => {
+  const { context, state } = createBoardContext();
+  state.boardGameMode = false;
+  state.scene_media = [{ id: 10, scene_id: 1, kind: "image", title: "Cerca.png", folder: "Objetos" }];
+  state.board_props = [];
+  state.boardSceneAssets = { 1: { media_images: { "10": "/api/scene_media/10/file?v=1" }, prop_images: {} } };
+  const apiCalls = [];
+  context.apiCalls = apiCalls;
+  context.document = {
+    getElementById: () => null,
+    querySelectorAll: () => []
+  };
+  vm.runInContext(
+    "esc = value => String(value); renderMain = () => {}; api = async (path, method, payload) => { apiCalls.push({ path, method, payload }); return { id: 99, ...payload, image_url: '/api/scene_media/10/file?v=1' }; }",
+    context
+  );
+
+  await context.placeMediaAsBoardProp(1, 10, 33.4, 71.2);
+  assert.equal(apiCalls.length, 1);
+  assert.equal(apiCalls[0].path, "/api/board_props");
+  assert.equal(apiCalls[0].method, "POST");
+  assert.equal(apiCalls[0].payload.media_id, 10);
+  assert.equal(apiCalls[0].payload.x, 33.4);
+  assert.equal(apiCalls[0].payload.y, 71.2);
+  assert.equal("image_data" in apiCalls[0].payload, false);
+  assert.equal(state.board_props.length, 1);
+  assert.equal(state.board_props[0].id, 99);
+});
+

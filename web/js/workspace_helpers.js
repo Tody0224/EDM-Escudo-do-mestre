@@ -407,6 +407,67 @@ function filterDndSpells(spells, filters = {}) {
   });
 }
 
+function computeBoardDeltaPercent(dxPx, dyPx, stageW, stageH, diorama = false, yawDeg = 0, tiltDeg = 54) {
+  const safeW = Math.max(1, Number(stageW) || 1);
+  const safeH = Math.max(1, Number(stageH) || 1);
+  let localDx = Number(dxPx) || 0;
+  let localDy = Number(dyPx) || 0;
+  if (diorama) {
+    const tiltRad = (clampBoardTilt(tiltDeg) * Math.PI) / 180;
+    const cosTilt = Math.max(0.32, Math.cos(tiltRad));
+    const unprojY = localDy / cosTilt;
+    const yawRad = (-normalizeBoardYaw(yawDeg) * Math.PI) / 180;
+    const cosY = Math.cos(yawRad);
+    const sinY = Math.sin(yawRad);
+    const rotX = localDx * cosY - unprojY * sinY;
+    const rotY = localDx * sinY + unprojY * cosY;
+    localDx = rotX;
+    localDy = rotY;
+  }
+  return {
+    dxPct: (localDx / safeW) * 100,
+    dyPct: (localDy / safeH) * 100
+  };
+}
+
+function computePropResizeScale(startScale, startDist, currentDist, minScale = 0.2, maxScale = 8) {
+  const baseScale = Number.isFinite(Number(startScale)) && Number(startScale) > 0 ? Number(startScale) : 1;
+  const baseDist = Math.max(12, Number(startDist) || 12);
+  const curDist = Math.max(6, Number(currentDist) || 6);
+  const raw = baseScale * (curDist / baseDist);
+  const clamped = Math.max(minScale, Math.min(maxScale, raw));
+  return Math.round(clamped * 20) / 20;
+}
+
+function computeTightPropBoxMetrics(naturalWidth, naturalHeight, bounds = null) {
+  const nw = Math.max(1, Number(naturalWidth) || 1);
+  const nh = Math.max(1, Number(naturalHeight) || 1);
+  let u0 = 0;
+  let v0 = 0;
+  let uw = 1;
+  let vh = 1;
+  if (bounds && Number.isFinite(bounds.u0) && Number.isFinite(bounds.v0) &&
+      Number.isFinite(bounds.uw) && Number.isFinite(bounds.vh) &&
+      bounds.uw > 0.02 && bounds.vh > 0.02) {
+    u0 = Math.max(0, Math.min(0.95, bounds.u0));
+    v0 = Math.max(0, Math.min(0.95, bounds.v0));
+    uw = Math.max(0.04, Math.min(1 - u0, bounds.uw));
+    vh = Math.max(0.04, Math.min(1 - v0, bounds.vh));
+  }
+  const visibleAr = Math.max(0.28, Math.min(4.2, (uw * nw) / (vh * nh)));
+  const rootAr = Math.sqrt(visibleAr);
+  const baseMult = 1.24;
+  return {
+    widthRatio: Math.round(baseMult * rootAr * 1000) / 1000,
+    heightRatio: Math.round((baseMult / rootAr) * 1000) / 1000,
+    cropped: uw < 0.94 || vh < 0.94,
+    imgWidthPct: Math.round((100 / uw) * 100) / 100,
+    imgHeightPct: Math.round((100 / vh) * 100) / 100,
+    imgLeftPct: Math.round((-u0 / uw) * 10000) / 100,
+    imgTopPct: Math.round((-v0 / vh) * 10000) / 100
+  };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     computeBoardRulerMetrics,
@@ -435,7 +496,10 @@ if (typeof module !== "undefined" && module.exports) {
     ordemDieMaxValue,
     computeOrdemSheetDerived,
     parseSheetRouteHash,
-    filterDndSpells
+    filterDndSpells,
+    computeBoardDeltaPercent,
+    computePropResizeScale,
+    computeTightPropBoxMetrics
   };
 }
 

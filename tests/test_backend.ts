@@ -755,3 +755,68 @@ test('HttpOnly session cookies support auto-login restore, remember=false, logou
     server.close();
   }
 });
+
+test('Binary board image route streams cached bytes with ETag 304 and safe attachment download', async () => {
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const mestre: DbUser = {
+    id: 1,
+    uid: 'local:mestre',
+    username: 'mestre',
+    email: 'mestre',
+    displayName: 'Mestre',
+    role: 'mestre',
+  };
+  let receivedKind = '';
+  let receivedId = '';
+  const app = createApp(
+    makeFakeDeps(
+      { 'master-tok': mestre },
+      {
+        getBoardBinaryImage: async (kind, id) => {
+          receivedKind = kind;
+          receivedId = id;
+          return {
+            buffer: pngBytes,
+            mime: 'image/png',
+            etag: '"test-etag-123"',
+          };
+        },
+      },
+    ),
+  );
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  try {
+    const first = await request(server, 'GET', '/api/scene_media/42/file', null, {
+      Authorization: 'Bearer master-tok',
+    });
+    assert.equal(first.status, 200);
+    assert.equal(receivedKind, 'scene_media');
+    assert.equal(receivedId, '42');
+    assert.equal(first.headers['content-type'], 'image/png');
+    assert.match(String(first.headers['cache-control'] || ''), /max-age=86400/);
+    assert.equal(first.headers['etag'], '"test-etag-123"');
+    assert.equal(first.headers['x-content-type-options'], 'nosniff');
+    assert.deepEqual(first.body, pngBytes);
+
+    const notModified = await request(server, 'GET', '/api/scene_media/42/file', null, {
+      Authorization: 'Bearer master-tok',
+      'If-None-Match': '"test-etag-123"',
+    });
+    assert.equal(notModified.status, 304);
+    assert.equal(notModified.body.length, 0);
+
+    const downloaded = await request(
+      server,
+      'GET',
+      '/api/scene_media/42/file?download=1&filename=Cerca%20Teste.png',
+      null,
+      { Authorization: 'Bearer master-tok' },
+    );
+    assert.equal(downloaded.status, 200);
+    assert.match(String(downloaded.headers['content-disposition'] || ''), /attachment; filename="Cerca Teste\.png"/);
+  } finally {
+    server.close();
+  }
+});
+
