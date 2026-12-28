@@ -883,6 +883,7 @@
     const canvas = document.getElementById("boardMapCanvas");
     const ground = document.getElementById("boardMapGround");
     const stage = document.getElementById("boardMapStage");
+    const overlay = document.getElementById("boardMapOverlay");
     const img = document.getElementById("boardMapImage");
     const scroll = document.getElementById("jogoScroll");
     if (!canvas || !stage || !scroll) return;
@@ -916,6 +917,12 @@
     stage.style.height = `${sh}px`;
     stage.style.left = `${left}px`;
     stage.style.top = `${top}px`;
+    if (overlay) {
+      overlay.style.width = `${sw}px`;
+      overlay.style.height = `${sh}px`;
+      overlay.style.left = `${left}px`;
+      overlay.style.top = `${top}px`;
+    }
     const gridPx = Math.max(8, Number(game.scene?.grid_size) || 48) * (img?.naturalWidth ? bw / img.naturalWidth : 1) * z;
     stage.style.setProperty("--board-grid-size", `${gridPx}px`);
     stage.style.setProperty("--board-token-size", `${46 * z}px`);
@@ -1099,9 +1106,14 @@
     }
     const ground = document.getElementById("boardMapGround");
     const stage = document.getElementById("boardMapStage");
+    const overlay = document.getElementById("boardMapOverlay");
     if (ground) {
       ground.style.setProperty("--board-diorama-tilt", `${nextTilt}deg`);
       ground.style.setProperty("--board-diorama-yaw", `${nextYaw}deg`);
+    }
+    if (overlay) {
+      overlay.style.setProperty("--board-diorama-tilt", `${nextTilt}deg`);
+      overlay.style.setProperty("--board-diorama-yaw", `${nextYaw}deg`);
     }
     if (stage) {
       stage.style.setProperty("--board-diorama-tilt", `${nextTilt}deg`);
@@ -1399,10 +1411,6 @@
                 <div class="board-standee-visual"><img src="${esc(authMediaUrl(`/api/board_props/${p.id}/image`))}" alt="" draggable="false" /></div>
               </div>`;
             }).join("")}
-            <div id="boardDrawingsLayer" class="board-drawings-layer" aria-hidden="true">
-              <svg id="jogoDrawingsSvg" class="board-drawings-svg" viewBox="0 0 100 100" preserveAspectRatio="none">${getDrawings().map(renderDrawingSvg).join("")}</svg>
-            </div>
-            <div id="boardFogLayer" class="board-fog-layer"><canvas id="boardFogCanvas" class="board-fog-canvas" hidden></canvas></div>
             ${game.board_markers.map((m) => {
               const d = getMarkerDetails(m);
               if (!d) return "";
@@ -1416,6 +1424,12 @@
                   <small>${esc(title)}</small>
                 </button>`;
             }).join("")}
+          </div>
+          <div id="boardMapOverlay" class="board-map-overlay ${game.diorama ? "is-diorama" : ""}" style="--board-diorama-tilt:${tilt}deg;--board-diorama-yaw:${yaw}deg;">
+            <div id="boardDrawingsLayer" class="board-drawings-layer" aria-hidden="true">
+              <svg id="jogoDrawingsSvg" class="board-drawings-svg" viewBox="0 0 100 100" preserveAspectRatio="none">${getDrawings().map(renderDrawingSvg).join("")}</svg>
+            </div>
+            <div id="boardFogLayer" class="board-fog-layer"><canvas id="boardFogCanvas" class="board-fog-canvas" hidden></canvas></div>
             <div id="boardPingsLayer" class="board-pings-layer" aria-hidden="true">${renderPingsHtml()}</div>
             <svg id="jogoRulerSvg" class="board-ruler-svg" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1250;"></svg>
             <div id="jogoRulerLabel" class="board-ruler-label" hidden style="position:absolute;transform:translate(-50%,-130%);z-index:1260;pointer-events:none;background:rgba(8,12,20,.92);color:#38bdf8;border:1px solid #38bdf8;border-radius:999px;padding:2px 8px;font-size:12px;font-weight:700;"></div>

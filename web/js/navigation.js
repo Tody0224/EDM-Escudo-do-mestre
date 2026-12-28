@@ -317,9 +317,74 @@ function updateTopBreadcrumb() {
   el.textContent = scene ? scene.title : "Investigação";
 }
 
+function toggleSidebarSection(sectionKey) {
+  const isCampaign = sectionKey === "campaign";
+  const section = $(isCampaign ? "sidebarCampaignSection" : "sidebarScenesSection");
+  const body = $(isCampaign ? "sidebarCampaignBody" : "sidebarScenesBody");
+  const btn = $(isCampaign ? "toggleCampaignSectionBtn" : "toggleScenesSectionBtn");
+  if (!section || !body) return;
+  const willCollapse = !body.classList.contains("hidden");
+  body.classList.toggle("hidden", willCollapse);
+  section.classList.toggle("is-section-collapsed", willCollapse);
+  if (btn) btn.setAttribute("aria-expanded", String(!willCollapse));
+}
+
+function toggleCampaignManagePanel(btnEl) {
+  const panel = $("campaignManagePanel");
+  const btn = btnEl || $("toggleCampaignManageBtn");
+  if (!panel) return;
+  const section = $("sidebarCampaignSection");
+  const body = $("sidebarCampaignBody");
+  const secBtn = $("toggleCampaignSectionBtn");
+  if (body?.classList.contains("hidden")) {
+    body.classList.remove("hidden");
+    section?.classList.remove("is-section-collapsed");
+    if (secBtn) secBtn.setAttribute("aria-expanded", "true");
+  }
+  const willOpen = panel.classList.contains("hidden");
+  panel.classList.toggle("hidden", !willOpen);
+  if (btn) {
+    btn.classList.toggle("active", willOpen || Boolean(state.campaignFilter.trim()) || state.campaignSort !== "default");
+    btn.setAttribute("aria-expanded", String(willOpen));
+  }
+}
+
+function toggleSceneFilterPanel(btnEl) {
+  const box = $("sceneFilterBox");
+  const btn = btnEl || $("toggleSceneFilterBtn");
+  if (!box) return;
+  const section = $("sidebarScenesSection");
+  const body = $("sidebarScenesBody");
+  const secBtn = $("toggleScenesSectionBtn");
+  if (body?.classList.contains("hidden")) {
+    body.classList.remove("hidden");
+    section?.classList.remove("is-section-collapsed");
+    if (secBtn) secBtn.setAttribute("aria-expanded", "true");
+  }
+  const willOpen = box.classList.contains("hidden");
+  box.classList.toggle("hidden", !willOpen);
+  if (btn) {
+    const hasFilter = Boolean(state.sceneFilter.trim()) || state.sceneSort !== "position";
+    btn.classList.toggle("active", willOpen || hasFilter);
+    btn.setAttribute("aria-expanded", String(willOpen));
+  }
+  if (willOpen) {
+    $("sceneFilterInput")?.focus();
+  }
+}
+
 function toggleSidebarDrawer(drawerId, btnEl) {
   const target = $(drawerId);
   if (!target) return;
+  const managePanel = $("campaignManagePanel");
+  if (managePanel?.classList.contains("hidden")) {
+    managePanel.classList.remove("hidden");
+    const manageBtn = $("toggleCampaignManageBtn");
+    if (manageBtn) {
+      manageBtn.classList.add("active");
+      manageBtn.setAttribute("aria-expanded", "true");
+    }
+  }
   const allDrawers = ["campaignFilterDrawer", "campaignJsonDrawer", "playerJoinDrawer"];
   const willOpen = target.classList.contains("hidden");
 
@@ -358,10 +423,16 @@ function renderSidebar() {
       newCampBtn.classList.toggle("hidden", !canCreateCampaign);
     }
 
+    const hasCampaignFilter = Boolean(state.campaignFilter.trim()) || state.campaignSort !== "default";
     const filterBtn = $("toggleCampaignFilterBtn");
     if (filterBtn) {
-      const hasFilter = Boolean(state.campaignFilter.trim()) || state.campaignSort !== "default";
-      filterBtn.classList.toggle("active", hasFilter || !($("campaignFilterDrawer")?.classList.contains("hidden")));
+      filterBtn.classList.toggle("active", hasCampaignFilter || !($("campaignFilterDrawer")?.classList.contains("hidden")));
+    }
+    const manageBtn = $("toggleCampaignManageBtn");
+    if (manageBtn) {
+      const panelOpen = !($("campaignManagePanel")?.classList.contains("hidden"));
+      manageBtn.classList.toggle("active", panelOpen || hasCampaignFilter);
+      manageBtn.setAttribute("aria-expanded", String(panelOpen));
     }
 
     if (!filteredCamps.length) {
@@ -417,6 +488,13 @@ function renderSidebar() {
     const clearSceneBtn = $("clearSceneFilterBtn");
     if (clearSceneBtn) {
       clearSceneBtn.classList.toggle("hidden", !state.sceneFilter.trim());
+    }
+    const sceneFilterToggleBtn = $("toggleSceneFilterBtn");
+    if (sceneFilterToggleBtn) {
+      const hasSceneFilter = Boolean(state.sceneFilter.trim()) || state.sceneSort !== "position";
+      const boxOpen = !($("sceneFilterBox")?.classList.contains("hidden"));
+      sceneFilterToggleBtn.classList.toggle("active", boxOpen || hasSceneFilter);
+      sceneFilterToggleBtn.setAttribute("aria-expanded", String(boxOpen));
     }
 
     const list = $("sceneList");

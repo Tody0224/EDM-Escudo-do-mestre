@@ -80,7 +80,8 @@ const {
   doesPointHitDrawingShape,
   eraseDrawingsAtPoint,
   isPointInsideFogOp,
-  isPointCoveredBySceneFog
+  isPointCoveredBySceneFog,
+  unprojectDioramaClientPoint
 } = loadWorkspaceHelpers();
 
 test("computeBoardRulerMetrics calculates grid squares, meters, midpoint, and pt-BR label", () => {
@@ -1105,6 +1106,97 @@ test("fog visibility hides objects under covered shapes/lines and reveals inside
   ];
   assert.equal(isPointCoveredBySceneFog(65, 60, fogState, scene, coneTokens, 960, 540), false);
   assert.equal(isPointCoveredBySceneFog(40, 60, fogState, scene, coneTokens, 960, 540), true);
+});
+
+test("UI ships only Escuro/Claro themes with Escudo logo, no Salvo badge, and collapsible sidebar controls", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "web", "index.html"), "utf8");
+  const themesCss = fs.readFileSync(path.join(__dirname, "..", "web", "css", "themes.css"), "utf8");
+  const layoutCss = fs.readFileSync(path.join(__dirname, "..", "web", "css", "layout.css"), "utf8");
+
+  assert.match(html, /<option value="theme-morte" selected>Escuro<\/option>/);
+  assert.match(html, /<option value="theme-medo">Claro<\/option>/);
+  assert.doesNotMatch(html, /theme-sangue|theme-conhecimento|theme-energia/);
+  assert.doesNotMatch(themesCss, /theme-sangue|theme-conhecimento|theme-energia|assets\/sigils/);
+  assert.match(themesCss, /--element-sigil:\s*url\("\.\.\/assets\/logo-mark\.png"\)/);
+
+  assert.doesNotMatch(html, /id="saveStatus"|class="sync-pill"/);
+  assert.doesNotMatch(layoutCss, /\.sync-pill\b/);
+
+  assert.match(html, /id="toggleCampaignSectionBtn"[^>]*onclick="toggleSidebarSection\('campaign'\)"/);
+  assert.match(html, /id="toggleCampaignManageBtn"[^>]*onclick="toggleCampaignManagePanel\(this\)"/);
+  assert.match(html, /id="campaignManagePanel"[^>]*hidden/);
+  assert.match(html, /id="toggleScenesSectionBtn"[^>]*onclick="toggleSidebarSection\('scenes'\)"/);
+  assert.match(html, /id="toggleSceneFilterBtn"[^>]*onclick="toggleSceneFilterPanel\(this\)"/);
+  assert.match(html, /id="sceneFilterBox"[^>]*hidden/);
+});
+
+test("board 2.5D mode removes artificial image shadows, center-pins standees without orbit, and isolates flat overlay", () => {
+  const boardCss = fs.readFileSync(path.join(__dirname, "..", "web", "css", "board.css"), "utf8");
+  const boardJs = fs.readFileSync(path.join(__dirname, "..", "web", "js", "board.js"), "utf8");
+  const jogoJs = fs.readFileSync(path.join(__dirname, "..", "web", "js", "jogo.js"), "utf8");
+
+  assert.doesNotMatch(boardCss, /\.board-map-stage\.is-diorama\s+\.board-(prop|token|marker)::after/);
+  assert.doesNotMatch(boardCss, /\.board-prop(?:\.selected)?\s+\.board-standee-visual\s+img\s*\{[^}]*drop-shadow/);
+  assert.doesNotMatch(boardCss, /\.board-crop-mini-standee\s+img\s*\{[^}]*drop-shadow/);
+  assert.match(
+    boardCss,
+    /\.board-map-stage\.is-diorama\s+\.board-prop\s*\{[\s\S]*?transform-origin:\s*50%\s+50%;[\s\S]*?translate\(-50%,\s*-50%\)/
+  );
+  assert.match(boardCss, /\.board-map-overlay\.is-diorama\s*\{/);
+  assert.match(boardJs, /id="boardMapOverlay"/);
+  assert.match(jogoJs, /id="boardMapOverlay"/);
+
+  const stageW = 800;
+  const stageH = 500;
+  const stageLeft = 200;
+  const stageTop = 150;
+  const p = 1180;
+  const ox = 600;
+  const oy = 336;
+  const k = 0.86;
+  const projectPoint = (xPct, yPct, tiltDeg, yawDeg) => {
+    const u = (xPct / 100) * stageW;
+    const v = (yPct / 100) * stageH;
+    const lx = u - stageW / 2;
+    const ly = v - stageH / 2;
+    const g = (yawDeg * Math.PI) / 180;
+    const a = (tiltDeg * Math.PI) / 180;
+    const x1 = lx * Math.cos(g) - ly * Math.sin(g);
+    const y1 = lx * Math.sin(g) + ly * Math.cos(g);
+    const cx = stageLeft + stageW / 2;
+    const cy = stageTop + stageH / 2;
+    const x3 = cx + k * x1;
+    const y3 = cy + k * y1 * Math.cos(a);
+    const z3 = y1 * Math.sin(a);
+    const s = p / (p - z3);
+    return { mx: ox + (x3 - ox) * s, my: oy + (y3 - oy) * s };
+  };
+
+  for (const [xPct, yPct, tiltDeg, yawDeg] of [
+    [25, 30, 54, 0],
+    [80, 70, 54, 0],
+    [35, 65, 24, 90],
+    [70, 25, 72, 180]
+  ]) {
+    const projected = projectPoint(xPct, yPct, tiltDeg, yawDeg);
+    const recovered = unprojectDioramaClientPoint({
+      mx: projected.mx,
+      my: projected.my,
+      stageLeft,
+      stageTop,
+      stageWidth: stageW,
+      stageHeight: stageH,
+      perspectivePx: p,
+      perspOriginX: ox,
+      perspOriginY: oy,
+      dioramaScale: k,
+      tiltDeg,
+      yawDeg
+    });
+    assert.ok(recovered, `Expected valid unprojection for ${xPct},${yPct}`);
+    assert.ok(Math.abs(recovered.xPct - xPct) < 0.05, `Expected xPct ${recovered.xPct} ≈ ${xPct}`);
+    assert.ok(Math.abs(recovered.yPct - yPct) < 0.05, `Expected yPct ${recovered.yPct} ≈ ${yPct}`);
+  }
 });
 
 

@@ -1,9 +1,9 @@
 /* =========================================================================
-   TEMAS DOS ELEMENTOS & TEXTURAS TÁTEIS — ORDEM PARANORMAL II
-   Foco: Textura de arquivo/pergaminho, grão orgânico e símbolos dos 5 Elementos
+   TEMAS VISUAIS & TEXTURAS TÁTEIS — ESCUDO DO MESTRE
+   Temas disponíveis: Escuro (theme-morte) e Claro (theme-medo)
    ========================================================================= */
 :root, body.theme-morte {
-  --element-sigil: url("../assets/sigils/morte.png");
+  --element-sigil: url("../assets/logo-mark.png");
   --bg: #090a0c;
   --surface: #121418;
   --surface-elevated: #1a1d24;
@@ -48,63 +48,9 @@
   --card-bg: rgba(255, 255, 255, var(--card-alpha));
 }
 
-body.theme-sangue {
-  --element-sigil: url("../assets/sigils/sangue.png");
-  --bg: #11090b;
-  --surface: #1a0f12;
-  --surface-elevated: #241519;
-  --surface-alt: #140b0d;
-  --border: rgba(255, 195, 200, 0.12);
-  --border-strong: rgba(255, 195, 200, 0.21);
-  --border-accent: rgba(248, 113, 113, 0.45);
-  --text: #faf2f2;
-  --text-secondary: #e2c6c9;
-  --text-muted: #ad8b90;
-  --primary: #f87171;
-  --primary-hover: #fca5a5;
-  --primary-soft: rgba(248, 113, 113, 0.15);
-  --primary-text: #12080a;
-}
-
-body.theme-conhecimento {
-  --element-sigil: url("../assets/sigils/conhecimento.png");
-  --bg: #110e09;
-  --surface: #1a150e;
-  --surface-elevated: #241e14;
-  --surface-alt: #14100a;
-  --border: rgba(251, 191, 36, 0.14);
-  --border-strong: rgba(251, 191, 36, 0.23);
-  --border-accent: rgba(251, 191, 36, 0.45);
-  --text: #fbf8f1;
-  --text-secondary: #e6dcc3;
-  --text-muted: #b0a080;
-  --primary: #fbbf24;
-  --primary-hover: #fcd34d;
-  --primary-soft: rgba(251, 191, 36, 0.15);
-  --primary-text: #120f08;
-}
-
-body.theme-energia {
-  --element-sigil: url("../assets/sigils/energia.png");
-  --bg: #0d0914;
-  --surface: #151020;
-  --surface-elevated: #1f172e;
-  --surface-alt: #100c18;
-  --border: rgba(192, 132, 252, 0.14);
-  --border-strong: rgba(192, 132, 252, 0.24);
-  --border-accent: rgba(192, 132, 252, 0.45);
-  --text: #f7f3fc;
-  --text-secondary: #ddd0ed;
-  --text-muted: #a190b8;
-  --primary: #c084fc;
-  --primary-hover: #d8b4fe;
-  --primary-soft: rgba(192, 132, 252, 0.15);
-  --primary-text: #0f0a17;
-}
-
-/* Tema Medo: Papel de Dossiê Envelhecido / Arquivo Físico Texturizado */
+/* Tema Claro (paleta preservada de theme-medo) */
 body.theme-medo {
-  --element-sigil: url("../assets/sigils/medo.png");
+  --element-sigil: url("../assets/logo-mark.png");
   --bg: #eaecef;
   --surface: #fbfbfa;
   --surface-elevated: #f3f4f2;

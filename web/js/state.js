@@ -202,11 +202,8 @@ function esc(str) {
     .replace(/'/g, "&#39;");
 }
 
-function setSaveStatus(text, tone = "normal") {
-  const el = $("saveStatus");
-  if (!el) return;
-  el.textContent = String(text || "Salvo");
-  el.dataset.tone = tone;
+function setSaveStatus() {
+  // Indicador visual "Salvo" removido da interface.
 }
 
 function showAppToast(message, tone = "info", durationMs = 3400) {

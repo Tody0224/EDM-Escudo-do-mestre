@@ -1483,9 +1483,15 @@ function renderSceneBoard(scene) {
                 ` : ""}
                 ${tokens.map((token) => renderBoardToken(token, tokens)).join("")}
                 ${props.map((prop) => renderBoardProp(prop, tokens)).join("")}
+                ${markers.map((marker) => renderBoardMarker(marker)).join("")}
+              </div>
+              <div
+                id="boardMapOverlay"
+                class="board-map-overlay ${diorama ? "is-diorama" : ""}"
+                style="--board-diorama-tilt:${dioramaTilt}deg;--board-diorama-yaw:${dioramaYaw}deg;"
+              >
                 ${typeof renderBoardDrawingsLayer === "function" ? renderBoardDrawingsLayer(scene) : ""}
                 ${typeof renderBoardFogLayer === "function" ? renderBoardFogLayer(scene) : ""}
-                ${markers.map((marker) => renderBoardMarker(marker)).join("")}
                 ${typeof renderBoardPingsLayer === "function" ? renderBoardPingsLayer() : ""}
                 ${renderBoardRulerOverlay(scene)}
               </div>
@@ -4352,6 +4358,7 @@ function fitBoardMapImage() {
   const canvas = $("boardMapCanvas");
   const ground = $("boardMapGround");
   const stage = $("boardMapStage");
+  const overlay = $("boardMapOverlay");
   const image = $("boardMapImage");
   const scroll = document.querySelector(".board-map-scroll");
   if (!canvas || !stage || !scroll) return;
@@ -4403,6 +4410,12 @@ function fitBoardMapImage() {
   stage.style.height = `${stageHeight}px`;
   stage.style.left = `${stageLeft}px`;
   stage.style.top = `${stageTop}px`;
+  if (overlay) {
+    overlay.style.width = `${stageWidth}px`;
+    overlay.style.height = `${stageHeight}px`;
+    overlay.style.left = `${stageLeft}px`;
+    overlay.style.top = `${stageTop}px`;
+  }
   const scene = state.scenes.find((entry) => entry.id === state.boardSceneId);
   const gridSize = getBoardGridStep(scene, zoom);
   canvas.style.setProperty("--board-grid-size", `${gridSize}px`);
@@ -5206,6 +5219,7 @@ function setBoardDioramaInteracting(active) {
 function applyBoardDioramaVars() {
   const ground = typeof document !== "undefined" ? document.getElementById?.("boardMapGround") : null;
   const stage = typeof document !== "undefined" ? document.getElementById?.("boardMapStage") : null;
+  const overlay = typeof document !== "undefined" ? document.getElementById?.("boardMapOverlay") : null;
   const yaw = typeof normalizeBoardYaw === "function" ? normalizeBoardYaw(state.boardDioramaYaw) : (((Math.round(Number(state.boardDioramaYaw) || 0) % 360) + 360) % 360);
   const tilt = typeof clampBoardTilt === "function" ? clampBoardTilt(state.boardDioramaTilt) : Math.max(24, Math.min(72, Math.round(Number(state.boardDioramaTilt) || 54)));
   const pitch = typeof computeDioramaStandeePitch === "function" ? computeDioramaStandeePitch(tilt) : -tilt;
@@ -5214,6 +5228,10 @@ function applyBoardDioramaVars() {
   if (ground) {
     ground.style.setProperty("--board-diorama-yaw", `${yaw}deg`);
     ground.style.setProperty("--board-diorama-tilt", `${tilt}deg`);
+  }
+  if (overlay) {
+    overlay.style.setProperty("--board-diorama-yaw", `${yaw}deg`);
+    overlay.style.setProperty("--board-diorama-tilt", `${tilt}deg`);
   }
   if (stage) {
     stage.style.setProperty("--board-diorama-yaw", `${yaw}deg`);

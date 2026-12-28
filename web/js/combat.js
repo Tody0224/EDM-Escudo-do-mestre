@@ -17,9 +17,8 @@ let _combatFeedbackTimer = null;
 function showCombatFeedback(message) {
   _combatFeedbackBanner = String(message || "");
   if (_combatFeedbackTimer) clearTimeout(_combatFeedbackTimer);
-  const statusEl = $("saveStatus");
-  if (statusEl && _combatFeedbackBanner) {
-    statusEl.textContent = _combatFeedbackBanner;
+  if (_combatFeedbackBanner && typeof notifyUser === "function") {
+    notifyUser(_combatFeedbackBanner, "info", 2400);
   }
   _combatFeedbackTimer = setTimeout(() => {
     _combatFeedbackBanner = "";

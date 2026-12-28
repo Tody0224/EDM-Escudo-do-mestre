@@ -143,95 +143,141 @@
     </section>
 
     <!-- 2. Campanha Ativa -->
-    <section class="sidebar-campaign-card" aria-label="Campanha Ativa">
+    <section id="sidebarCampaignSection" class="sidebar-campaign-card" aria-label="Campanha Ativa">
       <div class="sidebar-section-top">
-        <span class="sidebar-kicker">Campanha</span>
+        <button
+          id="toggleCampaignSectionBtn"
+          type="button"
+          class="sidebar-section-toggle"
+          onclick="toggleSidebarSection('campaign')"
+          aria-expanded="true"
+          aria-controls="sidebarCampaignBody"
+          title="Recolher ou expandir campanha"
+        >
+          <span class="sidebar-toggle-caret" aria-hidden="true">▾</span>
+          <span class="sidebar-kicker">Campanha</span>
+        </button>
         <div class="sidebar-top-actions">
           <button id="newCampaignBtn" class="primary sidebar-mini-primary" title="Criar nova campanha">+ Nova</button>
-          <button id="toggleJoinCampaignBtn" type="button" class="sidebar-mini-secondary" onclick="toggleSidebarDrawer('playerJoinDrawer', this)" title="Entrar em uma campanha por código de convite">+ Código</button>
+          <button
+            id="toggleCampaignManageBtn"
+            type="button"
+            class="sidebar-mini-secondary"
+            onclick="toggleCampaignManagePanel(this)"
+            aria-expanded="false"
+            aria-controls="campaignManagePanel"
+            title="Mostrar ou ocultar opções da campanha"
+          >
+            Opções
+          </button>
         </div>
       </div>
 
-      <select id="campaignSelect" class="campaign-main-select" aria-label="Selecionar caso ou campanha ativa"></select>
+      <div id="sidebarCampaignBody" class="sidebar-section-body">
+        <select id="campaignSelect" class="campaign-main-select" aria-label="Selecionar caso ou campanha ativa"></select>
 
-      <div id="campaignInviteStrip" class="campaign-invite-strip hidden">
-        <span class="invite-label">Convite</span>
-        <strong id="campaignInviteCodeText" class="mono invite-code-pill">--------</strong>
-        <button id="copyInviteLinkBtn" type="button" class="sidebar-sub-btn" onclick="copyCampaignInviteLink()" title="Copiar link de convite">Link</button>
-        <button id="copyInviteCodeBtn" type="button" class="sidebar-sub-btn" onclick="copyCampaignInviteCode()" title="Copiar código de convite">Código</button>
-        <button id="rotateInviteCodeBtn" type="button" class="sidebar-sub-btn" onclick="rotateCampaignInviteCode()" title="Gerar novo código de convite">↻</button>
-      </div>
+        <div id="campaignManagePanel" class="campaign-manage-panel hidden">
+          <div id="campaignInviteStrip" class="campaign-invite-strip hidden">
+            <span class="invite-label">Convite</span>
+            <strong id="campaignInviteCodeText" class="mono invite-code-pill">--------</strong>
+            <div class="invite-strip-actions">
+              <button id="copyInviteLinkBtn" type="button" class="sidebar-sub-btn" onclick="copyCampaignInviteLink()" title="Copiar link de convite">Link</button>
+              <button id="copyInviteCodeBtn" type="button" class="sidebar-sub-btn" onclick="copyCampaignInviteCode()" title="Copiar código de convite">Código</button>
+              <button id="rotateInviteCodeBtn" type="button" class="sidebar-sub-btn" onclick="rotateCampaignInviteCode()" title="Gerar novo código de convite">↻</button>
+            </div>
+          </div>
 
-      <div class="campaign-toolbar-strip">
-        <button id="renameCampaignBtn" class="sidebar-sub-btn" title="Renomear campanha atual">Renomear</button>
-        <button id="toggleCampaignFilterBtn" class="sidebar-sub-btn" onclick="toggleSidebarDrawer('campaignFilterDrawer', this)" title="Filtrar ou ordenar campanhas">Filtrar</button>
-        <button id="toggleCampaignJsonBtn" class="sidebar-sub-btn" onclick="toggleSidebarDrawer('campaignJsonDrawer', this)" title="Salvar ou carregar arquivo da campanha">Arquivo</button>
-        <button id="deleteCampaignBtn" class="sidebar-sub-btn danger" title="Arquivar/excluir campanha atual">Excluir</button>
-      </div>
+          <div class="campaign-toolbar-strip">
+            <button id="toggleJoinCampaignBtn" type="button" class="sidebar-sub-btn" onclick="toggleSidebarDrawer('playerJoinDrawer', this)" title="Entrar em uma campanha por código de convite">+ Código</button>
+            <button id="renameCampaignBtn" class="sidebar-sub-btn" title="Renomear campanha atual">Renomear</button>
+            <button id="toggleCampaignFilterBtn" class="sidebar-sub-btn" onclick="toggleSidebarDrawer('campaignFilterDrawer', this)" title="Filtrar ou ordenar campanhas">Filtrar</button>
+            <button id="toggleCampaignJsonBtn" class="sidebar-sub-btn" onclick="toggleSidebarDrawer('campaignJsonDrawer', this)" title="Salvar ou carregar arquivo da campanha">Arquivo</button>
+            <button id="deleteCampaignBtn" class="sidebar-sub-btn danger" title="Arquivar/excluir campanha atual">Excluir</button>
+          </div>
 
-      <!-- Gaveta: Entrar por Código -->
-      <div id="playerJoinDrawer" class="sidebar-drawer hidden">
-        <input id="joinCampaignCodeInput" class="mono" placeholder="Código (ex: AB12CD34)" aria-label="Código de convite da campanha" maxlength="16" />
-        <button id="joinCampaignSubmitBtn" type="button" class="primary sidebar-mini-primary" onclick="joinCampaignByCode('joinCampaignCodeInput')">Entrar</button>
-      </div>
+          <!-- Gaveta: Entrar por Código -->
+          <div id="playerJoinDrawer" class="sidebar-drawer hidden">
+            <input id="joinCampaignCodeInput" class="mono" placeholder="Código (ex: AB12CD34)" aria-label="Código de convite da campanha" maxlength="16" />
+            <button id="joinCampaignSubmitBtn" type="button" class="primary sidebar-mini-primary" onclick="joinCampaignByCode('joinCampaignCodeInput')">Entrar</button>
+          </div>
 
-      <!-- Gaveta: Filtro & Ordenação -->
-      <div id="campaignFilterDrawer" class="sidebar-drawer hidden">
-        <input id="campaignFilterInput" placeholder="Buscar campanha..." aria-label="Buscar campanha" />
-        <select id="campaignSortSelect" style="width: 96px;" aria-label="Ordenar campanhas">
-          <option value="default">Recentes</option>
-          <option value="az">A–Z</option>
-          <option value="za">Z–A</option>
-        </select>
-      </div>
+          <!-- Gaveta: Filtro & Ordenação -->
+          <div id="campaignFilterDrawer" class="sidebar-drawer hidden">
+            <input id="campaignFilterInput" placeholder="Buscar campanha..." aria-label="Buscar campanha" />
+            <select id="campaignSortSelect" style="width: 96px;" aria-label="Ordenar campanhas">
+              <option value="default">Recentes</option>
+              <option value="az">A–Z</option>
+              <option value="za">Z–A</option>
+            </select>
+          </div>
 
-      <!-- Gaveta: Arquivo da Campanha -->
-      <div id="campaignJsonDrawer" class="sidebar-drawer hidden">
-        <button id="exportCampaignJsonBtn" class="sidebar-sub-btn" style="flex:1;" onclick="exportCampaignJson()" title="Salvar arquivo da campanha">↑ Exportar</button>
-        <button id="importCampaignJsonBtn" class="sidebar-sub-btn" style="flex:1;" onclick="openImportCampaignModal()" title="Carregar campanha de um arquivo">↓ Importar</button>
+          <!-- Gaveta: Arquivo da Campanha -->
+          <div id="campaignJsonDrawer" class="sidebar-drawer hidden">
+            <button id="exportCampaignJsonBtn" class="sidebar-sub-btn" style="flex:1;" onclick="exportCampaignJson()" title="Salvar arquivo da campanha">↑ Exportar</button>
+            <button id="importCampaignJsonBtn" class="sidebar-sub-btn" style="flex:1;" onclick="openImportCampaignModal()" title="Carregar campanha de um arquivo">↓ Importar</button>
+          </div>
+        </div>
       </div>
     </section>
 
     <!-- 3. Cenas -->
-    <section class="sidebar-scenes-section" aria-label="Cenas da Investigação">
+    <section id="sidebarScenesSection" class="sidebar-scenes-section" aria-label="Cenas da Investigação">
       <div class="scenes-header">
-        <div class="scenes-header-title">
+        <button
+          id="toggleScenesSectionBtn"
+          type="button"
+          class="sidebar-section-toggle scenes-header-title"
+          onclick="toggleSidebarSection('scenes')"
+          aria-expanded="true"
+          aria-controls="sidebarScenesBody"
+          title="Recolher ou expandir lista de cenas"
+        >
+          <span class="sidebar-toggle-caret" aria-hidden="true">▾</span>
           <span>Cenas</span>
           <span id="sceneCountBadge" class="sidebar-count-text mono">0</span>
+        </button>
+        <div class="scenes-header-actions">
+          <button
+            id="toggleSceneFilterBtn"
+            type="button"
+            class="sidebar-mini-secondary"
+            onclick="toggleSceneFilterPanel(this)"
+            aria-expanded="false"
+            aria-controls="sceneFilterBox"
+            title="Filtrar ou ordenar cenas"
+          >
+            Buscar
+          </button>
+          <button id="newSceneBtn" class="primary sidebar-mini-primary" title="Registrar nova cena">+ Cena</button>
         </div>
-        <button id="newSceneBtn" class="primary sidebar-mini-primary" title="Registrar nova cena">+ Cena</button>
       </div>
 
-      <div class="scene-filter-box">
-        <div class="scene-search-wrap">
-          <input id="sceneFilterInput" placeholder="Filtrar cenas..." aria-label="Filtrar cenas" />
-          <button id="clearSceneFilterBtn" type="button" class="scene-clear-input hidden" onclick="clearSceneFilter()" title="Limpar filtro" aria-label="Limpar filtro">×</button>
+      <div id="sidebarScenesBody" class="sidebar-scenes-body">
+        <div id="sceneFilterBox" class="scene-filter-box hidden">
+          <div class="scene-search-wrap">
+            <input id="sceneFilterInput" placeholder="Filtrar cenas..." aria-label="Filtrar cenas" />
+            <button id="clearSceneFilterBtn" type="button" class="scene-clear-input hidden" onclick="clearSceneFilter()" title="Limpar filtro" aria-label="Limpar filtro">×</button>
+          </div>
+          <select id="sceneSortSelect" style="width: 84px;" aria-label="Ordenar cenas">
+            <option value="position">Ordem</option>
+            <option value="az">A–Z</option>
+            <option value="za">Z–A</option>
+          </select>
         </div>
-        <select id="sceneSortSelect" style="width: 84px;" aria-label="Ordenar cenas">
-          <option value="position">Ordem</option>
-          <option value="az">A–Z</option>
-          <option value="za">Z–A</option>
-        </select>
-      </div>
 
-      <div id="sceneList" class="scene-list" role="list"></div>
+        <div id="sceneList" class="scene-list" role="list"></div>
+      </div>
     </section>
 
     <!-- 4. Rodapé -->
     <footer class="sidebar-footer">
       <div class="footer-theme-group">
         <label for="themeSelect" class="footer-theme-label" style="margin:0;">Tema</label>
-        <select id="themeSelect" class="theme-select" title="Afinidade / Tema Visual">
-          <option value="theme-morte" selected>Morte</option>
-          <option value="theme-sangue">Sangue</option>
-          <option value="theme-conhecimento">Conhecimento</option>
-          <option value="theme-energia">Energia</option>
-          <option value="theme-medo">Medo (Claro)</option>
+        <select id="themeSelect" class="theme-select" title="Tema visual">
+          <option value="theme-morte" selected>Escuro</option>
+          <option value="theme-medo">Claro</option>
         </select>
       </div>
-      <span class="sync-pill" title="Alterações salvas">
-        <span id="saveStatus">Salvo</span>
-      </span>
     </footer>
   </aside>
 

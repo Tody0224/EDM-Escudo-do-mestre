@@ -1039,6 +1039,26 @@ body.theme-medo .board-map-canvas.is-diorama {
   box-shadow: none;
 }
 
+.board-map-overlay {
+  position: absolute;
+  z-index: 3;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  pointer-events: none;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.board-map-overlay.is-diorama {
+  border-radius: 8px;
+  transform-origin: 50% 50%;
+  transform:
+    scale(0.86)
+    rotateX(var(--board-diorama-tilt, 54deg))
+    rotateZ(var(--board-diorama-yaw, 0deg));
+}
+
 .board-stage-grid {
   position: absolute;
   inset: 0;
@@ -1110,6 +1130,7 @@ body.theme-medo .board-map-ground.is-diorama {
 
 .board-map-canvas.is-diorama-interacting .board-map-ground,
 .board-map-canvas.is-diorama-interacting .board-map-stage,
+.board-map-canvas.is-diorama-interacting .board-map-overlay,
 .board-map-canvas.is-diorama-interacting .board-token,
 .board-map-canvas.is-diorama-interacting .board-prop,
 .board-map-canvas.is-diorama-interacting .board-marker {
@@ -1372,10 +1393,6 @@ body.theme-medo .board-map-ground.is-diorama {
   max-width: none;
   max-height: none;
   object-fit: fill;
-}
-
-.board-prop.selected .board-standee-visual img {
-  filter: drop-shadow(0 0 2px rgba(192, 132, 252, 0.85));
 }
 
 .board-prop.is-hidden {
@@ -1653,74 +1670,52 @@ body.theme-medo .board-map-ground.is-diorama {
 }
 
 /* =========================================================================
-   MODO MAQUETE 2.5D — ROTAÇÃO NO PRÓPRIO EIXO CENTRAL (SEM DESLOCAMENTO)
+   MODO MAQUETE 2.5D — BILLBOARD ESTILO DON'T STARVE (ANCORADO NO CENTRO,
+   SEM ÓRBITA EM QUALQUER ÂNGULO VERTICAL OU GIRO, SEM SOMBRA ARTIFICIAL)
    ========================================================================= */
 .board-map-stage.is-diorama .board-token {
   border-radius: 48% 48% 12px 12px;
   border: 2.5px solid #0c0e14;
   background: #141824;
-  box-shadow:
-    0 0 0 2.5px #f5ebd6,
-    0 8px 18px rgba(0, 0, 0, 0.56);
-  transform-origin: 50% 100%;
+  box-shadow: 0 0 0 2px #f5ebd6;
+  transform-origin: 50% 50%;
   transform-style: preserve-3d;
   backface-visibility: visible;
   transform:
-    translate(-50%, -100%)
+    translate(-50%, -50%)
     rotateZ(var(--board-standee-yaw, 0deg))
-    rotateX(var(--board-standee-pitch, -54deg))
-    translateZ(2px);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+    rotateX(var(--board-standee-pitch, -54deg));
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
 }
 
 .board-map-stage.is-diorama .board-prop {
-  transform-origin: 50% 100%;
+  transform-origin: 50% 50%;
   transform-style: preserve-3d;
   backface-visibility: visible;
   pointer-events: auto;
   transform:
-    translate(-50%, -100%)
+    translate(-50%, -50%)
     rotateZ(var(--board-standee-yaw, 0deg))
-    rotateX(var(--board-standee-pitch, -54deg))
-    translateZ(2px);
-  transition: transform 0.2s ease;
-}
-
-.board-map-stage.is-diorama .board-token::after,
-.board-map-stage.is-diorama .board-marker::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  width: 82%;
-  height: 14px;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0.18) 58%, transparent 78%);
-  transform-origin: 50% 50%;
-  transform: translate(-50%, 50%) rotateX(var(--board-diorama-tilt, 54deg)) translateZ(-2px);
-  pointer-events: none;
-  z-index: -1;
+    rotateX(var(--board-standee-pitch, -54deg));
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .board-map-stage.is-diorama .board-token.selected {
   box-shadow:
     0 0 0 3px var(--primary),
-    0 0 0 5.5px #f5ebd6,
-    0 12px 24px rgba(0, 0, 0, 0.68);
+    0 0 0 5px #f5ebd6;
   transform:
-    translate(-50%, -100%)
+    translate(-50%, -50%)
     rotateZ(var(--board-standee-yaw, 0deg))
     rotateX(var(--board-standee-pitch, -54deg))
-    translateZ(4px)
     scale(1.06);
 }
 
 .board-map-stage.is-diorama .board-prop.selected {
   transform:
-    translate(-50%, -100%)
+    translate(-50%, -50%)
     rotateZ(var(--board-standee-yaw, 0deg))
-    rotateX(var(--board-standee-pitch, -54deg))
-    translateZ(4px);
+    rotateX(var(--board-standee-pitch, -54deg));
 }
 
 .board-map-stage.is-diorama .board-token small {
@@ -1734,18 +1729,15 @@ body.theme-medo .board-map-ground.is-diorama {
 .board-map-stage.is-diorama .board-marker {
   border-radius: 12px 12px 4px 4px;
   border: 2.5px solid #0c0e14;
-  box-shadow:
-    0 0 0 2px #f5ebd6,
-    0 6px 14px rgba(0, 0, 0, 0.56);
-  transform-origin: 50% 100%;
+  box-shadow: 0 0 0 2px #f5ebd6;
+  transform-origin: 50% 50%;
   transform-style: preserve-3d;
   backface-visibility: visible;
   transform:
-    translate(-50%, -100%)
+    translate(-50%, -50%)
     rotateZ(var(--board-standee-yaw, 0deg))
-    rotateX(var(--board-standee-pitch, -54deg))
-    translateZ(2px);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+    rotateX(var(--board-standee-pitch, -54deg));
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
 }
 
 .board-map-stage.is-diorama .board-marker > span,
@@ -4415,7 +4407,6 @@ body.theme-medo .board-assets-tab-count {
   height: 100%;
   object-fit: contain;
   object-position: center bottom;
-  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.7));
 }
 
 .board-crop-actions {

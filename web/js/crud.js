@@ -987,8 +987,9 @@ function copyExportedCampaignJson() {
   if (!ta) return;
   ta.select();
   navigator.clipboard.writeText(ta.value).then(() => {
-    const status = $("saveStatus");
-    if (status) status.textContent = "JSON copiado!";
+    notifyUser?.("Arquivo da campanha copiado.", "success");
+  }).catch(() => {
+    notifyUser?.("Não foi possível copiar automaticamente.", "warning");
   });
 }
 
@@ -1451,8 +1452,38 @@ async function saveAgentPlayerEmail(agentId, rawEmail) {
 // =========================================================================
 // LISTENERS INICIAIS
 // =========================================================================
+function normalizeSiteTheme(rawTheme) {
+  return String(rawTheme || "").trim() === "theme-medo" ? "theme-medo" : "theme-morte";
+}
+
+function applySiteTheme(rawTheme, persist = true) {
+  const next = normalizeSiteTheme(rawTheme);
+  if (typeof document !== "undefined" && document.body) {
+    document.body.classList.remove("theme-morte", "theme-medo", "theme-sangue", "theme-conhecimento", "theme-energia");
+    document.body.classList.add(next);
+  }
+  const select = $("themeSelect");
+  if (select && select.value !== next) {
+    select.value = next;
+  }
+  if (persist) {
+    try {
+      localStorage.setItem("escudo_theme", next);
+    } catch {
+      // Ignora bloqueio de armazenamento local
+    }
+  }
+  return next;
+}
+
+try {
+  applySiteTheme(localStorage.getItem("escudo_theme"), false);
+} catch {
+  applySiteTheme("theme-morte", false);
+}
+
 $("themeSelect").onchange = (e) => {
-  document.body.className = e.target.value;
+  applySiteTheme(e.target.value, true);
 };
 
 $("campaignFilterInput").oninput = (e) => {

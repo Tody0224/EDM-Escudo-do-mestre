@@ -127,17 +127,66 @@ body.theme-medo .brand-logo-img {
   gap: 6px;
 }
 
+.sidebar-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px 2px 2px;
+  margin-left: -2px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+}
+
+.sidebar-section-toggle:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-elevated);
+  border-color: transparent;
+}
+
+.sidebar-toggle-caret {
+  display: inline-block;
+  font-size: 10px;
+  line-height: 1;
+  transition: transform 0.16s ease;
+}
+
+.is-section-collapsed .sidebar-toggle-caret {
+  transform: rotate(-90deg);
+}
+
+.sidebar-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.campaign-manage-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
 .sidebar-kicker {
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--text-muted);
+  color: inherit;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
-.sidebar-top-actions {
+.sidebar-top-actions,
+.scenes-header-actions {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -240,11 +289,23 @@ body.theme-medo .brand-logo-img {
   background: var(--surface);
 }
 
+.sidebar-scenes-section.is-section-collapsed {
+  flex: 0 0 auto;
+}
+
+.sidebar-scenes-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .scenes-header {
   padding: 9px 12px 6px;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -254,9 +315,9 @@ body.theme-medo .brand-logo-img {
 }
 
 .scenes-header-title {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .sidebar-count-text {
@@ -505,13 +566,6 @@ button.icon-btn {
   background: var(--surface);
   border-radius: 5px;
   min-width: 0;
-}
-
-.sync-pill {
-  font-size: 11px;
-  color: var(--text-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 
 /* =========================================================================
@@ -1479,17 +1533,20 @@ main > * {
 
 .campaign-invite-strip {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
+  gap: 4px 6px;
+  padding: 5px 8px;
   border-radius: 6px;
   background: var(--surface-alt);
   border: 1px solid var(--border);
+  min-width: 0;
 }
 
 .invite-label {
   font-size: 11px;
   color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .invite-code-pill {
@@ -1497,6 +1554,14 @@ main > * {
   letter-spacing: 0.06em;
   color: var(--primary);
   margin-right: auto;
+  min-width: 0;
+}
+
+.invite-strip-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .player-join-inline-box {
