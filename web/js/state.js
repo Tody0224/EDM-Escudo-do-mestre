@@ -164,9 +164,10 @@ const state = {
   boardDrawColor: "#f59e0b",
   boardDrawWidth: 4,
   boardDrawOpacity: 1,
-  boardFogAction: "reveal",
+  boardFogAction: "cover",
   boardFogTool: "brush",
   boardFogSize: 10,
+  boardActivePresentation: null,
 
   boardDice: { attribute: 6, skill: 6, target: 0 },
   boardRoll: null,

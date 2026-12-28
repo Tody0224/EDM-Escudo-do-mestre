@@ -7,6 +7,7 @@ import {
   fetchCampaignBoardAssets,
   fetchCampaignBoardPings,
   fetchCampaignBoardRolls,
+  fetchCampaignLiveState,
   fetchGameScenePayload,
   fetchSceneMedia,
   getBoardBinaryImage,
@@ -21,6 +22,7 @@ import {
   storeCampaignSound,
   storeSceneVideo,
   unlinkAgentFromCampaign,
+  updateCampaignLiveState,
 } from './db/repository.ts';
 import {
   createUserWithPassword,
@@ -92,6 +94,8 @@ export interface ApiDependencies {
   fetchCampaignBoardRolls: (rawCampaignId: string, rawSince: unknown, user: DbUser) => Promise<ApiResult>;
   createCampaignBoardPing: (rawCampaignId: string, body: unknown, user: DbUser) => Promise<ApiResult>;
   fetchCampaignBoardPings: (rawCampaignId: string, rawSince: unknown, user: DbUser) => Promise<ApiResult>;
+  fetchCampaignLiveState: (rawCampaignId: string, user: DbUser) => Promise<ApiResult>;
+  updateCampaignLiveState: (rawCampaignId: string, body: unknown, user: DbUser) => Promise<ApiResult>;
   fetchGameScenePayload: (rawSceneId: string, user: DbUser) => Promise<ApiResult>;
   fetchSceneMedia: (rawMediaId: string, user: DbUser) => Promise<ApiResult>;
   fetchBoardSceneAssets: (rawSceneId: string, user: DbUser) => Promise<ApiResult>;
@@ -141,6 +145,8 @@ const DEFAULT_DEPS: ApiDependencies = {
   fetchCampaignBoardRolls,
   createCampaignBoardPing,
   fetchCampaignBoardPings,
+  fetchCampaignLiveState,
+  updateCampaignLiveState,
   fetchGameScenePayload,
   fetchSceneMedia,
   fetchBoardSceneAssets,
@@ -570,6 +576,17 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
   router.get(
     '/campaigns/:id/pings',
     wrap((req) => deps.fetchCampaignBoardPings(String(req.params.id), req.query.since, req.dbUser!)),
+  );
+
+  router.get(
+    '/campaigns/:id/live_state',
+    wrap((req) => deps.fetchCampaignLiveState(String(req.params.id), req.dbUser!)),
+  );
+
+  router.post(
+    '/campaigns/:id/live_state',
+    requireJsonBody,
+    wrap((req) => deps.updateCampaignLiveState(String(req.params.id), req.body, req.dbUser!)),
   );
 
   router.get(

@@ -39,7 +39,6 @@
     hoveredMarkerId: null,
     pinnedMarkerId: null,
     drawerOpen: false,
-    soundDrawerOpen: false,
     sheetDrawerOpen: false,
     activeSheetAgentId: null,
     activeOrdemAttr: "",
@@ -53,6 +52,8 @@
     activeDiceRoll: null,
     activeVideo: null,
     activeVideoId: null,
+    activePresentationKey: "",
+    activePresentationMediaId: null,
     videoNeedsGesture: false,
     videoPlaybackBlocked: false,
     soundPlayers: new Map(),
@@ -69,7 +70,6 @@
   let presentationSeq = 0;
   let diceTimer = null;
   let rollPollTimer = null;
-  let pingPollTimer = null;
   let pollInFlight = false;
   let refreshTimer = null;
 
@@ -281,11 +281,26 @@
     ctx.strokeStyle = "rgba(6, 9, 14, 1)";
     const pts = op.points.map(([x, y]) => [(x / 100) * w, (y / 100) * h]);
     if (op.shape === "rect" && pts.length >= 2) {
-      ctx.fillRect(Math.min(pts[0][0], pts[1][0]), Math.min(pts[0][1], pts[1][1]), Math.abs(pts[1][0] - pts[0][0]), Math.abs(pts[1][1] - pts[0][1]));
+      const p0 = pts[0];
+      const p1 = pts[pts.length - 1];
+      ctx.fillRect(Math.min(p0[0], p1[0]), Math.min(p0[1], p1[1]), Math.abs(p1[0] - p0[0]), Math.abs(p1[1] - p0[1]));
     } else if (op.shape === "circle" && pts.length >= 2) {
+      const p0 = pts[0];
+      const p1 = pts[pts.length - 1];
       ctx.beginPath();
-      ctx.ellipse((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2, Math.abs(pts[1][0] - pts[0][0]) / 2, Math.abs(pts[1][1] - pts[0][1]) / 2, 0, 0, Math.PI * 2);
+      ctx.ellipse((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, Math.abs(p1[0] - p0[0]) / 2, Math.abs(p1[1] - p0[1]) / 2, 0, 0, Math.PI * 2);
       ctx.fill();
+    } else if (op.shape === "line" && pts.length >= 2) {
+      const p0 = pts[0];
+      const p1 = pts[pts.length - 1];
+      const r = Math.max(8, (Number(op.size) || 10) * 0.01 * Math.min(w, h));
+      ctx.lineWidth = r * 2;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(p0[0], p0[1]);
+      ctx.lineTo(p1[0], p1[1]);
+      ctx.stroke();
     } else {
       const r = Math.max(8, (Number(op.size) || 10) * 0.01 * Math.min(w, h));
       ctx.lineWidth = r * 2;
@@ -298,6 +313,28 @@
     ctx.restore();
   }
 
+  function syncJogoFogObjectVisibility(fogState, width = 960, height = 540) {
+    const stage = document.getElementById("boardMapStage");
+    if (!stage || !game.scene) return;
+    const elements = stage.querySelectorAll('[data-board-kind="prop"], [data-board-kind="marker"], [data-board-kind="token"]');
+    if (!fogState?.enabled || typeof isPointCoveredBySceneFog !== "function") {
+      elements.forEach((el) => el.classList.remove("is-fog-hidden"));
+      return;
+    }
+    for (const el of elements) {
+      const kind = el.getAttribute("data-board-kind");
+      if (kind === "token" && el.classList.contains("is-mine")) {
+        el.classList.remove("is-fog-hidden");
+        continue;
+      }
+      const x = parseFloat(el.style.left);
+      const y = parseFloat(el.style.top);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      const covered = isPointCoveredBySceneFog(x, y, fogState, game.board_tokens, game.scene, width, height);
+      el.classList.toggle("is-fog-hidden", covered);
+    }
+  }
+
   function renderFogCanvas() {
     const canvas = document.getElementById("boardFogCanvas");
     const layer = document.getElementById("boardFogLayer");
@@ -305,6 +342,7 @@
     const fog = getFogState();
     if (!fog.enabled) {
       canvas.hidden = true;
+      syncJogoFogObjectVisibility(fog, 960, 540);
       return;
     }
     const rect = layer.getBoundingClientRect();
@@ -369,7 +407,8 @@
       }
       ctx.restore();
     }
-    canvas.style.opacity = game.isOwner ? "0.88" : "0.98";
+    canvas.style.opacity = "0.99";
+    syncJogoFogObjectVisibility(fog, w, h);
   }
 
   function renderPingsHtml() {
@@ -883,12 +922,23 @@
     if (ground) ground.style.setProperty("--board-grid-size", `${gridPx}px`);
     const gridEl = document.getElementById("boardStageGrid");
     if (gridEl && Number(game.scene?.grid_enabled) === 1) {
-      const cols = Math.ceil(sw / gridPx);
-      const rows = Math.ceil(sh / gridPx);
-      const paths = [];
-      for (let i = 0; i <= cols; i++) paths.push(`M${(i * gridPx).toFixed(1)},0V${sh}`);
-      for (let j = 0; j <= rows; j++) paths.push(`M0,${(j * gridPx).toFixed(1)}H${sw}`);
-      gridEl.innerHTML = `<svg width="${sw}" height="${sh}" viewBox="0 0 ${sw} ${sh}" style="display:block;width:100%;height:100%;"><path d="${paths.join("")}" stroke="rgba(255,255,255,0.22)" stroke-width="1" fill="none"/></svg>`;
+      if (typeof computeAdaptiveBoardGridMetrics === "function") {
+        const m = computeAdaptiveBoardGridMetrics(sw, sh, gridPx, Boolean(game.diorama), game.dioramaTilt);
+        const verticals = m.verticalLines.map((line) =>
+          `<line x1="${line.x}" y1="0" x2="${line.x}" y2="${m.height}" stroke-width="${line.major ? m.majorStrokeWidth : m.strokeWidth}"${line.major ? ' class="is-major"' : ""} />`
+        ).join("");
+        const horizontals = m.horizontalLines.map((line) =>
+          `<line x1="0" y1="${line.y}" x2="${m.width}" y2="${line.y}" stroke-width="${line.major ? m.majorStrokeWidth : m.strokeWidth}"${line.major ? ' class="is-major"' : ""} />`
+        ).join("");
+        gridEl.innerHTML = `<svg id="boardStageGridSvg" class="board-stage-grid-svg" viewBox="0 0 ${m.width} ${m.height}" preserveAspectRatio="none" aria-hidden="true">${verticals}${horizontals}</svg>`;
+      } else {
+        const cols = Math.ceil(sw / gridPx);
+        const rows = Math.ceil(sh / gridPx);
+        const paths = [];
+        for (let i = 0; i <= cols; i++) paths.push(`M${(i * gridPx).toFixed(1)},0V${sh}`);
+        for (let j = 0; j <= rows; j++) paths.push(`M0,${(j * gridPx).toFixed(1)}H${sw}`);
+        gridEl.innerHTML = `<svg class="board-stage-grid-svg" viewBox="0 0 ${sw} ${sh}" preserveAspectRatio="none"><path d="${paths.join("")}" stroke="rgba(255,255,255,0.22)" stroke-width="1" fill="none"/></svg>`;
+      }
       gridEl.hidden = false;
     } else if (gridEl) {
       gridEl.hidden = true;
@@ -907,6 +957,8 @@
   function clearPresentation() {
     game.activeVideo = null;
     game.activeVideoId = null;
+    game.activePresentationKey = "";
+    game.activePresentationMediaId = null;
     game.videoNeedsGesture = false;
     game.videoPlaybackBlocked = false;
     document.getElementById("boardPresentation")?.remove();
@@ -959,16 +1011,221 @@
     btn.textContent = blocked ? "Reproduzir vídeo" : "Ativar som";
   }
 
+  function applyRemoteSounds(soundsList) {
+    if (!Array.isArray(soundsList)) return;
+    const incomingIds = new Set();
+    for (const item of soundsList) {
+      const id = Number(item?.id);
+      if (!Number.isSafeInteger(id) || id <= 0) continue;
+      incomingIds.add(id);
+      const wantPlaying = Boolean(item.playing);
+      const wantLoop = item.loop !== undefined ? Boolean(item.loop) : true;
+      const rawVol = Number(item.volume);
+      const wantVol = Number.isFinite(rawVol) ? Math.max(0, Math.min(1, rawVol)) : 0.85;
+      let entry = game.soundPlayers.get(id);
+      if (!entry) {
+        if (!wantPlaying) continue;
+        const audio = new Audio(authMediaUrl(`/api/campaign_sounds/${id}/audio`));
+        audio.preload = "auto";
+        entry = { id, audio, playing: false, loop: wantLoop, volume: wantVol, pendingPlay: false };
+        audio.addEventListener("ended", () => {
+          if (!audio.loop) entry.playing = false;
+        });
+        game.soundPlayers.set(id, entry);
+      }
+      entry.loop = wantLoop;
+      entry.volume = wantVol;
+      entry.audio.loop = wantLoop;
+      entry.audio.volume = wantVol;
+      if (wantPlaying) {
+        entry.playing = true;
+        if (entry.audio.paused) {
+          const promise = entry.audio.play();
+          if (promise && typeof promise.catch === "function") {
+            promise.catch(() => {
+              entry.pendingPlay = true;
+            });
+          }
+        } else {
+          entry.pendingPlay = false;
+        }
+      } else {
+        entry.playing = false;
+        entry.pendingPlay = false;
+        if (!entry.audio.paused) entry.audio.pause();
+      }
+    }
+    for (const [id, entry] of game.soundPlayers.entries()) {
+      if (incomingIds.has(id)) continue;
+      try {
+        entry.audio.pause();
+        entry.audio.src = "";
+      } catch {}
+      game.soundPlayers.delete(id);
+    }
+  }
+
+  function retryPendingSoundPlayers() {
+    for (const entry of game.soundPlayers.values()) {
+      if (entry.playing && entry.pendingPlay && entry.audio.paused) {
+        entry.pendingPlay = false;
+        const promise = entry.audio.play();
+        if (promise && typeof promise.catch === "function") {
+          promise.catch(() => {
+            entry.pendingPlay = true;
+          });
+        }
+      }
+    }
+  }
+
+  document.addEventListener("pointerdown", retryPendingSoundPlayers, { passive: true });
+  document.addEventListener("keydown", retryPendingSoundPlayers, { passive: true });
+
+  function applyBoardDioramaVisuals(dioramaMode, yaw, tilt) {
+    const nextMode = Boolean(dioramaMode);
+    const nextYaw = yaw !== undefined ? (((Math.round(Number(yaw) || 0) % 360) + 360) % 360) : game.dioramaYaw;
+    const nextTilt = tilt !== undefined ? Math.max(24, Math.min(72, Math.round(Number(tilt) || 54))) : game.dioramaTilt;
+    const modeChanged = game.diorama !== nextMode;
+    const changed = modeChanged || game.dioramaYaw !== nextYaw || game.dioramaTilt !== nextTilt;
+    game.diorama = nextMode;
+    game.dioramaYaw = nextYaw;
+    game.dioramaTilt = nextTilt;
+    if (!changed) return;
+    if (modeChanged || !document.getElementById("boardMapStage")) {
+      renderBoard();
+      return;
+    }
+    const ground = document.getElementById("boardMapGround");
+    const stage = document.getElementById("boardMapStage");
+    if (ground) {
+      ground.style.setProperty("--board-diorama-tilt", `${nextTilt}deg`);
+      ground.style.setProperty("--board-diorama-yaw", `${nextYaw}deg`);
+    }
+    if (stage) {
+      stage.style.setProperty("--board-diorama-tilt", `${nextTilt}deg`);
+      stage.style.setProperty("--board-diorama-yaw", `${nextYaw}deg`);
+      stage.style.setProperty("--board-standee-pitch", `${-nextTilt}deg`);
+      stage.style.setProperty("--board-standee-yaw", `${-nextYaw}deg`);
+      if (typeof computeBoardElementZIndex === "function") {
+        stage.querySelectorAll("[data-token-id]").forEach((el) => {
+          const tid = Number(el.getAttribute("data-token-id"));
+          const t = game.board_tokens.find((tok) => tok.id === tid);
+          if (t) el.style.zIndex = String(computeBoardElementZIndex("character", nextMode, t.x, t.y, nextYaw, false, false));
+        });
+        stage.querySelectorAll("[data-marker-id]").forEach((el) => {
+          const mid = Number(el.getAttribute("data-marker-id"));
+          const m = game.board_markers.find((mk) => mk.id === mid);
+          if (m) el.style.zIndex = String(computeBoardElementZIndex("character", nextMode, m.x, m.y, nextYaw, false, true));
+        });
+        stage.querySelectorAll("[data-prop-id]").forEach((el) => {
+          const pid = Number(el.getAttribute("data-prop-id"));
+          const p = game.board_props.find((pr) => pr.id === pid);
+          if (p) el.style.zIndex = String(computeBoardElementZIndex(p.layer || "prop", nextMode, p.x, p.y, nextYaw, false, false));
+        });
+      }
+    }
+    fitStage();
+  }
+
+  async function presentRemoteMedia(mediaId, fitMode = "contain", onAck = null) {
+    const id = Number(mediaId);
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    const normFit = fitMode === "cover" ? "cover" : "contain";
+    const key = `${id}:${normFit}`;
+    const existingOverlay = document.getElementById("boardPresentation");
+    if (existingOverlay && game.activePresentationMediaId === id) {
+      existingOverlay.className = `board-presentation${normFit === "cover" ? " is-cover" : ""}`;
+      game.activePresentationKey = key;
+      if (typeof onAck === "function") onAck();
+      return;
+    }
+    if (existingOverlay && game.activePresentationKey === key) {
+      if (typeof onAck === "function") onAck();
+      return;
+    }
+    const seq = ++presentationSeq;
+    try {
+      const media = await api(`/api/scene_media/${id}`);
+      if (seq !== presentationSeq) return;
+      clearPresentation();
+      const overlay = document.createElement("div");
+      overlay.id = "boardPresentation";
+      overlay.className = `board-presentation${normFit === "cover" ? " is-cover" : ""}`;
+      const el = document.createElement(media.kind === "video" ? "video" : "img");
+      el.src = authMediaUrl(media.video_url || media.data_url || `/api/scene_media/${media.id}/file`);
+      game.activePresentationKey = key;
+      game.activePresentationMediaId = id;
+      if (media.kind === "video") {
+        game.activeVideo = el;
+        game.activeVideoId = media.id;
+        el.playsInline = true;
+        el.addEventListener("ended", () => { if (!el.loop) clearPresentation(); });
+        el.addEventListener("play", publishVideoState);
+        el.addEventListener("pause", publishVideoState);
+        el.addEventListener("volumechange", publishVideoState);
+      } else {
+        el.alt = media.title || "Imagem de impacto";
+      }
+      overlay.appendChild(el);
+      document.body.appendChild(overlay);
+      if (typeof onAck === "function") onAck();
+      if (media.kind === "video") {
+        publishVideoState();
+        try { await el.play(); }
+        catch (err) {
+          if (err.name === "NotAllowedError") {
+            el.muted = true;
+            try { await el.play(); showVideoUnlock(el, false); }
+            catch { showVideoUnlock(el, true); }
+          }
+        }
+      }
+    } catch (err) {
+      if (typeof onAck === "function") onAck(err.message || "Não foi possível exibir a mídia.");
+      else showToast(err.message || "Não foi possível exibir a mídia.", "error");
+    }
+  }
+
+  function applyLiveState(live) {
+    if (!live || typeof live !== "object") return;
+    if (live.sceneId && game.scene && Number(live.sceneId) !== Number(game.scene.id)) {
+      sceneId = Number(live.sceneId);
+      window.history.replaceState(null, "", `/jogo/${sceneId}`);
+      clearPresentation();
+      loadSceneData().catch(() => {});
+      return;
+    }
+    applyBoardDioramaVisuals(live.dioramaMode, live.dioramaYaw, live.dioramaTilt);
+    const nextRuler = live.ruler && live.ruler.active && live.ruler.start && live.ruler.current
+      && (!live.ruler.sceneId || !game.scene || Number(live.ruler.sceneId) === game.scene.id)
+      ? { start: live.ruler.start, current: live.ruler.current }
+      : null;
+    if (JSON.stringify(game.syncedRuler) !== JSON.stringify(nextRuler)) {
+      game.syncedRuler = nextRuler;
+      renderRulerOverlay();
+    }
+    if (live.presentation && live.presentation.mediaId) {
+      presentRemoteMedia(live.presentation.mediaId, live.presentation.fitMode || "contain");
+    } else if (game.activePresentationKey || document.getElementById("boardPresentation")) {
+      clearPresentation();
+    }
+    if (Array.isArray(live.sounds)) {
+      applyRemoteSounds(live.sounds);
+    }
+  }
+
   async function handlePresentationMessage(msg) {
     if (!game.campaign || msg.campaignId !== game.campaign.id) return;
     const ack = (error = "", errorCode = "") => syncChannel?.postMessage({
       type: "presentation-ack", requestId: msg.requestId, error, errorCode,
     });
     if (msg.action === "diorama-sync") {
-      game.diorama = Boolean(msg.dioramaMode);
-      if (msg.yaw !== undefined) game.dioramaYaw = Number(msg.yaw) || 0;
-      if (msg.tilt !== undefined) game.dioramaTilt = Number(msg.tilt) || 54;
-      renderBoard();
+      applyBoardDioramaVisuals(msg.dioramaMode, msg.yaw, msg.tilt);
+      return;
+    }
+    if (msg.action === "sound-sync") {
+      applyRemoteSounds(msg.sounds || []);
       return;
     }
     if (msg.action === "grid-sync") {
@@ -1051,45 +1308,7 @@
       return;
     }
     if (msg.action === "media") {
-      const seq = ++presentationSeq;
-      try {
-        const media = await api(`/api/scene_media/${msg.mediaId}`);
-        if (seq !== presentationSeq) return;
-        clearPresentation();
-        const overlay = document.createElement("div");
-        overlay.id = "boardPresentation";
-        overlay.className = "board-presentation";
-        const el = document.createElement(media.kind === "video" ? "video" : "img");
-        el.src = authMediaUrl(media.video_url || media.data_url || `/api/scene_media/${media.id}/file`);
-        if (media.kind === "video") {
-          game.activeVideo = el;
-          game.activeVideoId = media.id;
-          el.playsInline = true;
-          el.addEventListener("ended", () => { if (!el.loop) clearPresentation(); });
-          el.addEventListener("play", publishVideoState);
-          el.addEventListener("pause", publishVideoState);
-          el.addEventListener("volumechange", publishVideoState);
-        } else {
-          el.alt = media.title || "Imagem de impacto";
-        }
-        overlay.appendChild(el);
-        document.body.appendChild(overlay);
-        ack();
-        if (media.kind === "video") {
-          publishVideoState();
-          try { await el.play(); }
-          catch (err) {
-            if (err.name === "NotAllowedError") {
-              el.muted = true;
-              try { await el.play(); showVideoUnlock(el, false); }
-              catch { showVideoUnlock(el, true); }
-            }
-          }
-        }
-      } catch (err) {
-        ack(err.message || "Não foi possível exibir a mídia.");
-        showToast(err.message || "Não foi possível exibir a mídia.", "error");
-      }
+      await presentRemoteMedia(msg.mediaId, msg.fitMode || "contain", ack);
     }
   }
 
@@ -1109,7 +1328,6 @@
     ];
 
     const prevSheetScroll = document.getElementById("jogoSheetScroll")?.scrollTop || 0;
-    const prevSoundScroll = document.querySelector(".jogo-sound-list")?.scrollTop || 0;
     root.className = `jogo-shell ${game.hudHidden ? "jogo-hud-hidden" : ""}`;
     root.innerHTML = `
       <div class="jogo-scene-pill">
@@ -1131,16 +1349,24 @@
               const img = getTokenImage(t);
               const mine = canDragToken(t);
               const initials = String(entity.name || "?").split(/\s+/).slice(0, 2).map((p) => p[0] || "").join("").toUpperCase();
+              const zIndex = typeof computeBoardElementZIndex === "function"
+                ? computeBoardElementZIndex("character", game.diorama, t.x, t.y, yaw, false, false)
+                : (t.entity_type === "agent" ? 420 : 410);
               return `
-                <button type="button" class="board-token ${mine ? "is-mine" : ""} ${t.entity_type === "npc" ? "is-npc" : "is-agent"}" data-token-id="${t.id}" style="left:${t.x}%;top:${t.y}%;z-index:${t.entity_type === "agent" ? 420 : 410};">
+                <button type="button" class="board-token ${mine ? "is-mine" : ""} ${t.entity_type === "npc" ? "is-npc" : "is-agent"}" data-board-kind="token" data-entity-type="${esc(t.entity_type)}" data-token-id="${t.id}" style="left:${t.x}%;top:${t.y}%;z-index:${zIndex};">
                   <div class="board-standee-visual">${img ? `<img src="${esc(img)}" alt="" draggable="false" style="object-position:${esc(t.image_position || "center")};" />` : `<span>${esc(initials)}</span>`}</div>
                   <small>${esc(entity.name)}</small>
                 </button>`;
             }).join("")}
-            ${game.board_props.map((p) => `
-              <div class="board-prop" style="left:${p.x}%;top:${p.y}%;--prop-scale:${Number(p.scale) || 1};z-index:260;">
+            ${game.board_props.map((p) => {
+              const zIndex = typeof computeBoardElementZIndex === "function"
+                ? computeBoardElementZIndex(p.layer || "prop", game.diorama, p.x, p.y, yaw, false, false)
+                : 260;
+              return `
+              <div class="board-prop" data-board-kind="prop" data-prop-id="${p.id}" style="left:${p.x}%;top:${p.y}%;--prop-scale:${Number(p.scale) || 1};z-index:${zIndex};">
                 <div class="board-standee-visual"><img src="${esc(authMediaUrl(`/api/board_props/${p.id}/image`))}" alt="" draggable="false" /></div>
-              </div>`).join("")}
+              </div>`;
+            }).join("")}
             <div id="boardDrawingsLayer" class="board-drawings-layer" aria-hidden="true">
               <svg id="jogoDrawingsSvg" class="board-drawings-svg" viewBox="0 0 100 100" preserveAspectRatio="none">${getDrawings().map(renderDrawingSvg).join("")}</svg>
             </div>
@@ -1149,8 +1375,11 @@
               const d = getMarkerDetails(m);
               if (!d) return "";
               const title = m.label || d.title;
+              const zIndex = typeof computeBoardElementZIndex === "function"
+                ? computeBoardElementZIndex("character", game.diorama, m.x, m.y, yaw, false, true)
+                : 650;
               return `
-                <button type="button" class="board-marker marker-${esc(m.target_type)}" data-marker-id="${m.id}" style="left:${m.x}%;top:${m.y}%;z-index:650;" aria-label="${esc(title)}">
+                <button type="button" class="board-marker marker-${esc(m.target_type)}" data-board-kind="marker" data-marker-id="${m.id}" style="left:${m.x}%;top:${m.y}%;z-index:${zIndex};" aria-label="${esc(title)}">
                   <span>${m.target_type === "scene" ? "↗" : m.target_type === "poi" ? "⌖" : "✦"}</span>
                   <small>${esc(title)}</small>
                 </button>`;
@@ -1221,23 +1450,6 @@
             </div>
           </div>` : ""}
 
-        ${game.soundDrawerOpen ? `
-          <div class="jogo-drawer">
-            <div class="jogo-drawer-head">
-              <strong>Sons da Mesa</strong>
-              <button type="button" id="jogoCloseSoundBtn" aria-label="Fechar">×</button>
-            </div>
-            <div class="jogo-sound-list">
-              ${game.campaign_sounds.length === 0
-                ? `<small style="color:#94a3b8;">Nenhum áudio cadastrado.</small>`
-                : game.campaign_sounds.map((s) => `
-                  <div class="jogo-sound-row">
-                    <span>${esc(s.title)}</span>
-                    <button type="button" data-toggle-sound="${s.id}">${game.soundPlayers.get(s.id) && !game.soundPlayers.get(s.id).paused ? "Pausar" : "Tocar"}</button>
-                  </div>`).join("")}
-            </div>
-          </div>` : ""}
-
         <div class="jogo-bar">
           <button type="button" id="jogoZoomOutBtn" title="Diminuir zoom">−</button>
           <span id="jogoZoomLabel" style="font-size:11.5px;min-width:38px;text-align:center;">${Math.round(game.zoom * 100)}%</span>
@@ -1247,7 +1459,6 @@
           <button type="button" id="jogoPingBtn" class="${game.pingActive ? "active" : ""}">Ping</button>
           <button type="button" id="jogoSheetBtn" class="${game.sheetDrawerOpen ? "active" : ""}">Ficha</button>
           <button type="button" id="jogoDrawerBtn" class="${game.drawerOpen ? "active" : ""}">Personagem & Dados</button>
-          <button type="button" id="jogoSoundBtn" class="${game.soundDrawerOpen ? "active" : ""}">Som</button>
           <button type="button" id="jogoHideHudBtn" title="Atalho H">Ocultar</button>
         </div>
       </div>
@@ -1258,8 +1469,6 @@
     bindBoardEvents();
     const sheetScrollEl = document.getElementById("jogoSheetScroll");
     if (sheetScrollEl && prevSheetScroll > 0) sheetScrollEl.scrollTop = prevSheetScroll;
-    const soundScrollEl = document.querySelector(".jogo-sound-list");
-    if (soundScrollEl && prevSoundScroll > 0) soundScrollEl.scrollTop = prevSoundScroll;
     if (game.activeDiceRoll) mountDiceCanvasAnimation(true);
     const img = document.getElementById("boardMapImage");
     if (img) img.onload = () => fitStage(true);
@@ -1302,16 +1511,9 @@
     });
     document.getElementById("jogoDrawerBtn")?.addEventListener("click", () => {
       game.drawerOpen = !game.drawerOpen;
-      if (game.drawerOpen) game.soundDrawerOpen = false;
-      renderBoard();
-    });
-    document.getElementById("jogoSoundBtn")?.addEventListener("click", () => {
-      game.soundDrawerOpen = !game.soundDrawerOpen;
-      if (game.soundDrawerOpen) game.drawerOpen = false;
       renderBoard();
     });
     document.getElementById("jogoCloseDrawerBtn")?.addEventListener("click", () => { game.drawerOpen = false; renderBoard(); });
-    document.getElementById("jogoCloseSoundBtn")?.addEventListener("click", () => { game.soundDrawerOpen = false; renderBoard(); });
     document.getElementById("jogoHideHudBtn")?.addEventListener("click", () => { game.hudHidden = true; renderBoard(); });
     document.getElementById("jogoShowHudBtn")?.addEventListener("click", () => { game.hudHidden = false; renderBoard(); });
 
@@ -1376,21 +1578,6 @@
       btn.addEventListener("click", () => setDiceColor(btn.dataset.diceColor));
     });
     document.getElementById("jogoCustomDiceColor")?.addEventListener("change", (e) => setDiceColor(e.target.value));
-
-    document.querySelectorAll("[data-toggle-sound]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const id = Number(btn.dataset.toggleSound);
-        let audio = game.soundPlayers.get(id);
-        if (!audio) {
-          audio = new Audio(authMediaUrl(`/api/campaign_sounds/${id}/audio`));
-          audio.loop = true;
-          game.soundPlayers.set(id, audio);
-        }
-        if (audio.paused) audio.play().catch(() => showToast("Clique novamente para liberar o áudio.", "warning"));
-        else audio.pause();
-        renderBoard();
-      });
-    });
 
     document.querySelectorAll("[data-marker-id]").forEach((btn) => {
       const mid = Number(btn.dataset.markerId);
@@ -1544,9 +1731,10 @@
     try {
       const rQuery = game.rollCursor === undefined ? "" : `?since=${encodeURIComponent(String(game.rollCursor))}`;
       const pQuery = game.pingCursor === undefined ? "" : `?since=${encodeURIComponent(String(game.pingCursor))}`;
-      const [rRes, pRes] = await Promise.all([
+      const [rRes, pRes, liveRes] = await Promise.all([
         api(`/api/campaigns/${game.campaign.id}/rolls${rQuery}`),
         api(`/api/campaigns/${game.campaign.id}/pings${pQuery}`),
+        api(`/api/campaigns/${game.campaign.id}/live_state`),
       ]);
       if (typeof rRes?.latestId === "number") game.rollCursor = rRes.latestId;
       if (Array.isArray(rRes?.rolls)) {
@@ -1562,6 +1750,9 @@
           if (p.sceneId && game.scene && Number(p.sceneId) !== game.scene.id) continue;
           showPing({ ...p, id: `srvp_${p.id}` }, { broadcast: false, persist: false });
         }
+      }
+      if (liveRes) {
+        applyLiveState(liveRes);
       }
     } catch {}
     finally { pollInFlight = false; }
@@ -1591,7 +1782,8 @@
     game.needsCenter = true;
     document.title = `${game.scene.title} · Transmissão`;
     renderBoard();
-    if (!rollPollTimer) rollPollTimer = window.setInterval(pollRemoteUpdates, 1800);
+    if (payload.live_state) applyLiveState(payload.live_state);
+    if (!rollPollTimer) rollPollTimer = window.setInterval(pollRemoteUpdates, 1500);
     syncChannel?.postMessage({ type: "presentation-state-query", campaignId: game.campaign.id });
     if (game.activeVideo) publishVideoState();
   }

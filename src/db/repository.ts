@@ -29,6 +29,7 @@ import {
 } from './schema.ts';
 import type { DbUser, PortalRole } from './users.ts';
 import {
+  createDefaultCampaignLiveState,
   extractInviteCode,
   getAgentDataSystem,
   HttpError,
@@ -41,6 +42,7 @@ import {
   normalizeBoardPingPayload,
   normalizeBoardRollPayload,
   normalizeBoolean,
+  normalizeCampaignLiveStatePatch,
   normalizeCampaignSystem,
   normalizeCombatParticipantsJson,
   normalizeCombatStatus,
@@ -63,6 +65,7 @@ import {
   normalizeSceneMedia,
   normalizeTokenLightJson,
   validSoundSignature,
+  type CampaignLiveState,
   validVideoSignature,
   VIDEO_CHUNK_BYTES,
 } from '../validation.ts';
@@ -1397,6 +1400,70 @@ export async function fetchCampaignBoardPings(
   }
 }
 
+const ephemeralLiveStateByCampaign = new Map<number, CampaignLiveState>();
+
+function getOrCreateCampaignLiveState(campaignId: number, fallbackSceneId: number | null = null): CampaignLiveState {
+  const existing = ephemeralLiveStateByCampaign.get(campaignId);
+  if (existing) return existing;
+  const fresh = createDefaultCampaignLiveState(campaignId, fallbackSceneId);
+  ephemeralLiveStateByCampaign.set(campaignId, fresh);
+  return fresh;
+}
+
+export async function fetchCampaignLiveState(
+  rawCampaignId: string,
+  user: DbUser,
+) {
+  try {
+    const campaignId = normalizeId(rawCampaignId, 'Campanha');
+    await getCampaignAccess(campaignId, user);
+    return { status: 200, data: getOrCreateCampaignLiveState(campaignId) };
+  } catch (error) {
+    wrapDbError('fetchCampaignLiveState', error);
+  }
+}
+
+export async function updateCampaignLiveState(
+  rawCampaignId: string,
+  body: unknown,
+  user: DbUser,
+) {
+  try {
+    const campaignId = normalizeId(rawCampaignId, 'Campanha');
+    await requireCampaignOwner(campaignId, user);
+    const current = getOrCreateCampaignLiveState(campaignId);
+    const next = normalizeCampaignLiveStatePatch(current, body);
+    if (next.sceneId !== null) {
+      const [sc] = await db.select({ id: scenes.id, campaignId: scenes.campaignId }).from(scenes).where(eq(scenes.id, next.sceneId)).limit(1);
+      if (!sc || sc.campaignId !== campaignId) {
+        throw new HttpError(400, 'A cena selecionada não pertence a esta campanha.');
+      }
+    }
+    if (next.presentation !== null) {
+      const [media] = await db
+        .select({ id: sceneMedia.id, sceneId: sceneMedia.sceneId })
+        .from(sceneMedia)
+        .where(eq(sceneMedia.id, next.presentation.mediaId))
+        .limit(1);
+      if (!media) {
+        throw new HttpError(404, 'Mídia não encontrada.');
+      }
+      const [sc] = await db
+        .select({ campaignId: scenes.campaignId })
+        .from(scenes)
+        .where(eq(scenes.id, media.sceneId))
+        .limit(1);
+      if (!sc || sc.campaignId !== campaignId) {
+        throw new HttpError(400, 'A mídia não pertence a esta campanha.');
+      }
+    }
+    ephemeralLiveStateByCampaign.set(campaignId, next);
+    return { status: 200, data: next };
+  } catch (error) {
+    wrapDbError('updateCampaignLiveState', error);
+  }
+}
+
 export async function fetchGameScenePayload(rawSceneId: string, user: DbUser) {
   try {
     const sceneId = normalizeId(rawSceneId, 'Cena');
@@ -1581,6 +1648,7 @@ export async function fetchGameScenePayload(rawSceneId: string, user: DbUser) {
           video_size: m.videoSize,
         })),
         campaign_sounds: soundRows,
+        live_state: getOrCreateCampaignLiveState(campaign.id, sceneId),
       },
     };
   } catch (error) {

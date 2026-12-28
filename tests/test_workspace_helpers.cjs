@@ -75,7 +75,12 @@ const {
   BOARD_DICE_COLOR_PRESETS,
   normalizeHexDiceColor,
   buildDiceColorPalette,
-  computeDiceThrowPhysics
+  computeDiceThrowPhysics,
+  pointToSegmentDistance2D,
+  doesPointHitDrawingShape,
+  eraseDrawingsAtPoint,
+  isPointInsideFogOp,
+  isPointCoveredBySceneFog
 } = loadWorkspaceHelpers();
 
 test("computeBoardRulerMetrics calculates grid squares, meters, midpoint, and pt-BR label", () => {
@@ -1022,6 +1027,86 @@ test("dice color presets, contrast palette, throw physics, and payload metadata"
   assert.equal(payload.userId, 9);
   assert.equal(payload.seed, 55);
 });
+
+test("eraser hits midpoints and perimeters of lines, arrows, rects, circles, and freehand strokes", () => {
+  const shapes = [
+    { id: "line1", kind: "line", width: 4, points: [[10, 20], [90, 20]] },
+    { id: "arrow1", kind: "arrow", width: 4, points: [[15, 40], [75, 40]] },
+    { id: "rect1", kind: "rect", width: 4, points: [[20, 50], [60, 80]] },
+    { id: "circle1", kind: "circle", width: 4, points: [[65, 50], [95, 80]] },
+    { id: "free1", kind: "freehand", width: 4, points: [[5, 88], [25, 92], [45, 90]] }
+  ];
+
+  // Clicking midpoint of line should hit & erase line1
+  assert.equal(doesPointHitDrawingShape(shapes[0], [50, 20.5]), true);
+  assert.equal(doesPointHitDrawingShape(shapes[0], [50, 32]), false);
+  // Clicking midpoint of arrow shaft hits arrow1
+  assert.equal(doesPointHitDrawingShape(shapes[1], [45, 40]), true);
+  // Clicking top/right border of rect hits rect1, empty center far from border does not
+  assert.equal(doesPointHitDrawingShape(shapes[2], [40, 50]), true);
+  assert.equal(doesPointHitDrawingShape(shapes[2], [60, 65]), true);
+  assert.equal(doesPointHitDrawingShape(shapes[2], [40, 65]), false);
+  // Clicking right edge of circle perimeter hits circle1, center does not
+  assert.equal(doesPointHitDrawingShape(shapes[3], [95, 65]), true);
+  assert.equal(doesPointHitDrawingShape(shapes[3], [80, 65]), false);
+  // Clicking midpoint between freehand vertices hits free1
+  assert.equal(doesPointHitDrawingShape(shapes[4], [15, 90]), true);
+
+  const afterEraseLine = eraseDrawingsAtPoint(shapes, [50, 20]);
+  assert.deepEqual(afterEraseLine.map((s) => s.id), ["arrow1", "rect1", "circle1", "free1"]);
+  const afterEraseRect = eraseDrawingsAtPoint(afterEraseLine, [40, 50]);
+  assert.deepEqual(afterEraseRect.map((s) => s.id), ["arrow1", "circle1", "free1"]);
+});
+
+test("fog visibility hides objects under covered shapes/lines and reveals inside revealed areas or lantern beams", () => {
+  const scene = { grid_size: 48, grid_meters: 1 };
+  const fogState = {
+    enabled: true,
+    baseMode: "clear",
+    ops: [
+      { id: "f1", action: "cover", shape: "rect", size: 10, points: [[10, 10], [80, 80]] },
+      { id: "f2", action: "reveal", shape: "circle", size: 10, points: [[15, 15], [35, 35]] },
+      { id: "f3", action: "cover", shape: "line", size: 12, points: [[20, 90], [60, 90]] }
+    ]
+  };
+  assert.equal(isPointInsideFogOp(45, 45, fogState.ops[0], 960, 540), true);
+  assert.equal(isPointInsideFogOp(40, 90, fogState.ops[2], 960, 540), true);
+
+  // Inside covered rect & outside reveal circle => hidden
+  assert.equal(isPointCoveredBySceneFog(60, 60, fogState, scene, [], 960, 540), true);
+  // Inside reveal circle => visible
+  assert.equal(isPointCoveredBySceneFog(25, 25, fogState, scene, [], 960, 540), false);
+  // Outside all fog => visible
+  assert.equal(isPointCoveredBySceneFog(92, 50, fogState, scene, [], 960, 540), false);
+  // On covered fog line => hidden
+  assert.equal(isPointCoveredBySceneFog(40, 90, fogState, scene, [], 960, 540), true);
+
+  // Token with radius lantern reveals point inside covered rect
+  const radiusTokens = [
+    {
+      id: 1,
+      x: 55,
+      y: 60,
+      is_hidden: 0,
+      light_json: JSON.stringify({ enabled: true, mode: "radius", rangeMeters: 5 })
+    }
+  ];
+  assert.equal(isPointCoveredBySceneFog(60, 60, fogState, scene, radiusTokens, 960, 540), false);
+
+  // Cone lantern pointing right (0 deg) reveals east point (65, 60) but not west point (40, 60)
+  const coneTokens = [
+    {
+      id: 2,
+      x: 55,
+      y: 60,
+      is_hidden: 0,
+      light_json: JSON.stringify({ enabled: true, mode: "cone", rangeMeters: 6, angleDeg: 60, directionDeg: 0 })
+    }
+  ];
+  assert.equal(isPointCoveredBySceneFog(65, 60, fogState, scene, coneTokens, 960, 540), false);
+  assert.equal(isPointCoveredBySceneFog(40, 60, fogState, scene, coneTokens, 960, 540), true);
+});
+
 
 
 

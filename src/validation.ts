@@ -654,7 +654,7 @@ export function getAgentDataSystem(dataJson: unknown, fallbackCampaignSystem?: s
 }
 
 const VALID_DRAWING_KINDS = new Set(['freehand', 'line', 'arrow', 'rect', 'circle']);
-const VALID_FOG_SHAPES = new Set(['brush', 'rect', 'circle']);
+const VALID_FOG_SHAPES = new Set(['brush', 'line', 'rect', 'circle']);
 const VALID_FOG_ACTIONS = new Set(['reveal', 'cover']);
 
 function clampPercentCoord(val: unknown): number {
@@ -784,3 +784,133 @@ export function normalizeBoardPingPayload(raw: unknown, fallbackColor = '#38bdf8
   const color = normalizeDiceColor(raw.color, fallbackColor);
   return { x, y, sceneId, color };
 }
+
+export interface CampaignLiveSoundState {
+  id: number;
+  playing: boolean;
+  loop: boolean;
+  volume: number;
+}
+
+export interface CampaignLivePresentationState {
+  mediaId: number;
+  fitMode: 'contain' | 'cover';
+  updatedAt: number;
+}
+
+export interface CampaignLiveRulerState {
+  sceneId: number | null;
+  active: boolean;
+  start: { xPct: number; yPct: number } | null;
+  current: { xPct: number; yPct: number } | null;
+}
+
+export interface CampaignLiveState {
+  campaignId: number;
+  sceneId: number | null;
+  dioramaMode: boolean;
+  dioramaYaw: number;
+  dioramaTilt: number;
+  presentation: CampaignLivePresentationState | null;
+  ruler: CampaignLiveRulerState | null;
+  sounds: CampaignLiveSoundState[];
+  updatedAt: number;
+}
+
+export function createDefaultCampaignLiveState(campaignId: number, sceneId: number | null = null): CampaignLiveState {
+  return {
+    campaignId,
+    sceneId,
+    dioramaMode: false,
+    dioramaYaw: 0,
+    dioramaTilt: 54,
+    presentation: null,
+    ruler: null,
+    sounds: [],
+    updatedAt: Date.now(),
+  };
+}
+
+export function normalizeCampaignLiveStatePatch(
+  current: CampaignLiveState,
+  raw: unknown,
+): CampaignLiveState {
+  if (!isPlainObject(raw)) {
+    throw new HttpError(400, 'Estado ao vivo da campanha inválido.');
+  }
+  const next: CampaignLiveState = {
+    ...current,
+    sounds: current.sounds.map((s) => ({ ...s })),
+    presentation: current.presentation ? { ...current.presentation } : null,
+    ruler: current.ruler ? { ...current.ruler } : null,
+    updatedAt: Date.now(),
+  };
+
+  if ('sceneId' in raw) {
+    next.sceneId = raw.sceneId === null || raw.sceneId === '' ? null : normalizeId(raw.sceneId, 'Cena');
+  }
+  if ('dioramaMode' in raw) {
+    next.dioramaMode = Boolean(raw.dioramaMode);
+  }
+  if ('dioramaYaw' in raw || 'yaw' in raw) {
+    const yawNum = Number('dioramaYaw' in raw ? raw.dioramaYaw : raw.yaw);
+    if (Number.isFinite(yawNum)) {
+      next.dioramaYaw = ((Math.round(yawNum) % 360) + 360) % 360;
+    }
+  }
+  if ('dioramaTilt' in raw || 'tilt' in raw) {
+    const tiltNum = Number('dioramaTilt' in raw ? raw.dioramaTilt : raw.tilt);
+    if (Number.isFinite(tiltNum)) {
+      next.dioramaTilt = Math.max(24, Math.min(72, Math.round(tiltNum)));
+    }
+  }
+  if ('presentation' in raw) {
+    if (raw.presentation === null) {
+      next.presentation = null;
+    } else if (isPlainObject(raw.presentation)) {
+      const mediaId = normalizeId(raw.presentation.mediaId, 'Mídia');
+      const fitMode = raw.presentation.fitMode === 'cover' ? 'cover' : 'contain';
+      next.presentation = { mediaId, fitMode, updatedAt: Date.now() };
+    } else {
+      throw new HttpError(400, 'Apresentação de mídia inválida.');
+    }
+  }
+  if ('ruler' in raw) {
+    if (raw.ruler === null) {
+      next.ruler = null;
+    } else if (isPlainObject(raw.ruler) && raw.ruler.active && isPlainObject(raw.ruler.start) && isPlainObject(raw.ruler.current)) {
+      next.ruler = {
+        sceneId: raw.ruler.sceneId !== undefined && raw.ruler.sceneId !== null ? normalizeId(raw.ruler.sceneId, 'Cena') : next.sceneId,
+        active: true,
+        start: { xPct: clampPercentCoord(raw.ruler.start.xPct), yPct: clampPercentCoord(raw.ruler.start.yPct) },
+        current: { xPct: clampPercentCoord(raw.ruler.current.xPct), yPct: clampPercentCoord(raw.ruler.current.yPct) },
+      };
+    } else {
+      next.ruler = null;
+    }
+  }
+  if ('sounds' in raw) {
+    if (!Array.isArray(raw.sounds)) {
+      throw new HttpError(400, 'Lista de sons ao vivo inválida.');
+    }
+    const cleanSounds: CampaignLiveSoundState[] = [];
+    const seen = new Set<number>();
+    for (const item of raw.sounds.slice(0, 64)) {
+      if (!isPlainObject(item)) continue;
+      const id = Number(item.id);
+      if (!Number.isSafeInteger(id) || id <= 0 || seen.has(id)) continue;
+      seen.add(id);
+      const volNum = Number(item.volume);
+      const volume = Number.isFinite(volNum) ? Math.round(Math.max(0, Math.min(1, volNum)) * 100) / 100 : 1;
+      cleanSounds.push({
+        id,
+        playing: Boolean(item.playing),
+        loop: Boolean(item.loop),
+        volume,
+      });
+    }
+    next.sounds = cleanSounds;
+  }
+  return next;
+}
+

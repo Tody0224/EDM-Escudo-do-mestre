@@ -1956,8 +1956,10 @@ body.theme-medo .board-context-menu .board-context-layer-btn.active {
 
 .board-presentation {
   position: fixed;
-  z-index: 1000;
+  z-index: 2500;
   inset: 0;
+  width: 100vw;
+  height: 100dvh;
   display: grid;
   place-items: center;
   color: #fff;
@@ -1969,6 +1971,11 @@ body.theme-medo .board-context-menu .board-context-layer-btn.active {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+.board-presentation.is-cover img,
+.board-presentation.is-cover video {
+  object-fit: cover;
 }
 
 .board-presentation button {
@@ -5115,11 +5122,81 @@ body.theme-medo .board-assets-tab-count {
   place-items: center;
 }
 
+.board-impact-dropzone {
+  position: relative;
+  margin-bottom: 10px;
+  border: 1.5px dashed rgba(148, 163, 184, 0.38);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.55);
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.board-impact-dropzone:hover,
+.board-impact-dropzone.is-dragover {
+  border-color: var(--primary, #38bdf8);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.board-impact-dropzone input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.board-impact-file-trigger {
+  display: grid;
+  gap: 3px;
+  padding: 12px 10px;
+  text-align: center;
+  cursor: pointer;
+  pointer-events: none;
+}
+
+.board-impact-file-trigger strong {
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+
+.board-impact-file-trigger small {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.board-impact-fit-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.board-impact-fit-row .board-tool-chip {
+  padding: 7px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
 .board-impact-row {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 6px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+
+.board-impact-row.is-presenting {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.board-impact-row button.active {
+  border-color: var(--primary, #38bdf8);
+  background: rgba(56, 189, 248, 0.22);
+  color: #fff;
 }
 
 .board-impact-thumb {
@@ -5214,9 +5291,19 @@ body.theme-medo .board-assets-tab-count {
 .board-drawings-layer.is-interactive { pointer-events: auto; cursor: crosshair; z-index: 980; }
 .board-drawings-svg { width: 100%; height: 100%; display: block; }
 
-.board-fog-layer { z-index: 560; }
+.board-fog-layer { z-index: 920; }
 .board-fog-layer.is-interactive { pointer-events: auto; cursor: crosshair; z-index: 990; }
 .board-fog-canvas { width: 100%; height: 100%; display: block; }
+
+.is-fog-hidden {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.is-fog-dimmed {
+  opacity: 0.44;
+}
 
 .board-pings-layer { z-index: 1280; overflow: visible; }
 
@@ -5272,6 +5359,55 @@ body.theme-medo .board-assets-tab-count {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   margin-bottom: 10px;
+}
+
+.board-tool-chip-grid.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.board-fog-paint-swatches {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.board-fog-swatch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.board-fog-swatch.is-active {
+  border-color: var(--primary, #38bdf8);
+  background: rgba(56, 189, 248, 0.16);
+  color: #fff;
+}
+
+.board-fog-swatch-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.board-fog-swatch-dot.is-cover {
+  background: #06090e;
+  border: 2px solid #94a3b8;
+}
+
+.board-fog-swatch-dot.is-reveal {
+  background: radial-gradient(circle, #fef08a 25%, #38bdf8 100%);
+  border: 2px solid rgba(255, 255, 255, 0.72);
 }
 
 .board-tool-chip {

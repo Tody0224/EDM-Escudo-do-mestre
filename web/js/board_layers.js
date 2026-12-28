@@ -5,6 +5,34 @@ let boardFogDraft = null;
 let boardPingPollTimer = null;
 let boardPingPollInFlight = false;
 const boardSeenPingIds = new Set();
+const boardDrawUndoByScene = new Map();
+const boardFogUndoByScene = new Map();
+
+function cloneLayerJson(val) {
+  try {
+    return JSON.parse(JSON.stringify(val));
+  } catch {
+    return val;
+  }
+}
+
+function pushBoardDrawUndo(sceneId, drawingsList) {
+  const key = Number(sceneId);
+  if (!key) return;
+  const stack = boardDrawUndoByScene.get(key) || [];
+  stack.push(cloneLayerJson(Array.isArray(drawingsList) ? drawingsList : []));
+  if (stack.length > 40) stack.shift();
+  boardDrawUndoByScene.set(key, stack);
+}
+
+function pushBoardFogUndo(sceneId, fogState) {
+  const key = Number(sceneId);
+  if (!key) return;
+  const stack = boardFogUndoByScene.get(key) || [];
+  stack.push(cloneLayerJson(fogState || { enabled: false, baseMode: "clear", ops: [] }));
+  if (stack.length > 40) stack.shift();
+  boardFogUndoByScene.set(key, stack);
+}
 
 function getActiveBoardSceneObj(sceneId = state.boardSceneId) {
   return (state.scenes || []).find((s) => s.id === Number(sceneId)) || null;
@@ -163,6 +191,17 @@ function drawFogOpOnCanvas(ctx, width, height, op) {
     ctx.beginPath();
     ctx.ellipse((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, Math.abs(p1[0] - p0[0]) / 2, Math.abs(p1[1] - p0[1]) / 2, 0, 0, Math.PI * 2);
     ctx.fill();
+  } else if (op.shape === "line" && pts.length >= 2) {
+    const p0 = pts[0];
+    const p1 = pts[pts.length - 1];
+    const radiusPx = Math.max(8, (Number(op.size) || 10) * 0.01 * Math.min(width, height));
+    ctx.lineWidth = radiusPx * 2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(p0[0], p0[1]);
+    ctx.lineTo(p1[0], p1[1]);
+    ctx.stroke();
   } else {
     const radiusPx = Math.max(8, (Number(op.size) || 10) * 0.01 * Math.min(width, height));
     ctx.lineWidth = radiusPx * 2;
@@ -236,14 +275,54 @@ function drawTokenLanternCutouts(ctx, width, height, scene) {
   }
 }
 
+function syncBoardFogObjectVisibility(scene, fogState, width = 960, height = 540) {
+  const stage = typeof document !== "undefined" ? document.getElementById?.("boardMapStage") : null;
+  if (!stage || !scene) return;
+  const playerView = boardIsPlayerOrGameView();
+  const effectiveFog = boardFogDraft && fogState?.enabled
+    ? { ...fogState, ops: [...(fogState.ops || []), boardFogDraft] }
+    : boardFogDraft
+      ? { enabled: true, baseMode: "clear", ops: [boardFogDraft] }
+      : fogState;
+  const tokens = (state.board_tokens || []).filter((t) => t.scene_id === scene.id);
+  const elements = stage.querySelectorAll?.('[data-board-kind="prop"], [data-board-kind="marker"], [data-board-kind="token"]') || [];
+
+  for (const el of elements) {
+    if (!effectiveFog || !effectiveFog.enabled) {
+      el.classList?.remove("is-fog-hidden", "is-fog-dimmed");
+      continue;
+    }
+    const kind = el.dataset?.boardKind;
+    const entityType = el.dataset?.entityType;
+    const isMine = el.classList?.contains("is-mine");
+    if (kind === "token" && entityType === "agent" && isMine) {
+      el.classList?.remove("is-fog-hidden", "is-fog-dimmed");
+      continue;
+    }
+    const xPct = Number.parseFloat(el.style?.left);
+    const yPct = Number.parseFloat(el.style?.top);
+    if (!Number.isFinite(xPct) || !Number.isFinite(yPct)) {
+      el.classList?.remove("is-fog-hidden", "is-fog-dimmed");
+      continue;
+    }
+    const covered = typeof isPointCoveredBySceneFog === "function"
+      ? isPointCoveredBySceneFog(xPct, yPct, effectiveFog, scene, tokens, width, height)
+      : false;
+    el.classList?.toggle("is-fog-hidden", Boolean(playerView && covered));
+    el.classList?.toggle("is-fog-dimmed", Boolean(!playerView && covered));
+  }
+}
+
 function renderBoardFogCanvas(scene = getActiveBoardSceneObj()) {
   const canvas = document.getElementById("boardFogCanvas");
   const layer = document.getElementById("boardFogLayer");
   if (!canvas || !layer || !scene) return;
   const fog = getSceneFogState(scene);
-  if (!fog.enabled) {
+  const hasDraft = Boolean(boardFogDraft);
+  if (!fog.enabled && !hasDraft) {
     canvas.hidden = true;
     layer.classList.remove("is-enabled");
+    syncBoardFogObjectVisibility(scene, fog, 960, 540);
     return;
   }
   const rect = layer.getBoundingClientRect?.() || { width: 960, height: 540 };
@@ -260,12 +339,14 @@ function renderBoardFogCanvas(scene = getActiveBoardSceneObj()) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
 
-  if (fog.baseMode === "covered") {
+  if (fog.enabled && fog.baseMode === "covered") {
     ctx.fillStyle = "rgba(6, 9, 14, 1)";
     ctx.fillRect(0, 0, width, height);
   }
-  for (const op of fog.ops) {
-    drawFogOpOnCanvas(ctx, width, height, op);
+  if (fog.enabled) {
+    for (const op of fog.ops) {
+      drawFogOpOnCanvas(ctx, width, height, op);
+    }
   }
   if (boardFogDraft) {
     drawFogOpOnCanvas(ctx, width, height, boardFogDraft);
@@ -274,7 +355,8 @@ function renderBoardFogCanvas(scene = getActiveBoardSceneObj()) {
   drawTokenLanternCutouts(ctx, width, height, scene);
 
   // Opacidade visual: translúcida para Mestre, opaca para Jogador / Modo jogo
-  canvas.style.opacity = boardIsPlayerOrGameView() ? "0.97" : "0.52";
+  canvas.style.opacity = boardIsPlayerOrGameView() ? "0.99" : "0.52";
+  syncBoardFogObjectVisibility(scene, fog, width, height);
 }
 
 function getStagePercentCoordsFromEvent(event, refEl) {
@@ -335,9 +417,10 @@ function renderBoardDrawPanel(scene) {
           </label>
         </div>
         <div class="board-tool-action-row">
-          <button type="button" class="icon-btn" onclick="undoBoardDrawing(${scene.id})" ${count ? "" : "disabled"}>↶ Desfazer</button>
+          <button type="button" class="icon-btn" onclick="undoBoardDrawing(${scene.id})" ${count || (boardDrawUndoByScene.get(scene.id)?.length || 0) ? "" : "disabled"} title="Ctrl+Z">↶ Desfazer</button>
           <button type="button" class="icon-btn danger" onclick="clearBoardDrawings(${scene.id})" ${count ? "" : "disabled"}>Limpar (${count})</button>
         </div>
+        <p class="board-muted" style="margin-top:6px;">Use <strong>Apagar</strong> em linhas, setas ou formas e <strong>Ctrl+Z</strong> para desfazer.</p>
       </section>
     </section>
   `;
@@ -347,41 +430,42 @@ function renderBoardFogPanel(scene) {
   const active = state.boardToolbarTab === "fog";
   const fog = getSceneFogState(scene);
   const tool = state.boardFogTool || "brush";
-  const action = state.boardFogAction || "reveal";
+  const action = state.boardFogAction || "cover";
   const size = Number(state.boardFogSize) || 10;
+  const canUndo = fog.ops.length > 0 || (boardFogUndoByScene.get(scene.id)?.length || 0) > 0;
+  const hasFog = Boolean(fog.enabled && (fog.baseMode === "covered" || fog.ops.length > 0));
+  const fogShapes = [
+    { id: "brush", label: "Pincel", icon: "●" },
+    { id: "line", label: "Linha", icon: "╱" },
+    { id: "rect", label: "Retâng.", icon: "▭" },
+    { id: "circle", label: "Círculo", icon: "◯" }
+  ];
   return `
     <section class="board-floating-card board-toolbar-popover board-fog-card" data-board-toolbar-panel="fog" ${active ? "" : "hidden"}>
       <section class="board-tool-section">
-        <h3>Névoa de guerra (Fog)</h3>
-        ${!fog.enabled ? `
-          <p class="board-muted">Escolha como iniciar a névoa nesta cena. Você vê translúcido; jogadores veem tudo oculto sob a névoa.</p>
-          <div class="board-tool-action-row">
-            <button type="button" class="primary icon-btn" onclick="enableBoardFog(${scene.id}, 'covered')">Cobrir tudo</button>
-            <button type="button" class="icon-btn" onclick="enableBoardFog(${scene.id}, 'clear')">Revelar tudo</button>
-          </div>
-        ` : `
-          <div class="board-fog-mode-row" role="group" aria-label="Ação da névoa">
-            <button type="button" class="board-tool-chip ${action === "reveal" ? "active" : ""}" onclick="setBoardFogAction('reveal')">☀ Revelar</button>
-            <button type="button" class="board-tool-chip ${action === "cover" ? "active" : ""}" onclick="setBoardFogAction('cover')">■ Cobrir</button>
-          </div>
-          <div class="board-tool-chip-grid three" role="group" aria-label="Formato do pincel de névoa">
-            <button type="button" class="board-tool-chip ${tool === "brush" ? "active" : ""}" onclick="setBoardFogTool('brush')"><span>●</span><small>Pincel</small></button>
-            <button type="button" class="board-tool-chip ${tool === "rect" ? "active" : ""}" onclick="setBoardFogTool('rect')"><span>▭</span><small>Retâng.</small></button>
-            <button type="button" class="board-tool-chip ${tool === "circle" ? "active" : ""}" onclick="setBoardFogTool('circle')"><span>◯</span><small>Círculo</small></button>
-          </div>
-          <label class="board-fog-size-label">Tamanho do pincel <span id="boardFogSizeLabel">${size}%</span>
-            <input type="range" min="3" max="30" step="1" value="${size}" oninput="setBoardFogSize(this.value)" />
-          </label>
-          <div class="board-tool-action-row">
-            <button type="button" class="icon-btn" onclick="fillBoardFog(${scene.id}, 'covered')">Cobrir tudo</button>
-            <button type="button" class="icon-btn" onclick="fillBoardFog(${scene.id}, 'clear')">Revelar tudo</button>
-          </div>
-          <div class="board-tool-action-row">
-            <button type="button" class="icon-btn" onclick="undoBoardFog(${scene.id})" ${fog.ops.length ? "" : "disabled"}>↶ Desfazer</button>
-            <button type="button" class="icon-btn danger" onclick="disableBoardFog(${scene.id})">Desativar névoa</button>
-          </div>
-          <p class="board-muted" style="margin-top:6px;">Dica: clique com o botão direito em um personagem para configurar a <strong>Lanterna</strong> que recorta esta névoa.</p>
-        `}
+        <h3>Névoa de guerra</h3>
+        <div class="board-fog-paint-swatches" role="group" aria-label="Pincéis de névoa">
+          <button type="button" class="board-fog-swatch ${action === "cover" ? "is-active" : ""}" onclick="setBoardFogAction('cover')">
+            <span class="board-fog-swatch-dot is-cover" aria-hidden="true"></span>
+            <span>Pintar névoa</span>
+          </button>
+          <button type="button" class="board-fog-swatch ${action === "reveal" ? "is-active" : ""}" onclick="setBoardFogAction('reveal')">
+            <span class="board-fog-swatch-dot is-reveal" aria-hidden="true"></span>
+            <span>Revelar área</span>
+          </button>
+        </div>
+        <div class="board-tool-chip-grid four" role="group" aria-label="Formas do pincel de névoa">
+          ${fogShapes.map((s) => `<button type="button" class="board-tool-chip ${tool === s.id ? "active" : ""}" onclick="setBoardFogTool('${s.id}')" title="${esc(s.label)}"><span>${s.icon}</span><small>${esc(s.label)}</small></button>`).join("")}
+        </div>
+        <label class="board-fog-size-label">Espessura (pincel / linha) <span id="boardFogSizeLabel">${size}%</span>
+          <input type="range" min="3" max="30" step="1" value="${size}" oninput="setBoardFogSize(this.value)" />
+        </label>
+        <div class="board-tool-action-row">
+          <button type="button" class="icon-btn" onclick="undoBoardFog(${scene.id})" ${canUndo ? "" : "disabled"} title="Ctrl+Z">↶ Desfazer</button>
+          <button type="button" class="icon-btn" onclick="fillBoardFog(${scene.id}, 'covered')">Cobrir tudo</button>
+          <button type="button" class="icon-btn danger" onclick="disableBoardFog(${scene.id})" ${hasFog ? "" : "disabled"}>Limpar</button>
+        </div>
+        <p class="board-muted" style="margin-top:6px;">Objetos e marcadores sob a névoa ficam ocultos aos jogadores, exceto sob a <strong>Lanterna</strong> dos personagens.</p>
       </section>
     </section>
   `;
@@ -427,21 +511,34 @@ async function persistSceneDrawings(sceneId, drawings) {
 async function undoBoardDrawing(sceneId) {
   const scene = getActiveBoardSceneObj(sceneId);
   if (!scene) return;
-  const list = getSceneDrawingsList(scene);
-  if (!list.length) return;
-  list.pop();
-  await persistSceneDrawings(sceneId, list);
+  const stack = boardDrawUndoByScene.get(Number(sceneId)) || [];
+  let nextList = null;
+  if (stack.length) {
+    nextList = stack.pop();
+  } else {
+    const list = getSceneDrawingsList(scene);
+    if (!list.length) return;
+    list.pop();
+    nextList = list;
+  }
+  await persistSceneDrawings(sceneId, nextList);
   renderBoardWorkspace();
 }
 
 async function clearBoardDrawings(sceneId) {
+  const scene = getActiveBoardSceneObj(sceneId);
+  const current = getSceneDrawingsList(scene);
+  if (current.length) pushBoardDrawUndo(sceneId, current);
   await persistSceneDrawings(sceneId, []);
   renderBoardWorkspace();
   notifyUser?.("Desenhos da cena limpos.", "info");
 }
 
 function eraseDrawingNearPoint(drawings, pt) {
-  const threshold = 4.5;
+  if (typeof eraseDrawingsAtPoint === "function") {
+    return eraseDrawingsAtPoint(drawings, pt, 3.4);
+  }
+  const threshold = 4.2;
   return drawings.filter((shape) => {
     const pts = shape.points || [];
     return !pts.some(([px, py]) => Math.hypot(px - pt[0], py - pt[1]) <= threshold);
@@ -460,14 +557,41 @@ function startBoardDrawInteraction(event, sceneId) {
 
   const tool = state.boardDrawTool || "freehand";
   if (tool === "eraser") {
-    const current = getSceneDrawingsList(scene);
-    const next = eraseDrawingNearPoint(current, startPt);
-    if (next.length !== current.length) {
-      persistSceneDrawings(sceneId, next);
-    }
+    const beforeSnapshot = getSceneDrawingsList(scene);
+    let working = beforeSnapshot;
+    let erasedAny = false;
+    const applyEraseAt = (pt) => {
+      const next = eraseDrawingNearPoint(working, pt);
+      if (next.length !== working.length) {
+        working = next;
+        erasedAny = true;
+        scene.drawings_json = JSON.stringify(working);
+        refreshBoardDrawingsDom(scene);
+      }
+    };
+    applyEraseAt(startPt);
+    const onMoveErase = (moveEvent) => {
+      const pt = getStagePercentCoordsFromEvent(moveEvent, layer);
+      if (pt) applyEraseAt(pt);
+    };
+    const onUpErase = () => {
+      window.removeEventListener("pointermove", onMoveErase);
+      window.removeEventListener("pointerup", onUpErase);
+      window.removeEventListener("pointercancel", onUpErase);
+      if (erasedAny) {
+        pushBoardDrawUndo(sceneId, beforeSnapshot);
+        persistSceneDrawings(sceneId, working).then(() => {
+          if (state.viewMode === "board") renderBoardWorkspace();
+        });
+      }
+    };
+    window.addEventListener("pointermove", onMoveErase);
+    window.addEventListener("pointerup", onUpErase);
+    window.addEventListener("pointercancel", onUpErase);
     return;
   }
 
+  const beforeSnapshot = getSceneDrawingsList(scene);
   boardDrawDraft = {
     id: `d_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
     kind: tool,
@@ -501,8 +625,11 @@ function startBoardDrawInteraction(event, sceneId) {
     const finished = boardDrawDraft;
     boardDrawDraft = null;
     if (finished.points.length >= 2 || finished.kind === "freehand") {
-      const next = [...getSceneDrawingsList(scene), finished];
-      persistSceneDrawings(sceneId, next);
+      pushBoardDrawUndo(sceneId, beforeSnapshot);
+      const next = [...beforeSnapshot, finished];
+      persistSceneDrawings(sceneId, next).then(() => {
+        if (state.viewMode === "board") renderBoardWorkspace();
+      });
     } else {
       refreshBoardDrawingsDom(scene);
     }
@@ -514,12 +641,14 @@ function startBoardDrawInteraction(event, sceneId) {
 
 function setBoardFogTool(tool) {
   state.boardFogTool = tool;
-  renderBoardWorkspace();
+  if (typeof refreshBoardWorkspacePreservingFocus === "function") refreshBoardWorkspacePreservingFocus();
+  else renderBoardWorkspace();
 }
 
 function setBoardFogAction(action) {
   state.boardFogAction = action;
-  renderBoardWorkspace();
+  if (typeof refreshBoardWorkspacePreservingFocus === "function") refreshBoardWorkspacePreservingFocus();
+  else renderBoardWorkspace();
 }
 
 function setBoardFogSize(val) {
@@ -542,16 +671,25 @@ async function persistSceneFog(sceneId, fogState) {
 }
 
 async function enableBoardFog(sceneId, baseMode = "covered") {
+  const scene = getActiveBoardSceneObj(sceneId);
+  pushBoardFogUndo(sceneId, getSceneFogState(scene));
+  state.boardFogAction = baseMode === "covered" ? "reveal" : "cover";
   await persistSceneFog(sceneId, { enabled: true, baseMode: baseMode === "covered" ? "covered" : "clear", ops: [] });
   renderBoardWorkspace();
 }
 
 async function disableBoardFog(sceneId) {
+  const scene = getActiveBoardSceneObj(sceneId);
+  pushBoardFogUndo(sceneId, getSceneFogState(scene));
+  state.boardFogAction = "cover";
   await persistSceneFog(sceneId, { enabled: false, baseMode: "clear", ops: [] });
   renderBoardWorkspace();
 }
 
 async function fillBoardFog(sceneId, baseMode) {
+  const scene = getActiveBoardSceneObj(sceneId);
+  pushBoardFogUndo(sceneId, getSceneFogState(scene));
+  state.boardFogAction = baseMode === "covered" ? "reveal" : "cover";
   await persistSceneFog(sceneId, { enabled: true, baseMode: baseMode === "covered" ? "covered" : "clear", ops: [] });
   renderBoardWorkspace();
 }
@@ -559,10 +697,17 @@ async function fillBoardFog(sceneId, baseMode) {
 async function undoBoardFog(sceneId) {
   const scene = getActiveBoardSceneObj(sceneId);
   if (!scene) return;
-  const fog = getSceneFogState(scene);
-  if (!fog.ops.length) return;
-  fog.ops.pop();
-  await persistSceneFog(sceneId, fog);
+  const stack = boardFogUndoByScene.get(Number(sceneId)) || [];
+  let nextFog = null;
+  if (stack.length) {
+    nextFog = stack.pop();
+  } else {
+    const fog = getSceneFogState(scene);
+    if (!fog.ops.length) return;
+    fog.ops.pop();
+    nextFog = fog;
+  }
+  await persistSceneFog(sceneId, nextFog);
   renderBoardWorkspace();
 }
 
@@ -570,8 +715,8 @@ function startBoardFogInteraction(event, sceneId) {
   if (event.button !== 0 || boardIsPlayerOrGameView()) return;
   const scene = getActiveBoardSceneObj(sceneId);
   if (!scene) return;
-  const fog = getSceneFogState(scene);
-  if (!fog.enabled) return;
+  const currentFog = getSceneFogState(scene);
+  const baseFog = currentFog.enabled ? currentFog : { enabled: true, baseMode: "clear", ops: [] };
   const layer = document.getElementById("boardFogLayer");
   const startPt = getStagePercentCoordsFromEvent(event, layer);
   if (!startPt) return;
@@ -580,7 +725,7 @@ function startBoardFogInteraction(event, sceneId) {
 
   boardFogDraft = {
     id: `f_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
-    action: state.boardFogAction || "reveal",
+    action: state.boardFogAction || "cover",
     shape: state.boardFogTool || "brush",
     size: Number(state.boardFogSize) || 10,
     points: [startPt]
@@ -609,8 +754,11 @@ function startBoardFogInteraction(event, sceneId) {
     if (!boardFogDraft) return;
     const op = boardFogDraft;
     boardFogDraft = null;
-    const nextFog = { ...fog, ops: [...fog.ops, op] };
-    persistSceneFog(sceneId, nextFog);
+    pushBoardFogUndo(sceneId, currentFog);
+    const nextFog = { ...baseFog, enabled: true, ops: [...baseFog.ops, op] };
+    persistSceneFog(sceneId, nextFog).then(() => {
+      if (state.viewMode === "board") renderBoardWorkspace();
+    });
   };
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
@@ -814,4 +962,25 @@ async function saveTokenLightModal(tokenId) {
   }
 }
 
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("keydown", (event) => {
+    if (boardIsPlayerOrGameView()) return;
+    if (state.viewMode !== "board" || state.boardMode !== "map") return;
+    const isUndo = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && String(event.key || "").toLowerCase() === "z";
+    if (!isUndo) return;
+    const target = event.target;
+    if (target && (target.matches?.("input, textarea, select, [contenteditable='true']") || target.isContentEditable)) return;
+    const sceneId = state.boardSceneId;
+    if (!sceneId) return;
+    if (state.boardToolbarTab === "fog") {
+      event.preventDefault();
+      undoBoardFog(sceneId);
+    } else if (state.boardToolbarTab === "draw" || (boardDrawUndoByScene.get(Number(sceneId))?.length || 0) > 0) {
+      event.preventDefault();
+      undoBoardDrawing(sceneId);
+    }
+  });
+}
+
 startBoardPingPolling();
+

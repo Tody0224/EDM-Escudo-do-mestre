@@ -1318,6 +1318,182 @@ function buildGameRouteUrl(sceneId, origin = "") {
   return origin ? `${String(origin).replace(/\/+$/, "")}${path}` : path;
 }
 
+function pointToSegmentDistance2D(pt, a, b) {
+  const px = Number(pt?.[0]) || 0;
+  const py = Number(pt?.[1]) || 0;
+  const ax = Number(a?.[0]) || 0;
+  const ay = Number(a?.[1]) || 0;
+  const bx = Number(b?.[0]) || 0;
+  const by = Number(b?.[1]) || 0;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-9) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function doesPointHitDrawingShape(shape, pt, threshold = 3.2) {
+  if (!shape || !Array.isArray(shape.points) || !shape.points.length || !Array.isArray(pt)) {
+    return false;
+  }
+  const pts = shape.points;
+  const strokePad = Math.max(Number(threshold) || 3.2, (Number(shape.width) || 4) * 0.22 + 1.8);
+  const p0 = pts[0];
+  const pLast = pts[pts.length - 1];
+
+  if (shape.kind === "line") {
+    return pointToSegmentDistance2D(pt, p0, pLast) <= strokePad;
+  }
+  if (shape.kind === "arrow") {
+    if (pointToSegmentDistance2D(pt, p0, pLast) <= strokePad) return true;
+    const dx = pLast[0] - p0[0];
+    const dy = pLast[1] - p0[1];
+    const angle = Math.atan2(dy, dx);
+    const widthUnit = Math.max(1, Math.min(24, Number(shape.width) || 4)) * 0.14;
+    const headLen = Math.max(2.2, widthUnit * 3.4);
+    const ax1 = pLast[0] - headLen * Math.cos(angle - Math.PI / 6);
+    const ay1 = pLast[1] - headLen * Math.sin(angle - Math.PI / 6);
+    const ax2 = pLast[0] - headLen * Math.cos(angle + Math.PI / 6);
+    const ay2 = pLast[1] - headLen * Math.sin(angle + Math.PI / 6);
+    return (
+      pointToSegmentDistance2D(pt, [ax1, ay1], pLast) <= strokePad ||
+      pointToSegmentDistance2D(pt, [ax2, ay2], pLast) <= strokePad
+    );
+  }
+  if (shape.kind === "rect") {
+    const minX = Math.min(p0[0], pLast[0]);
+    const maxX = Math.max(p0[0], pLast[0]);
+    const minY = Math.min(p0[1], pLast[1]);
+    const maxY = Math.max(p0[1], pLast[1]);
+    return (
+      pointToSegmentDistance2D(pt, [minX, minY], [maxX, minY]) <= strokePad ||
+      pointToSegmentDistance2D(pt, [maxX, minY], [maxX, maxY]) <= strokePad ||
+      pointToSegmentDistance2D(pt, [maxX, maxY], [minX, maxY]) <= strokePad ||
+      pointToSegmentDistance2D(pt, [minX, maxY], [minX, minY]) <= strokePad
+    );
+  }
+  if (shape.kind === "circle") {
+    const cx = (p0[0] + pLast[0]) / 2;
+    const cy = (p0[1] + pLast[1]) / 2;
+    const rx = Math.abs(pLast[0] - p0[0]) / 2;
+    const ry = Math.abs(pLast[1] - p0[1]) / 2;
+    if (rx < 0.25 && ry < 0.25) {
+      return Math.hypot(pt[0] - cx, pt[1] - cy) <= strokePad;
+    }
+    const steps = 36;
+    let prev = [cx + rx, cy];
+    for (let i = 1; i <= steps; i++) {
+      const theta = (i / steps) * Math.PI * 2;
+      const cur = [cx + rx * Math.cos(theta), cy + ry * Math.sin(theta)];
+      if (pointToSegmentDistance2D(pt, prev, cur) <= strokePad) return true;
+      prev = cur;
+    }
+    return false;
+  }
+
+  if (pts.length === 1) {
+    return Math.hypot(pt[0] - p0[0], pt[1] - p0[1]) <= strokePad;
+  }
+  for (let i = 0; i < pts.length - 1; i++) {
+    if (pointToSegmentDistance2D(pt, pts[i], pts[i + 1]) <= strokePad) return true;
+  }
+  return false;
+}
+
+function eraseDrawingsAtPoint(drawings, pt, threshold = 3.2) {
+  if (!Array.isArray(drawings)) return [];
+  return drawings.filter((shape) => !doesPointHitDrawingShape(shape, pt, threshold));
+}
+
+function isPointInsideFogOp(xPct, yPct, op, stageWidth = 960, stageHeight = 540) {
+  if (!op || !Array.isArray(op.points) || !op.points.length) return false;
+  const w = Math.max(120, Number(stageWidth) || 960);
+  const h = Math.max(120, Number(stageHeight) || 540);
+  const pts = op.points;
+  const p0 = pts[0];
+  const pLast = pts[pts.length - 1];
+
+  if (op.shape === "rect" && pts.length >= 2) {
+    const minX = Math.min(p0[0], pLast[0]);
+    const maxX = Math.max(p0[0], pLast[0]);
+    const minY = Math.min(p0[1], pLast[1]);
+    const maxY = Math.max(p0[1], pLast[1]);
+    return xPct >= minX && xPct <= maxX && yPct >= minY && yPct <= maxY;
+  }
+  if (op.shape === "circle" && pts.length >= 2) {
+    const cx = (p0[0] + pLast[0]) / 2;
+    const cy = (p0[1] + pLast[1]) / 2;
+    const rx = Math.abs(pLast[0] - p0[0]) / 2;
+    const ry = Math.abs(pLast[1] - p0[1]) / 2;
+    if (rx <= 0.01 || ry <= 0.01) return false;
+    const norm = Math.pow((xPct - cx) / rx, 2) + Math.pow((yPct - cy) / ry, 2);
+    return norm <= 1;
+  }
+
+  const radiusPx = Math.max(8, (Number(op.size) || 10) * 0.01 * Math.min(w, h));
+  const pxPt = [(xPct / 100) * w, (yPct / 100) * h];
+  if (op.shape === "line" && pts.length >= 2) {
+    return pointToSegmentDistance2D(
+      pxPt,
+      [(p0[0] / 100) * w, (p0[1] / 100) * h],
+      [(pLast[0] / 100) * w, (pLast[1] / 100) * h]
+    ) <= radiusPx;
+  }
+  if (pts.length === 1) {
+    return Math.hypot(pxPt[0] - (p0[0] / 100) * w, pxPt[1] - (p0[1] / 100) * h) <= radiusPx;
+  }
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = [(pts[i][0] / 100) * w, (pts[i][1] / 100) * h];
+    const b = [(pts[i + 1][0] / 100) * w, (pts[i + 1][1] / 100) * h];
+    if (pointToSegmentDistance2D(pxPt, a, b) <= radiusPx) return true;
+  }
+  return false;
+}
+
+function isPointCoveredBySceneFog(xPct, yPct, fogState, scene = null, tokens = [], stageWidth = 960, stageHeight = 540) {
+  const fog = parseBoardFogState(fogState);
+  if (!fog.enabled) return false;
+  let covered = fog.baseMode === "covered";
+  const w = Math.max(120, Number(stageWidth) || 960);
+  const h = Math.max(120, Number(stageHeight) || 540);
+  for (const op of fog.ops) {
+    if (isPointInsideFogOp(xPct, yPct, op, w, h)) {
+      covered = op.action !== "reveal";
+    }
+  }
+  if (!covered) return false;
+
+  const gridStepPx = Math.max(12, Number(scene?.grid_size) || 48);
+  const gridMeters = normalizeClientGridMeters(scene?.grid_meters);
+  const px = (Number(xPct) / 100) * w;
+  const py = (Number(yPct) / 100) * h;
+
+  for (const token of (Array.isArray(tokens) ? tokens : [])) {
+    if (!token || Number(token.is_hidden) === 1) continue;
+    const cfg = parseTokenLightConfig(token.light_json);
+    if (!cfg.enabled) continue;
+    const cx = (Number(token.x) / 100) * w;
+    const cy = (Number(token.y) / 100) * h;
+    const radiusPx = computeTokenLightRadiusPx(cfg, gridStepPx, gridMeters);
+    const dist = Math.hypot(px - cx, py - cy);
+    if (cfg.mode === "cone") {
+      if (dist <= Math.max(26, radiusPx * 0.22)) return false;
+      if (dist <= radiusPx * 0.92) {
+        const ang = Math.atan2(py - cy, px - cx);
+        const dir = (cfg.directionDeg * Math.PI) / 180;
+        let diff = Math.abs(ang - dir) % (Math.PI * 2);
+        if (diff > Math.PI) diff = Math.PI * 2 - diff;
+        const halfAngle = ((cfg.angleDeg / 2) * Math.PI) / 180;
+        if (diff <= halfAngle) return false;
+      }
+    } else if (dist <= radiusPx * 0.92) {
+      return false;
+    }
+  }
+  return true;
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     computeBoardRulerMetrics,
@@ -1388,7 +1564,12 @@ if (typeof module !== "undefined" && module.exports) {
     parseBoardFogState,
     parseTokenLightConfig,
     computeTokenLightRadiusPx,
-    buildGameRouteUrl
+    buildGameRouteUrl,
+    pointToSegmentDistance2D,
+    doesPointHitDrawingShape,
+    eraseDrawingsAtPoint,
+    isPointInsideFogOp,
+    isPointCoveredBySceneFog
   };
 }
 

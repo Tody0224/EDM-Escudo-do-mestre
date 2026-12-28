@@ -246,6 +246,28 @@ function makeFakeDeps(
       status: 200,
       data: { latestId: 0, pings: [] },
     }),
+    fetchCampaignLiveState: async (campaignId) => ({
+      status: 200,
+      data: { campaignId: Number(campaignId), sceneId: 1, dioramaMode: false, dioramaYaw: 0, dioramaTilt: 54, presentation: null, ruler: null, sounds: [], updatedAt: Date.now() },
+    }),
+    updateCampaignLiveState: async (campaignId, body, user) => {
+      if (user.role === 'player') throw new HttpError(403, 'Apenas o Mestre proprietário da campanha pode realizar esta ação.');
+      const payload = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+      return {
+        status: 200,
+        data: {
+          campaignId: Number(campaignId),
+          sceneId: payload.sceneId ?? 1,
+          dioramaMode: Boolean(payload.dioramaMode),
+          dioramaYaw: Number(payload.dioramaYaw) || 0,
+          dioramaTilt: Number(payload.dioramaTilt) || 54,
+          presentation: payload.presentation ?? null,
+          ruler: payload.ruler ?? null,
+          sounds: Array.isArray(payload.sounds) ? payload.sounds : [],
+          updatedAt: Date.now(),
+        },
+      };
+    },
     fetchGameScenePayload: async (sceneId, user) => ({
       status: 200,
       data: {
@@ -254,6 +276,7 @@ function makeFakeDeps(
         campaign: { id: 1, name: 'Campanha Teste', system: 'ordem_v2' },
         scene: { id: Number(sceneId), campaign_id: 1, title: 'Cena Isolada', grid_enabled: 1, grid_size: 48, grid_meters: 1, snap_to_grid: 0, drawings_json: '[]', fog_json: '{"enabled":false,"baseMode":"clear","ops":[]}', has_map: 0, map_image_url: '' },
         scenes: [], board_tokens: [], board_props: [], board_markers: [], agents: [], npcs: [], pois: [], items: [], scene_media: [], campaign_sounds: [],
+        live_state: { campaignId: 1, sceneId: Number(sceneId), dioramaMode: false, dioramaYaw: 0, dioramaTilt: 54, presentation: null, ruler: null, sounds: [], updatedAt: Date.now() },
       },
     }),
     fetchSceneMedia: async (id) => ({
@@ -1288,8 +1311,31 @@ test('isolated /jogo routes, /api/game/scene/:id, and /api/campaigns/:id/pings w
     });
     assert.equal(getPings.status, 200);
     assert.equal((getPings.json?.pings as unknown[]).length, 1);
+
+    const fogLine = JSON.parse(normalizeBoardFogJson({
+      enabled: true,
+      baseMode: 'clear',
+      ops: [{ id: 'fl1', action: 'cover', shape: 'line', size: 10, points: [[10, 20], [80, 20]] }],
+    }));
+    assert.equal(fogLine.ops[0].shape, 'line');
+
+    const deniedLive = await request(
+      server,
+      'POST',
+      '/api/campaigns/5/live_state',
+      JSON.stringify({ dioramaMode: true }),
+      { 'Content-Type': 'application/json', Authorization: 'Bearer jogo-tok' },
+    );
+    assert.equal(deniedLive.status, 403);
+
+    const getLive = await request(server, 'GET', '/api/campaigns/5/live_state', null, {
+      Authorization: 'Bearer jogo-tok',
+    });
+    assert.equal(getLive.status, 200);
+    assert.equal(getLive.json?.campaignId, 5);
   } finally {
     server.close();
   }
 });
+
 

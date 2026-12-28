@@ -34,6 +34,52 @@ let boardDiceRollTimers = [];
 let boardRollPollTimer = null;
 let boardRollPollInFlight = false;
 const boardSeenRollIds = new Set();
+let boardLiveRemoteTimer = null;
+let boardSoundRemoteTimer = null;
+var boardSyncChannel = typeof boardSyncChannel !== "undefined"
+  ? boardSyncChannel
+  : (typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("escudo-mestre-board-sync") : null);
+
+function bindBoardSyncChannelListener() {
+  if (!boardSyncChannel || typeof boardSyncChannel.addEventListener !== "function" || boardSyncChannel.__escudoBound) {
+    return;
+  }
+  boardSyncChannel.__escudoBound = true;
+  boardSyncChannel.addEventListener("message", (event) => {
+    const data = event?.data || {};
+    if (!data || typeof data !== "object") return;
+    if (data.type === "presentation-ack") {
+      acknowledgeBoardPresentation(data);
+      return;
+    }
+    if (data.type === "presentation-video-state") {
+      updateBoardVideoPlayback(data);
+      return;
+    }
+    if (data.type === "presentation") {
+      if (state.boardGameMode || data.silent) {
+        handleBoardPresentation(data);
+      }
+      return;
+    }
+    if (data.type === "presentation-video-query" && state.boardGameMode && data.campaignId === state.activeCampaignId && boardActiveVideo) {
+      publishBoardVideoState();
+      return;
+    }
+    if (data.type === "presentation-state-query" && !state.boardGameMode && state.activeCampaignId && data.campaignId === state.activeCampaignId) {
+      publishBoardLiveState();
+      if (state.boardActivePresentation?.mediaId) {
+        sendBoardSilentSync("media", {
+          mediaId: state.boardActivePresentation.mediaId,
+          fitMode: state.boardActivePresentation.fitMode || state.boardImpactFitMode || "contain"
+        });
+      }
+      publishBoardSoundSync(true);
+    }
+  });
+}
+
+bindBoardSyncChannelListener();
 
 function boardIsPlayerView() {
   return typeof isPlayerView === "function" ? isPlayerView() : false;
@@ -1590,11 +1636,33 @@ function getBoardSoundPlayer(id) {
   return boardSoundPlayers.get(id);
 }
 
+function buildBoardSoundSyncPayload() {
+  const list = [];
+  for (const [id, player] of boardSoundPlayers.entries()) {
+    if (!state.campaign_sounds.some((sound) => sound.id === id && sound.campaign_id === state.activeCampaignId)) continue;
+    list.push({
+      id: Number(id),
+      playing: Boolean(player && !player.paused),
+      loop: Boolean(player?.loop),
+      volume: Number.isFinite(Number(player?.volume)) ? Math.round(Math.max(0, Math.min(1, Number(player.volume))) * 100) / 100 : 1
+    });
+  }
+  return list;
+}
+
+function publishBoardSoundSync(immediate = false) {
+  if (state.boardGameMode || boardIsPlayerView() || !state.activeCampaignId) return;
+  const sounds = buildBoardSoundSyncPayload();
+  sendBoardSilentSync("sound-sync", { sounds });
+  publishBoardLiveStateRemote({ sounds }, immediate);
+}
+
 async function toggleBoardSound(id) {
   try {
     const player = getBoardSoundPlayer(id);
     if (player.paused) await player.play();
     else player.pause();
+    publishBoardSoundSync(true);
   } catch (error) {
     alert(`Não foi possível reproduzir o áudio: ${error.message}`);
   }
@@ -1602,10 +1670,12 @@ async function toggleBoardSound(id) {
 
 function setBoardSoundLoop(id, enabled) {
   getBoardSoundPlayer(id).loop = enabled;
+  publishBoardSoundSync(true);
 }
 
 function setBoardSoundVolume(id, value) {
   getBoardSoundPlayer(id).volume = Math.max(0, Math.min(1, Number(value)));
+  publishBoardSoundSync(false);
 }
 
 function toggleBoardOverviewSound() {
@@ -1650,6 +1720,7 @@ async function deleteCampaignSound(id) {
       player.load();
       boardSoundPlayers.delete(id);
     }
+    publishBoardSoundSync(true);
     await loadAllData();
   } catch (error) {
     alert(`Não foi possível excluir o áudio: ${error.message}`);
@@ -2075,40 +2146,81 @@ function renderBoardAssetDock(sceneId, sceneMedia) {
   `;
 }
 
+function setBoardImpactFitMode(mode) {
+  state.boardImpactFitMode = mode === "cover" ? "cover" : "contain";
+  if (state.boardActivePresentation?.mediaId) {
+    state.boardActivePresentation.fitMode = state.boardImpactFitMode;
+    sendBoardSilentSync("media", {
+      mediaId: state.boardActivePresentation.mediaId,
+      fitMode: state.boardImpactFitMode
+    });
+    publishBoardLiveStateRemote({
+      sceneId: state.boardSceneId,
+      presentation: { ...state.boardActivePresentation }
+    }, true);
+  }
+  if (state.viewMode === "board") renderBoardWorkspace();
+}
+
+function handleBoardImpactDrop(event, sceneId) {
+  event.preventDefault();
+  event.currentTarget?.classList?.remove("is-dragover");
+  const file = event.dataTransfer?.files?.[0];
+  if (file) addBoardImpactImage(sceneId, file);
+}
+
 function renderBoardImpactImagesPanel(sceneId, sceneMedia) {
-  const imageItems = (sceneMedia || []).filter((media) => media.kind === "image");
+  const imageItems = (sceneMedia || [])
+    .filter((media) => media.kind === "image")
+    .slice()
+    .sort((a, b) => (a.layer === "overlay" ? -1 : 1) - (b.layer === "overlay" ? -1 : 1) || (b.id - a.id));
   const impactStatusText = state.boardMediaTransferStatus?.impact || state.boardPresentationStatus || "";
+  const fitMode = state.boardImpactFitMode === "cover" ? "cover" : "contain";
+  const activeId = Number(state.boardActivePresentation?.mediaId || 0);
   return `
     <section class="board-floating-card board-toolbar-popover board-impact-panel" data-board-toolbar-panel="image" ${state.boardToolbarTab !== "image" ? "hidden" : ""}>
       <section class="board-tool-section">
         <h3>Imagens de impacto</h3>
-        <label for="boardImpactImageFile">Escolher PNG, JPEG ou WebP (até ${BOARD_MAX_IMAGE_MB} MB)</label>
-        <input id="boardImpactImageFile" type="file" accept="image/png,image/jpeg,image/webp" />
-        <p class="board-muted">Exiba uma imagem em tela cheia na transmissão do Modo jogo, como nos vídeos.</p>
-        <button type="button" class="board-wide-button" onclick="addBoardImpactImage(${sceneId})">+ Salvar imagem de impacto</button>
+        <div class="board-impact-dropzone"
+          ondragover="event.preventDefault();this.classList.add('is-dragover')"
+          ondragleave="this.classList.remove('is-dragover')"
+          ondrop="handleBoardImpactDrop(event, ${sceneId})">
+          <label for="boardImpactImageFile" class="board-impact-file-trigger">
+            <strong>+ Enviar imagem do computador</strong>
+            <small>PNG, JPEG ou WebP (até ${BOARD_MAX_IMAGE_MB} MB) · clique ou arraste aqui</small>
+          </label>
+          <input id="boardImpactImageFile" type="file" accept="image/png,image/jpeg,image/webp" onchange="addBoardImpactImage(${sceneId}, this.files?.[0])" />
+        </div>
+        <div class="board-impact-fit-row" role="group" aria-label="Enquadramento no Modo jogo">
+          <button type="button" class="board-tool-chip ${fitMode === "contain" ? "active" : ""}" onclick="setBoardImpactFitMode('contain')">Ajustar inteira</button>
+          <button type="button" class="board-tool-chip ${fitMode === "cover" ? "active" : ""}" onclick="setBoardImpactFitMode('cover')">Tela cheia (preencher)</button>
+        </div>
         ${imageItems.map((media) => {
           const thumb = boardImgUrl(state.boardSceneAssets?.[sceneId]?.media_images?.[String(media.id)] || `/api/scene_media/${media.id}/file`);
+          const isPresenting = activeId === Number(media.id);
           return `
-          <div class="board-media-row board-impact-row">
+          <div class="board-media-row board-impact-row ${isPresenting ? "is-presenting" : ""}">
             <img class="board-impact-thumb" src="${esc(thumb)}" alt="" loading="lazy" />
             <span title="${esc(media.title)}">${esc(media.title)}</span>
-            <button type="button" onclick="presentSceneMedia(${media.id})">Exibir</button>
+            <button type="button" class="${isPresenting ? "active" : ""}" onclick="presentSceneMedia(${media.id})">${isPresenting ? "Exibindo" : "Exibir"}</button>
             <button type="button" class="board-media-download-btn" onclick="downloadSceneMedia(${media.id})" title="Baixar imagem" aria-label="Baixar ${esc(media.title)}">↓</button>
             <button type="button" class="danger" onclick="deleteSceneMedia(${media.id})" aria-label="Excluir ${esc(media.title)}">×</button>
           </div>
         `;
         }).join("")}
-        ${imageItems.length ? "" : `<p class="board-muted">Nenhuma imagem de impacto nesta cena.</p>`}
+        ${imageItems.length ? "" : `<p class="board-muted">Nenhuma imagem de impacto enviada nesta cena.</p>`}
         <span id="boardImpactPresentationStatus" class="board-presentation-status" role="status">${esc(impactStatusText)}</span>
-        <button type="button" class="board-wide-button" onclick="stopBoardPresentation()">Voltar ao mapa</button>
-        <button type="button" class="icon-btn board-wide-button" onclick="openBoardAssetsModal()">Abrir biblioteca de camadas e objetos</button>
+        <div class="board-tool-action-row">
+          <button type="button" class="board-wide-button" onclick="stopBoardPresentation()">Voltar ao mapa</button>
+          <button type="button" class="icon-btn" onclick="openBoardAssetsModal()">Objetos e camadas</button>
+        </div>
       </section>
     </section>`;
 }
 
-async function addBoardImpactImage(sceneId) {
+async function addBoardImpactImage(sceneId, droppedFile = null) {
   const input = $("boardImpactImageFile");
-  const file = input?.files?.[0];
+  const file = droppedFile || input?.files?.[0];
   if (!file) {
     notifyUser?.("Selecione uma imagem PNG, JPEG ou WebP.", "warning");
     return;
@@ -2143,7 +2255,7 @@ async function addBoardImpactImage(sceneId) {
       assets.media_images = { ...(assets.media_images || {}), [String(created.id)]: dataUrl };
       state.boardSceneAssets[sceneId] = assets;
       if (input) input.value = "";
-      notifyUser?.("Imagem de impacto salva na cena.", "success");
+      notifyUser?.("Imagem de impacto enviada.", "success");
       if (state.viewMode === "board") renderBoardWorkspace();
     } else {
       await loadAllData();
@@ -3180,6 +3292,9 @@ function sendBoardPresentation(action, extra = {}, { optionalReceiver = false } 
     }
   }, 4000);
   boardPresentationRequests.set(requestId, { timeout, action, optionalReceiver });
+  if (action === "scene" && extra?.sceneId) {
+    publishBoardLiveStateRemote({ sceneId: Number(extra.sceneId) }, true);
+  }
   boardSyncChannel.postMessage({
     type: "presentation",
     campaignId: state.activeCampaignId,
@@ -3202,16 +3317,46 @@ function sendBoardSilentSync(action, extra = {}) {
   });
 }
 
+function publishBoardLiveStateRemote(patch, immediate = false) {
+  if (state.boardGameMode || typeof api !== "function" || !state.activeCampaignId) return;
+  const campId = state.activeCampaignId;
+  const sendNow = () => {
+    boardLiveRemoteTimer = null;
+    try {
+      Promise.resolve(api(`/api/campaigns/${campId}/live_state`, "POST", patch)).catch(() => {});
+    } catch {
+      // Ignora em ambientes de teste sem API remota
+    }
+  };
+  if (immediate || typeof window === "undefined" || typeof window.setTimeout !== "function") {
+    if (boardLiveRemoteTimer && typeof window !== "undefined") {
+      window.clearTimeout?.(boardLiveRemoteTimer);
+      boardLiveRemoteTimer = null;
+    }
+    sendNow();
+    return;
+  }
+  if (boardLiveRemoteTimer) window.clearTimeout?.(boardLiveRemoteTimer);
+  boardLiveRemoteTimer = window.setTimeout(sendNow, 110);
+}
+
 function publishBoardDioramaSync(immediate = false) {
   if (state.boardGameMode) return;
+  const payload = {
+    dioramaMode: Boolean(state.boardDioramaMode),
+    yaw: typeof normalizeBoardYaw === "function" ? normalizeBoardYaw(state.boardDioramaYaw) : (Number(state.boardDioramaYaw) || 0),
+    tilt: typeof clampBoardTilt === "function" ? clampBoardTilt(state.boardDioramaTilt) : (Number(state.boardDioramaTilt) || 54)
+  };
   const emit = () => {
     boardDioramaSyncTimer = null;
-    sendBoardSilentSync("diorama-sync", {
-      dioramaMode: Boolean(state.boardDioramaMode),
-      yaw: typeof normalizeBoardYaw === "function" ? normalizeBoardYaw(state.boardDioramaYaw) : (Number(state.boardDioramaYaw) || 0),
-      tilt: typeof clampBoardTilt === "function" ? clampBoardTilt(state.boardDioramaTilt) : (Number(state.boardDioramaTilt) || 54)
-    });
+    sendBoardSilentSync("diorama-sync", payload);
   };
+  publishBoardLiveStateRemote({
+    sceneId: state.boardSceneId,
+    dioramaMode: payload.dioramaMode,
+    dioramaYaw: payload.yaw,
+    dioramaTilt: payload.tilt
+  }, immediate);
   if (immediate || typeof window === "undefined" || typeof window.setTimeout !== "function") {
     if (boardDioramaSyncTimer && typeof window !== "undefined") {
       window.clearTimeout?.(boardDioramaSyncTimer);
@@ -3226,16 +3371,18 @@ function publishBoardDioramaSync(immediate = false) {
 
 function publishBoardRulerSync(immediate = false) {
   if (state.boardGameMode) return;
+  const active = Boolean(state.boardRulerActive && state.boardRulerStart && state.boardRulerCurrent);
+  const rulerPayload = {
+    sceneId: state.boardSceneId,
+    active,
+    start: active ? { ...state.boardRulerStart } : null,
+    current: active ? { ...state.boardRulerCurrent } : null
+  };
   const emit = () => {
     boardRulerSyncTimer = null;
-    const active = Boolean(state.boardRulerActive && state.boardRulerStart && state.boardRulerCurrent);
-    sendBoardSilentSync("ruler-sync", {
-      sceneId: state.boardSceneId,
-      active,
-      start: active ? { ...state.boardRulerStart } : null,
-      current: active ? { ...state.boardRulerCurrent } : null
-    });
+    sendBoardSilentSync("ruler-sync", rulerPayload);
   };
+  publishBoardLiveStateRemote({ ruler: active ? rulerPayload : null }, immediate);
   if (immediate || typeof window === "undefined" || typeof window.setTimeout !== "function") {
     if (boardRulerSyncTimer && typeof window !== "undefined") {
       window.clearTimeout?.(boardRulerSyncTimer);
@@ -3596,11 +3743,25 @@ async function downloadSceneMedia(mediaId) {
 }
 
 function presentSceneMedia(mediaId) {
-  sendBoardPresentation("media", { mediaId });
+  const fitMode = state.boardImpactFitMode === "cover" ? "cover" : "contain";
+  state.boardActivePresentation = { mediaId: Number(mediaId), fitMode };
+  sendBoardPresentation("media", { mediaId: Number(mediaId), fitMode }, { optionalReceiver: true });
+  publishBoardLiveStateRemote({
+    sceneId: state.boardSceneId,
+    presentation: { mediaId: Number(mediaId), fitMode }
+  }, true);
+  if (state.viewMode === "board" && state.boardToolbarTab === "image") {
+    renderBoardWorkspace();
+  }
 }
 
 function stopBoardPresentation() {
-  sendBoardPresentation("stop");
+  state.boardActivePresentation = null;
+  sendBoardPresentation("stop", {}, { optionalReceiver: true });
+  publishBoardLiveStateRemote({ presentation: null }, true);
+  if (state.viewMode === "board" && state.boardToolbarTab === "image") {
+    renderBoardWorkspace();
+  }
 }
 
 function requestBoardVideoState() {
@@ -3908,7 +4069,7 @@ async function handleBoardPresentation(message) {
     clearBoardPresentation();
     const overlay = document.createElement("div");
     overlay.id = "boardPresentation";
-    overlay.className = "board-presentation";
+    overlay.className = `board-presentation${message.fitMode === "cover" ? " is-cover" : ""}`;
     const element = document.createElement(media.kind === "video" ? "video" : "img");
     element.src = media.video_url ? boardMediaUrl(media.video_url) : media.data_url;
     if (media.kind === "video") {
@@ -4282,6 +4443,7 @@ function resetBoardMapZoom() {
 
 function copyBoardGameModeLink() {
   const sceneId = state.boardSceneId;
+  publishBoardLiveState();
   const gameUrl = typeof buildGameRouteUrl === "function"
     ? buildGameRouteUrl(sceneId, window.location.origin)
     : `${window.location.origin}/jogo/${encodeURIComponent(String(sceneId || ""))}`;
@@ -4299,6 +4461,7 @@ function copyBoardGameModeLink() {
 function toggleBoardGameMode() {
   if (!state.boardGameMode) {
     const sceneId = state.boardSceneId;
+    publishBoardLiveState();
     const gameUrl = typeof buildGameRouteUrl === "function"
       ? buildGameRouteUrl(sceneId, window.location.origin)
       : `${window.location.origin}/jogo/${encodeURIComponent(String(sceneId || ""))}`;
