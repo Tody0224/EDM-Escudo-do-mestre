@@ -54,6 +54,7 @@
     activeVideoId: null,
     activePresentationKey: "",
     activePresentationMediaId: null,
+    pendingPresentationKey: "",
     videoNeedsGesture: false,
     videoPlaybackBlocked: false,
     soundPlayers: new Map(),
@@ -1144,21 +1145,22 @@
       if (typeof onAck === "function") onAck();
       return;
     }
-    const seq = ++presentationSeq;
-    try {
-      const media = await api(`/api/scene_media/${id}`);
-      if (seq !== presentationSeq) return;
+    if (game.pendingPresentationKey === key) {
+      return;
+    }
+
+    const mountOverlayElement = (media) => {
       clearPresentation();
       const overlay = document.createElement("div");
       overlay.id = "boardPresentation";
       overlay.className = `board-presentation${normFit === "cover" ? " is-cover" : ""}`;
       const el = document.createElement(media.kind === "video" ? "video" : "img");
-      el.src = authMediaUrl(media.video_url || media.data_url || `/api/scene_media/${media.id}/file`);
+      el.src = authMediaUrl(media.video_url || media.file_url || media.data_url || `/api/scene_media/${id}/file`);
       game.activePresentationKey = key;
       game.activePresentationMediaId = id;
       if (media.kind === "video") {
         game.activeVideo = el;
-        game.activeVideoId = media.id;
+        game.activeVideoId = id;
         el.playsInline = true;
         el.addEventListener("ended", () => { if (!el.loop) clearPresentation(); });
         el.addEventListener("play", publishVideoState);
@@ -1170,10 +1172,36 @@
       overlay.appendChild(el);
       document.body.appendChild(overlay);
       if (typeof onAck === "function") onAck();
+      return el;
+    };
+
+    const known = Array.isArray(game.scene_media)
+      ? game.scene_media.find((item) => Number(item.id) === id)
+      : null;
+    if (known && known.kind === "image") {
+      mountOverlayElement({
+        id,
+        kind: "image",
+        title: known.title || "Imagem de impacto",
+        file_url: `/api/scene_media/${id}/file`
+      });
+      return;
+    }
+
+    const seq = ++presentationSeq;
+    game.pendingPresentationKey = key;
+    try {
+      const media = await api(`/api/scene_media/${id}`);
+      if (seq !== presentationSeq) return;
+      if (Array.isArray(game.scene_media) && !game.scene_media.some((item) => Number(item.id) === id)) {
+        game.scene_media.push({ id: media.id || id, scene_id: media.scene_id, title: media.title, kind: media.kind, folder: media.folder || "" });
+      }
+      const el = mountOverlayElement(media);
       if (media.kind === "video") {
         publishVideoState();
         try { await el.play(); }
         catch (err) {
+          if (err.name === "AbortError" || el !== game.activeVideo) return;
           if (err.name === "NotAllowedError") {
             el.muted = true;
             try { await el.play(); showVideoUnlock(el, false); }
@@ -1184,6 +1212,10 @@
     } catch (err) {
       if (typeof onAck === "function") onAck(err.message || "Não foi possível exibir a mídia.");
       else showToast(err.message || "Não foi possível exibir a mídia.", "error");
+    } finally {
+      if (game.pendingPresentationKey === key) {
+        game.pendingPresentationKey = "";
+      }
     }
   }
 
@@ -1478,6 +1510,10 @@
   function getStagePct(ev) {
     const stage = document.getElementById("boardMapStage");
     if (!stage) return null;
+    if (typeof resolveBoardStagePercentCoords === "function") {
+      const resolved = resolveBoardStagePercentCoords(ev, stage);
+      if (resolved) return resolved;
+    }
     const rect = stage.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
     return {
@@ -1614,7 +1650,10 @@
 
     scroll?.addEventListener("pointerdown", (ev) => {
       if (ev.button !== 0) return;
-      if (ev.target.closest(".jogo-controls, .board-marker-card, button, input, label")) return;
+      if (
+        ev.target.closest(".jogo-controls, .board-marker-card, input, label") ||
+        (ev.target.closest("button") && !ev.target.closest(".board-token, .board-marker"))
+      ) return;
       if (game.pingActive) {
         const pt = getStagePct(ev);
         if (!pt) return;

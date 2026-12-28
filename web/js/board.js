@@ -2146,6 +2146,23 @@ function renderBoardAssetDock(sceneId, sceneMedia) {
   `;
 }
 
+function refreshBoardImpactImagesPanelDom() {
+  if (typeof document === "undefined") return false;
+  const panel = document.querySelector?.('.board-impact-panel[data-board-toolbar-panel="image"]');
+  if (!panel) return false;
+  const sceneId = state.boardSceneId;
+  const sceneMedia = (state.scene_media || []).filter((entry) => entry.scene_id === sceneId);
+  const prevScrollTop = Number(panel.scrollTop) || 0;
+  const temp = document.createElement("div");
+  temp.innerHTML = renderBoardImpactImagesPanel(sceneId, sceneMedia);
+  const nextPanel = temp.firstElementChild;
+  if (!nextPanel) return false;
+  panel.innerHTML = nextPanel.innerHTML;
+  panel.hidden = nextPanel.hidden;
+  panel.scrollTop = prevScrollTop;
+  return true;
+}
+
 function setBoardImpactFitMode(mode) {
   state.boardImpactFitMode = mode === "cover" ? "cover" : "contain";
   if (state.boardActivePresentation?.mediaId) {
@@ -2159,7 +2176,9 @@ function setBoardImpactFitMode(mode) {
       presentation: { ...state.boardActivePresentation }
     }, true);
   }
-  if (state.viewMode === "board") renderBoardWorkspace();
+  if (state.viewMode === "board" && !refreshBoardImpactImagesPanelDom()) {
+    refreshBoardWorkspacePreservingFocus();
+  }
 }
 
 function handleBoardImpactDrop(event, sceneId) {
@@ -2177,10 +2196,17 @@ function renderBoardImpactImagesPanel(sceneId, sceneMedia) {
   const impactStatusText = state.boardMediaTransferStatus?.impact || state.boardPresentationStatus || "";
   const fitMode = state.boardImpactFitMode === "cover" ? "cover" : "contain";
   const activeId = Number(state.boardActivePresentation?.mediaId || 0);
+  const activeItem = activeId ? imageItems.find((media) => Number(media.id) === activeId) : null;
   return `
     <section class="board-floating-card board-toolbar-popover board-impact-panel" data-board-toolbar-panel="image" ${state.boardToolbarTab !== "image" ? "hidden" : ""}>
       <section class="board-tool-section">
         <h3>Imagens de impacto</h3>
+        ${activeItem ? `
+          <div class="board-impact-active-banner" role="status">
+            <span title="${esc(activeItem.title)}">Exibindo: <strong>${esc(activeItem.title)}</strong></span>
+            <button type="button" onclick="stopBoardPresentation()">Voltar ao mapa</button>
+          </div>
+        ` : ""}
         <div class="board-impact-dropzone"
           ondragover="event.preventDefault();this.classList.add('is-dragover')"
           ondragleave="this.classList.remove('is-dragover')"
@@ -2978,7 +3004,8 @@ function startBoardMapPan(event) {
   if (
     event.button === 0 &&
     state.boardPingActive &&
-    !event.target.closest(".board-map-controls, .board-map-toolbar, .board-owlbear-dock, .board-assets-backdrop, .board-marker-card, input, label, select, button")
+    !event.target.closest(".board-map-controls, .board-map-toolbar, .board-owlbear-dock, .board-assets-backdrop, .board-marker-card, input, label, select") &&
+    (!event.target.closest("button") || event.target.closest(".board-token, .board-marker"))
   ) {
     if (typeof triggerBoardPingAtEvent === "function" && triggerBoardPingAtEvent(event)) return;
   }
@@ -3284,8 +3311,13 @@ function sendBoardPresentation(action, extra = {}, { optionalReceiver = false } 
       state.boardVideoPlayback = null;
       refreshBoardVideoControls();
     }
+    const optionalTimeoutLabel = action === "media"
+      ? "Exibindo no Modo jogo (sincronização remota ativa)."
+      : action === "stop"
+        ? "Transmissão retornou ao mapa."
+        : "Cena alterada; nenhuma janela de jogo respondeu.";
     setBoardPresentationStatus(optionalReceiver
-      ? "Cena alterada; nenhuma janela de jogo respondeu."
+      ? optionalTimeoutLabel
       : "Nenhuma janela de jogo respondeu.");
     if (!optionalReceiver) {
       alert("Nenhuma janela de jogo desta campanha respondeu. Abra o modo jogo e tente novamente.");
@@ -3485,7 +3517,7 @@ function setBoardPresentationStatus(message) {
   state.boardPresentationStatus = message;
   const status = $("boardPresentationStatus");
   if (status) status.textContent = message;
-  for (const id of ["boardVideoPresentationStatus", "boardImagePresentationStatus"]) {
+  for (const id of ["boardVideoPresentationStatus", "boardImagePresentationStatus", "boardImpactPresentationStatus"]) {
     const mediaStatus = $(id);
     if (mediaStatus) mediaStatus.textContent = message;
   }
@@ -3751,7 +3783,9 @@ function presentSceneMedia(mediaId) {
     presentation: { mediaId: Number(mediaId), fitMode }
   }, true);
   if (state.viewMode === "board" && state.boardToolbarTab === "image") {
-    renderBoardWorkspace();
+    if (!refreshBoardImpactImagesPanelDom()) {
+      refreshBoardWorkspacePreservingFocus();
+    }
   }
 }
 
@@ -3760,7 +3794,9 @@ function stopBoardPresentation() {
   sendBoardPresentation("stop", {}, { optionalReceiver: true });
   publishBoardLiveStateRemote({ presentation: null }, true);
   if (state.viewMode === "board" && state.boardToolbarTab === "image") {
-    renderBoardWorkspace();
+    if (!refreshBoardImpactImagesPanelDom()) {
+      refreshBoardWorkspacePreservingFocus();
+    }
   }
 }
 
@@ -5090,6 +5126,10 @@ function refreshBoardRulerOverlay() {
 }
 
 function getBoardStagePercentPoint(stage, clientX, clientY) {
+  if (typeof resolveBoardStagePercentCoords === "function") {
+    const resolved = resolveBoardStagePercentCoords({ clientX, clientY }, stage);
+    if (resolved) return resolved;
+  }
   const rect = stage.getBoundingClientRect?.() || { left: 0, top: 0, width: 0, height: 0 };
   const width = Math.max(1, rect.width > 0 ? rect.width : stage.clientWidth || 1);
   const height = Math.max(1, rect.height > 0 ? rect.height : stage.clientHeight || 1);

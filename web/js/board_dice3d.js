@@ -31,11 +31,11 @@
     let center = [0, 0, 0];
     for (const i of idxList) center = vecAdd(center, vertices[i]);
     center = vecScale(center, 1 / idxList.length);
-    const normalOut = vecNorm(center);
+    const radialOut = vecNorm(center);
 
-    // Garante ordem angular cíclica no plano da face ao redor de normalOut
+    // Garante ordem angular cíclica no plano da face ao redor de radialOut
     const refA = vecNorm(vecSub(vertices[idxList[0]], center));
-    const refB = vecNorm(vecCross(normalOut, refA));
+    const refB = vecNorm(vecCross(radialOut, refA));
     const sorted = [...idxList].sort((ia, ib) => {
       const da = vecSub(vertices[ia], center);
       const db = vecSub(vertices[ib], center);
@@ -44,16 +44,19 @@
       return angA - angB;
     });
 
-    // Verifica normal pelo produto vetorial dos primeiros vértices
+    // Normal geométrica exata do polígono da face, apontando para fora
     const e1 = vecSub(vertices[sorted[1]], vertices[sorted[0]]);
     const e2 = vecSub(vertices[sorted[2]], vertices[sorted[0]]);
-    const n = vecNorm(vecCross(e1, e2));
-    if (vecDot(n, normalOut) < 0) sorted.reverse();
+    let planeNormal = vecNorm(vecCross(e1, e2));
+    if (vecDot(planeNormal, radialOut) < 0) {
+      planeNormal = vecScale(planeNormal, -1);
+      sorted.reverse();
+    }
 
     return {
       indices: sorted,
       center,
-      normal: normalOut
+      normal: planeNormal
     };
   }
 
@@ -124,25 +127,24 @@
   }
 
   function buildPentagonalTrapezohedron(customLabels) {
-    // Coplanaridade exata do trapezoedro pentagonal regular:
-    // H / A = (1 - cos(36°)) / (1 + cos(36°))
-    const apexH = 1.04;
+    // Coplanaridade exata do trapezoedro pentagonal inscrito na esfera unitária:
+    // H / R_total = (1 - cos(36°)) / (1 + cos(36°)), com ringR^2 + ringH^2 = 1
     const cos36 = Math.cos(Math.PI / 5);
-    const ringH = apexH * ((1 - cos36) / (1 + cos36));
-    const ringR = 0.92;
+    const ringH = (1 - cos36) / (1 + cos36);
+    const ringR = Math.sqrt(1 - ringH * ringH);
     const vertices = [
-      vecNorm([0, apexH, 0]),  // 0: topo
-      vecNorm([0, -apexH, 0])  // 1: base
+      [0, 1, 0],  // 0: topo
+      [0, -1, 0]  // 1: base
     ];
     // 2..6: anel superior (+ringH)
     for (let k = 0; k < 5; k += 1) {
       const a = (k * 2 * Math.PI) / 5;
-      vertices.push(vecNorm([ringR * Math.cos(a), ringH, ringR * Math.sin(a)]));
+      vertices.push([ringR * Math.cos(a), ringH, ringR * Math.sin(a)]);
     }
     // 7..11: anel inferior (-ringH), defasado 36°
     for (let k = 0; k < 5; k += 1) {
       const a = ((k + 0.5) * 2 * Math.PI) / 5;
-      vertices.push(vecNorm([ringR * Math.cos(a), -ringH, ringR * Math.sin(a)]));
+      vertices.push([ringR * Math.cos(a), -ringH, ringR * Math.sin(a)]);
     }
     const faces = [];
     for (let k = 0; k < 5; k += 1) {
@@ -210,14 +212,17 @@
         raw.push(vecNorm([a * PHI, 0, b * invPhi]));
       }
     }
-    // Os 12 centros das faces do dodecaedro são os vértices do icosaedro dual
-    const dualCenters = [
-      [0, 1, PHI], [0, -1, PHI], [0, 1, -PHI], [0, -1, -PHI],
-      [1, PHI, 0], [-1, PHI, 0], [1, -PHI, 0], [-1, -PHI, 0],
-      [PHI, 0, 1], [-PHI, 0, 1], [PHI, 0, -1], [-PHI, 0, -1]
-    ].map(vecNorm);
+    // Normais reais das 12 faces pentagonais para estes vértices: (0, ±1, ±1/φ), (±1/φ, 0, ±1), (±1, ±1/φ, 0)
+    const faceCenters = [];
+    for (const a of [-1, 1]) {
+      for (const b of [-1, 1]) {
+        faceCenters.push(vecNorm([0, a, b * invPhi]));
+        faceCenters.push(vecNorm([b * invPhi, 0, a]));
+        faceCenters.push(vecNorm([a, b * invPhi, 0]));
+      }
+    }
     const faceOrder = [1, 12, 2, 11, 3, 10, 4, 9, 5, 8, 6, 7];
-    const faces = dualCenters.map((centerDir, idx) => {
+    const faces = faceCenters.map((centerDir, idx) => {
       const nearest = raw
         .map((v, vIdx) => ({ vIdx, dot: vecDot(v, centerDir) }))
         .sort((a, b) => b.dot - a.dot)
@@ -376,7 +381,7 @@
       rgb,
       roleAccent,
       textColor,
-      strokeColor: die.cancelled ? "rgba(148, 163, 184, 0.45)" : (roleAccent || "rgba(248, 250, 252, 0.48)")
+      strokeColor: die.cancelled ? "rgba(148, 163, 184, 0.4)" : "rgba(248, 250, 252, 0.34)"
     };
   }
 
@@ -467,6 +472,7 @@
       overrideLabel,
       kindTag,
       settled,
+      progress,
       alpha
     } = opts;
 
@@ -488,16 +494,18 @@
     spec.faces.forEach((face, idx) => {
       const n = matApply(rotMat, face.normal);
       const c3 = matApply(rotMat, face.center);
-      // Culling de face traseira usando vetor da câmera em (0, 0, cameraDist)
+      // Culling estrito de faces traseiras usando vetor da câmera em (0, 0, cameraDist)
       const toCam = vecNorm([0 - c3[0], 0 - c3[1], cameraDist - c3[2]]);
-      if (vecDot(n, toCam) <= -0.04) return;
+      const viewDot = vecDot(n, toCam);
+      if (viewDot <= 0.001) return;
       const avgZ = face.indices.reduce((sum, vi) => sum + transformedVerts[vi][2], 0) / face.indices.length;
       const diffuse = Math.max(0, vecDot(n, lightDir));
-      const lit = 0.34 + diffuse * 0.74;
+      const lit = 0.36 + diffuse * 0.72;
       visibleFaces.push({
         idx,
         face,
         normal: n,
+        viewDot,
         center3d: c3,
         avgZ,
         lit
@@ -505,6 +513,10 @@
     });
 
     visibleFaces.sort((a, b) => a.avgZ - b.avgZ);
+
+    const rollT = Number.isFinite(Number(progress)) ? Number(progress) : (settled ? 1 : 0);
+    // Ao pousar, apenas a face sorteada exibe número; as laterais apagam suavemente para evitar poluição
+    const sideNumberFade = settled ? 0 : Math.max(0, Math.min(1, 1 - (rollT - 0.55) / 0.35));
 
     ctx.save();
     ctx.globalAlpha = cancelled ? alpha * 0.48 : alpha;
@@ -520,11 +532,11 @@
 
       const isWinningFace = item.idx === targetFaceIdx;
       const tintRgb = isFumble ? [220, 38, 38] : isCrit && isWinningFace ? [250, 204, 21] : null;
-      const tintMix = isFumble ? 0.35 : isCrit && isWinningFace ? 0.28 : 0;
+      const tintMix = isFumble ? 0.32 : isCrit && isWinningFace ? 0.24 : 0;
       ctx.fillStyle = shadeColor(palette.rgb, item.lit, tintRgb, tintMix);
       ctx.fill();
 
-      ctx.lineWidth = isWinningFace && settled ? 1.85 : 1.15;
+      ctx.lineWidth = isWinningFace && settled ? 1.45 : 1.05;
       ctx.lineJoin = "round";
       ctx.strokeStyle = isCrit && isWinningFace
         ? "#fde047"
@@ -532,29 +544,32 @@
           ? "#f87171"
           : isWinningFace && settled
             ? palette.strokeColor
-            : "rgba(15, 23, 42, 0.46)";
+            : "rgba(15, 23, 42, 0.38)";
       ctx.stroke();
 
-      // Desenha número da face quando voltada para frente o suficiente
-      if (item.normal[2] > 0.22) {
+      // Mostra somente a face resultante ao assentar, e no máximo faces bem frontais durante o giro
+      const showNumber = isWinningFace
+        ? item.viewDot > 0.45
+        : (!settled && sideNumberFade > 0.05 && item.viewDot > 0.68);
+      if (showNumber) {
         const fc = {
           x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
           y: pts.reduce((s, p) => s + p.y, 0) / pts.length
         };
         const label = isWinningFace && overrideLabel ? overrideLabel : item.face.label;
-        const faceAlpha = Math.min(1, Math.max(0.25, (item.normal[2] - 0.18) / 0.55));
-        const fontSize = Math.round(
-          radius * (spec.sides === 20 ? 0.42 : spec.sides === 4 ? 0.46 : spec.sides >= 10 ? 0.45 : 0.54) * (0.85 + 0.18 * item.normal[2])
-        );
+        const faceAlpha = isWinningFace
+          ? Math.min(1, Math.max(0.45, (item.viewDot - 0.35) / 0.45))
+          : sideNumberFade * 0.55 * Math.min(1, (item.viewDot - 0.62) / 0.3);
+        const fontScale = spec.sides === 20 ? 0.44 : spec.sides === 12 ? 0.50 : spec.sides === 4 ? 0.46 : spec.sides >= 10 ? 0.44 : 0.56;
+        const fontSize = Math.round(radius * fontScale);
 
         ctx.save();
         ctx.translate(fc.x, fc.y);
         ctx.globalAlpha = (cancelled ? 0.5 : 1) * alpha * faceAlpha;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.font = `800 ${Math.max(10, fontSize)}px "JetBrains Mono", ui-monospace, monospace`;
+        ctx.font = `800 ${Math.max(11, fontSize)}px "JetBrains Mono", ui-monospace, monospace`;
 
-        // Leve contorno para leitura limpa contra qualquer cor
         ctx.lineWidth = 2.6;
         ctx.strokeStyle = palette.textColor === "#0f172a" ? "rgba(255,255,255,0.45)" : "rgba(6,10,18,0.68)";
         ctx.strokeText(label, 0, 0);
@@ -575,14 +590,14 @@
 
     if (settled && kindTag) {
       ctx.save();
-      ctx.globalAlpha = alpha * 0.92;
+      ctx.globalAlpha = alpha * 0.88;
       ctx.font = `700 10px "Plus Jakarta Sans", system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      ctx.fillStyle = palette.roleAccent || "#cbd5e1";
-      ctx.strokeStyle = "rgba(6, 10, 18, 0.85)";
-      ctx.lineWidth = 3;
-      const tagY = cy + radius * 1.12;
+      ctx.fillStyle = palette.roleAccent === "#f472b6" ? "#f472b6" : "#cbd5e1";
+      ctx.strokeStyle = "rgba(6, 10, 18, 0.82)";
+      ctx.lineWidth = 2.8;
+      const tagY = cy + radius * 1.1;
       ctx.strokeText(kindTag, cx, tagY);
       ctx.fillText(kindTag, cx, tagY);
       ctx.restore();
@@ -685,6 +700,7 @@
         overrideLabel: die.displayLabel,
         kindTag: die.kindTag,
         settled: rawT >= 1,
+        progress: rawT,
         alpha
       });
     });

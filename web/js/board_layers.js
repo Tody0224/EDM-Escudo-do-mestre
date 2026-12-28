@@ -362,6 +362,10 @@ function renderBoardFogCanvas(scene = getActiveBoardSceneObj()) {
 function getStagePercentCoordsFromEvent(event, refEl) {
   if (!refEl || typeof refEl.getBoundingClientRect !== "function") return null;
   const stage = document.getElementById("boardMapStage") || refEl;
+  if (typeof resolveBoardStagePercentCoords === "function") {
+    const resolved = resolveBoardStagePercentCoords(event, stage);
+    if (resolved) return [resolved.xPct, resolved.yPct];
+  }
   const rect = stage.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
   const x = ((event.clientX - rect.left) / rect.width) * 100;

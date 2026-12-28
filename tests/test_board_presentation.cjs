@@ -996,6 +996,15 @@ test("BoardDice3D builds distinct convex polyhedra for d4, d6, d8, d10, d12, d20
         face.normal[1] * face.center[1] +
         face.normal[2] * face.center[2];
       assert.ok(dotOut > 0, `Normal da face em d${item.sides} deve apontar para fora`);
+      const planeD =
+        face.normal[0] * spec.vertices[face.indices[0]][0] +
+        face.normal[1] * spec.vertices[face.indices[0]][1] +
+        face.normal[2] * spec.vertices[face.indices[0]][2];
+      for (const vi of face.indices) {
+        const v = spec.vertices[vi];
+        const err = Math.abs(face.normal[0] * v[0] + face.normal[1] * v[1] + face.normal[2] * v[2] - planeD);
+        assert.ok(err < 1e-6, `Face de d${item.sides} deve ser coplanar (erro=${err})`);
+      }
     }
   }
   const expanded = dice3d.expandRenderDice({
@@ -1011,4 +1020,40 @@ test("BoardDice3D builds distinct convex polyhedra for d4, d6, d8, d10, d12, d20
   assert.equal(expanded[2].sides, 8);
   assert.equal(expanded[3].sides, 12);
 });
+
+test("presentSceneMedia defaults to contain fitMode, renders active banner, and syncs live state", () => {
+  const { context, state, messages } = createBoardContext();
+  state.boardGameMode = false;
+  state.viewMode = "board";
+  state.boardMode = "map";
+  state.boardToolbarTab = "image";
+  state.activeCampaignId = 1;
+  state.boardSceneId = 1;
+  state.scene_media = [
+    { id: 77, scene_id: 1, title: "Lareira.png", kind: "image", folder: "", layer: "overlay" }
+  ];
+  vm.runInContext("esc = (v) => String(v); renderBoardWorkspace = () => {};", context);
+
+  context.presentSceneMedia(77);
+  assert.equal(state.boardActivePresentation?.mediaId, 77);
+  assert.equal(state.boardActivePresentation?.fitMode, "contain");
+  const mediaMsg = messages.findLast((m) => m.action === "media");
+  assert.ok(mediaMsg);
+  assert.equal(mediaMsg.mediaId, 77);
+  assert.equal(mediaMsg.fitMode, "contain");
+
+  const html = context.renderBoardImpactImagesPanel(1, state.scene_media);
+  assert.match(html, /board-impact-active-banner/);
+  assert.match(html, /Exibindo: <strong>Lareira\.png<\/strong>/);
+
+  context.setBoardImpactFitMode("cover");
+  assert.equal(state.boardActivePresentation.fitMode, "cover");
+  const coverSync = messages.findLast((m) => m.action === "media" && m.silent);
+  assert.equal(coverSync.fitMode, "cover");
+
+  context.stopBoardPresentation();
+  assert.equal(state.boardActivePresentation, null);
+});
+
+
 

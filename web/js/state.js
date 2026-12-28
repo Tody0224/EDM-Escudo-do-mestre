@@ -168,6 +168,7 @@ const state = {
   boardFogTool: "brush",
   boardFogSize: 10,
   boardActivePresentation: null,
+  boardImpactFitMode: "contain",
 
   boardDice: { attribute: 6, skill: 6, target: 0 },
   boardRoll: null,

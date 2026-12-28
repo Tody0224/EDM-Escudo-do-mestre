@@ -1494,6 +1494,142 @@ function isPointCoveredBySceneFog(xPct, yPct, fogState, scene = null, tokens = [
   return true;
 }
 
+function unprojectDioramaClientPoint(params) {
+  if (!params || typeof params !== "object") return null;
+  const {
+    mx,
+    my,
+    stageLeft = 0,
+    stageTop = 0,
+    stageWidth,
+    stageHeight,
+    perspectivePx = 1180,
+    perspOriginX,
+    perspOriginY,
+    dioramaScale = 0.86,
+    tiltDeg = 54,
+    yawDeg = 0
+  } = params;
+  const sw = Number(stageWidth);
+  const sh = Number(stageHeight);
+  const p = Number(perspectivePx) || 1180;
+  const k = Number(dioramaScale) || 0.86;
+  if (!Number.isFinite(mx) || !Number.isFinite(my) || !Number.isFinite(sw) || !Number.isFinite(sh) || sw <= 0 || sh <= 0 || p <= 1 || k <= 0) {
+    return null;
+  }
+  const cx = (Number(stageLeft) || 0) + sw / 2;
+  const cy = (Number(stageTop) || 0) + sh / 2;
+  const ox = Number.isFinite(Number(perspOriginX)) ? Number(perspOriginX) : cx;
+  const oy = Number.isFinite(Number(perspOriginY)) ? Number(perspOriginY) : cy;
+  const alpha = ((Number(tiltDeg) || 0) * Math.PI) / 180;
+  const gamma = ((Number(yawDeg) || 0) * Math.PI) / 180;
+  const cosA = Math.cos(alpha);
+  const sinA = Math.sin(alpha);
+  const cosG = Math.cos(gamma);
+  const sinG = Math.sin(gamma);
+
+  const denomY = p * k * cosA + (my - oy) * sinA;
+  if (Math.abs(denomY) < 1e-4) return null;
+  const y1 = (p * (my - cy)) / denomY;
+  const z3d = y1 * sinA;
+  const perspDenom = p - z3d;
+  if (perspDenom <= 1) return null;
+  const s = p / perspDenom;
+  const x1 = ((mx - ox) / s - (cx - ox)) / k;
+
+  const lx = x1 * cosG + y1 * sinG;
+  const ly = -x1 * sinG + y1 * cosG;
+  const u = lx + sw / 2;
+  const v = ly + sh / 2;
+  const xPct = Math.round(Math.max(0, Math.min(100, (u / sw) * 100)) * 100) / 100;
+  const yPct = Math.round(Math.max(0, Math.min(100, (v / sh) * 100)) * 100) / 100;
+  return { xPct, yPct };
+}
+
+function parseCssLengthOrPercent(rawToken, totalPx, fallbackPx) {
+  const token = String(rawToken || "").trim();
+  if (!token) return fallbackPx;
+  if (token.endsWith("%")) {
+    const pct = parseFloat(token);
+    return Number.isFinite(pct) ? (pct / 100) * totalPx : fallbackPx;
+  }
+  const px = parseFloat(token);
+  return Number.isFinite(px) ? px : fallbackPx;
+}
+
+function resolveBoardStagePercentCoords(eventOrPoint, stageEl) {
+  if (!eventOrPoint || !stageEl || typeof stageEl.getBoundingClientRect !== "function") return null;
+  const clientX = Number(eventOrPoint.clientX);
+  const clientY = Number(eventOrPoint.clientY);
+  if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;
+
+  const isDiorama = Boolean(stageEl.classList?.contains?.("is-diorama"));
+  const canvas = isDiorama
+    ? (stageEl.parentElement?.classList?.contains?.("board-map-canvas")
+      ? stageEl.parentElement
+      : (typeof document !== "undefined" ? document.getElementById?.("boardMapCanvas") : null))
+    : null;
+
+  if (isDiorama && canvas && typeof canvas.getBoundingClientRect === "function") {
+    const canvasRect = canvas.getBoundingClientRect();
+    const cw = Math.max(1, canvas.offsetWidth || canvasRect.width || 1);
+    const ch = Math.max(1, canvas.offsetHeight || canvasRect.height || 1);
+    const sw = Math.max(1, stageEl.offsetWidth || stageEl.clientWidth || 1);
+    const sh = Math.max(1, stageEl.offsetHeight || stageEl.clientHeight || 1);
+    const stageLeft = Number(stageEl.offsetLeft) || 0;
+    const stageTop = Number(stageEl.offsetTop) || 0;
+    if (canvasRect.width > 0 && canvasRect.height > 0 && sw > 0 && sh > 0) {
+      const mx = ((clientX - canvasRect.left) * cw) / canvasRect.width;
+      const my = ((clientY - canvasRect.top) * ch) / canvasRect.height;
+      const csCanvas = typeof window !== "undefined" && typeof window.getComputedStyle === "function"
+        ? window.getComputedStyle(canvas)
+        : null;
+      const csStage = typeof window !== "undefined" && typeof window.getComputedStyle === "function"
+        ? window.getComputedStyle(stageEl)
+        : null;
+      const perspectivePx = parseFloat(csCanvas?.perspective || "") || 1180;
+      const originParts = String(csCanvas?.perspectiveOrigin || "50% 42%").trim().split(/\s+/);
+      const perspOriginX = parseCssLengthOrPercent(originParts[0], cw, cw * 0.5);
+      const perspOriginY = parseCssLengthOrPercent(originParts[1], ch, ch * 0.42);
+      const tiltRaw =
+        stageEl.style?.getPropertyValue?.("--board-diorama-tilt") ||
+        csStage?.getPropertyValue?.("--board-diorama-tilt") ||
+        "54";
+      const yawRaw =
+        stageEl.style?.getPropertyValue?.("--board-diorama-yaw") ||
+        csStage?.getPropertyValue?.("--board-diorama-yaw") ||
+        "0";
+      const tiltDeg = clampBoardTilt(parseFloat(tiltRaw) || 54);
+      const yawDeg = parseFloat(yawRaw) || 0;
+      const unprojected = unprojectDioramaClientPoint({
+        mx,
+        my,
+        stageLeft,
+        stageTop,
+        stageWidth: sw,
+        stageHeight: sh,
+        perspectivePx,
+        perspOriginX,
+        perspOriginY,
+        dioramaScale: 0.86,
+        tiltDeg,
+        yawDeg
+      });
+      if (unprojected) return unprojected;
+    }
+  }
+
+  const rect = stageEl.getBoundingClientRect();
+  const width = Math.max(1, rect.width > 0 ? rect.width : stageEl.clientWidth || 1);
+  const height = Math.max(1, rect.height > 0 ? rect.height : stageEl.clientHeight || 1);
+  const px = Math.max(0, Math.min(width, clientX - rect.left - (stageEl.clientLeft || 0)));
+  const py = Math.max(0, Math.min(height, clientY - rect.top - (stageEl.clientTop || 0)));
+  return {
+    xPct: Math.round(((px / width) * 100) * 100) / 100,
+    yPct: Math.round(((py / height) * 100) * 100) / 100
+  };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     computeBoardRulerMetrics,
@@ -1569,7 +1705,9 @@ if (typeof module !== "undefined" && module.exports) {
     doesPointHitDrawingShape,
     eraseDrawingsAtPoint,
     isPointInsideFogOp,
-    isPointCoveredBySceneFog
+    isPointCoveredBySceneFog,
+    unprojectDioramaClientPoint,
+    resolveBoardStagePercentCoords
   };
 }
 
