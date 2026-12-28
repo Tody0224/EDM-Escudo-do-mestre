@@ -704,7 +704,7 @@ export function normalizeBoardDrawingsJson(raw: unknown): string {
 }
 
 export function normalizeBoardFogJson(raw: unknown): string {
-  const empty = '{"enabled":false,"baseMode":"clear","ops":[]}';
+  const empty = '{"enabled":false,"baseMode":"clear","baseType":"lighting","ops":[]}';
   if (raw === null || raw === undefined || raw === '') return empty;
   let parsed: unknown = raw;
   if (typeof raw === 'string') {
@@ -718,12 +718,14 @@ export function normalizeBoardFogJson(raw: unknown): string {
     throw new HttpError(400, 'Os dados da névoa devem ser um objeto.');
   }
   const baseMode = parsed.baseMode === 'covered' ? 'covered' : 'clear';
+  const baseType = parsed.baseType === 'mist' ? 'mist' : 'lighting';
   const enabled = Boolean(parsed.enabled);
   const rawOps = Array.isArray(parsed.ops) ? parsed.ops : [];
   const ops = rawOps.slice(0, 400).map((entry) => {
     if (!isPlainObject(entry)) return null;
     const action = VALID_FOG_ACTIONS.has(String(entry.action || '')) ? String(entry.action) : 'reveal';
     const shape = VALID_FOG_SHAPES.has(String(entry.shape || '')) ? String(entry.shape) : 'brush';
+    const fogType = entry.fogType === 'mist' ? 'mist' : 'lighting';
     const rawPoints = Array.isArray(entry.points) ? entry.points : [];
     const points = rawPoints
       .slice(0, 400)
@@ -734,9 +736,9 @@ export function normalizeBoardFogJson(raw: unknown): string {
     const size = Number.isFinite(sizeRaw) ? Math.max(1, Math.min(40, Math.round(sizeRaw * 10) / 10)) : 8;
     const idRaw = typeof entry.id === 'string' ? entry.id.trim() : '';
     const id = /^[a-zA-Z0-9_-]{1,64}$/.test(idRaw) ? idRaw : `f_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
-    return { id, action, shape, size, points };
+    return { id, action, shape, fogType, size, points };
   }).filter((item): item is NonNullable<typeof item> => item !== null);
-  return JSON.stringify({ enabled, baseMode, ops });
+  return JSON.stringify({ enabled, baseMode, baseType, ops });
 }
 
 export function normalizeTokenLightJson(raw: unknown): string {

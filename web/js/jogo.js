@@ -26,6 +26,9 @@
     diorama: false,
     dioramaYaw: 0,
     dioramaTilt: 54,
+    gridStepPx: 48,
+    selectedTokenId: null,
+    activeLanternTokenId: null,
     rulerActive: false,
     rulerStart: null,
     rulerCurrent: null,
@@ -64,6 +67,9 @@
     lastDragAt: 0,
     needsCenter: true,
   };
+
+  let jogoLightSaveTimer = null;
+  let jogoMoveSaveTimer = null;
 
   const syncChannel = typeof BroadcastChannel !== "undefined"
     ? new BroadcastChannel("escudo-mestre-board-sync")
@@ -222,7 +228,7 @@
     if (!token || Number(token.locked) === 1) return false;
     if (token.entity_type !== "agent") return false;
     const entity = getTokenEntity(token);
-    return Boolean(entity?.is_mine);
+    return Boolean(entity?.is_mine || game.isOwner);
   }
 
   function getGridMeters() {
@@ -237,12 +243,31 @@
 
   function getFogState() {
     if (typeof parseBoardFogState === "function") return parseBoardFogState(game.scene?.fog_json);
-    return { enabled: false, baseMode: "clear", ops: [] };
+    return { enabled: false, baseMode: "clear", baseType: "lighting", ops: [] };
   }
 
   function getTokenLight(token) {
     if (typeof parseTokenLightConfig === "function") return parseTokenLightConfig(token.light_json);
     return { enabled: false, mode: "radius", rangeMeters: 9, angleDeg: 60, directionDeg: 0, color: "#fef08a", softness: 0.7 };
+  }
+
+  function getEffectiveGridStepPx(stageWidth, stageHeight) {
+    const baseStep = Math.max(8, Number(game.gridStepPx) || Number(game.scene?.grid_size) || 48);
+    if (typeof computeAdaptiveBoardGridMetrics === "function" && stageWidth > 0 && stageHeight > 0) {
+      const m = computeAdaptiveBoardGridMetrics(stageWidth, stageHeight, baseStep, Boolean(game.diorama), game.dioramaTilt);
+      if (m && Number.isFinite(m.cellW) && m.cellW > 0) return m.cellW;
+    }
+    return baseStep;
+  }
+
+  function hexToRgba(hex, alpha) {
+    const clean = String(hex || "#fef08a").trim().replace(/^#/, "");
+    const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
+    if (!/^[0-9a-f]{6}$/i.test(full)) return `rgba(254, 240, 138, ${alpha})`;
+    const r = parseInt(full.slice(0, 2), 16);
+    const g = parseInt(full.slice(2, 4), 16);
+    const b = parseInt(full.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
   function renderDrawingSvg(shape) {
@@ -274,12 +299,21 @@
     svg.innerHTML = getDrawings().map(renderDrawingSvg).join("");
   }
 
-  function drawFogOp(ctx, w, h, op) {
+  function drawFogOp(ctx, w, h, op, isDiorama = false) {
     if (!op || !Array.isArray(op.points) || !op.points.length) return;
     ctx.save();
     ctx.globalCompositeOperation = op.action === "reveal" ? "destination-out" : "source-over";
-    ctx.fillStyle = "rgba(6, 9, 14, 1)";
-    ctx.strokeStyle = "rgba(6, 9, 14, 1)";
+    let fill = "rgba(6, 9, 14, 1)";
+    if (op.action !== "reveal" && op.fogType === "mist") {
+      if (isDiorama) {
+        ctx.filter = "blur(10px)";
+        fill = "rgba(154, 174, 194, 0.3)";
+      } else {
+        fill = "rgba(156, 174, 192, 0.92)";
+      }
+    }
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = fill;
     const pts = op.points.map(([x, y]) => [(x / 100) * w, (y / 100) * h]);
     if (op.shape === "rect" && pts.length >= 2) {
       const p0 = pts[0];
@@ -314,7 +348,7 @@
     ctx.restore();
   }
 
-  function syncJogoFogObjectVisibility(fogState, width = 960, height = 540) {
+  function syncJogoFogObjectVisibility(fogState, width = 960, height = 540, effectiveGridStepPx = null) {
     const stage = document.getElementById("boardMapStage");
     if (!stage || !game.scene) return;
     const elements = stage.querySelectorAll('[data-board-kind="prop"], [data-board-kind="marker"], [data-board-kind="token"]');
@@ -322,6 +356,7 @@
       elements.forEach((el) => el.classList.remove("is-fog-hidden"));
       return;
     }
+    const stepPx = effectiveGridStepPx || getEffectiveGridStepPx(width, height);
     for (const el of elements) {
       const kind = el.getAttribute("data-board-kind");
       if (kind === "token" && el.classList.contains("is-mine")) {
@@ -331,24 +366,120 @@
       const x = parseFloat(el.style.left);
       const y = parseFloat(el.style.top);
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-      const covered = isPointCoveredBySceneFog(x, y, fogState, game.board_tokens, game.scene, width, height);
+      const covered = isPointCoveredBySceneFog(x, y, fogState, game.scene, game.board_tokens, width, height, stepPx);
       el.classList.toggle("is-fog-hidden", covered);
     }
+  }
+
+  function renderJogoLightGlowCanvas(w, h, effectiveGridStepPx) {
+    const glowCanvas = document.getElementById("boardLightGlowCanvas");
+    if (!glowCanvas || !game.scene) return;
+    const activeLights = game.board_tokens
+      .filter((t) => Number(t.is_hidden) !== 1)
+      .map((t) => ({ token: t, cfg: getTokenLight(t) }))
+      .filter((entry) => entry.cfg.enabled);
+    if (!activeLights.length) {
+      glowCanvas.hidden = true;
+      return;
+    }
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    glowCanvas.width = Math.round(w * dpr);
+    glowCanvas.height = Math.round(h * dpr);
+    glowCanvas.hidden = false;
+    const ctx = glowCanvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const gridMeters = getGridMeters();
+    for (const { token, cfg } of activeLights) {
+      const cx = (Number(token.x) / 100) * w;
+      const cy = (Number(token.y) / 100) * h;
+      const radiusPx = typeof computeTokenLightRadiusPx === "function"
+        ? computeTokenLightRadiusPx(cfg, effectiveGridStepPx, gridMeters)
+        : Math.max(36, (cfg.rangeMeters / gridMeters) * effectiveGridStepPx);
+      ctx.save();
+      if (cfg.mode === "cone") {
+        const dirRad = (cfg.directionDeg * Math.PI) / 180;
+        const halfRad = ((cfg.angleDeg / 2) * Math.PI) / 180;
+        const grad = ctx.createRadialGradient(cx, cy, Math.max(4, radiusPx * 0.06), cx, cy, radiusPx);
+        grad.addColorStop(0, hexToRgba(cfg.color, 0.36));
+        grad.addColorStop(0.55, hexToRgba(cfg.color, 0.16));
+        grad.addColorStop(1, hexToRgba(cfg.color, 0));
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, radiusPx, dirRad - halfRad, dirRad + halfRad);
+        ctx.closePath();
+        ctx.fill();
+
+        const haloR = Math.max(24, radiusPx * 0.24);
+        const halo = ctx.createRadialGradient(cx, cy, 2, cx, cy, haloR);
+        halo.addColorStop(0, hexToRgba(cfg.color, 0.28));
+        halo.addColorStop(1, hexToRgba(cfg.color, 0));
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const grad = ctx.createRadialGradient(cx, cy, Math.max(4, radiusPx * 0.08), cx, cy, radiusPx);
+        grad.addColorStop(0, hexToRgba(cfg.color, 0.34));
+        grad.addColorStop(0.5, hexToRgba(cfg.color, 0.15));
+        grad.addColorStop(1, hexToRgba(cfg.color, 0));
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function renderJogoMistBillows(fog, w, h, effectiveGridStepPx) {
+    const mistLayer = document.getElementById("boardFogMistLayer");
+    if (!mistLayer) return;
+    if (!fog?.enabled || !game.diorama || typeof computePerpendicularMistBillows !== "function") {
+      mistLayer.classList.remove("has-mist");
+      if (mistLayer.childElementCount) mistLayer.innerHTML = "";
+      return;
+    }
+    const billows = computePerpendicularMistBillows(
+      fog,
+      game.scene,
+      game.board_tokens,
+      w,
+      h,
+      game.dioramaYaw,
+      effectiveGridStepPx
+    );
+    if (!billows.length) {
+      mistLayer.classList.remove("has-mist");
+      if (mistLayer.childElementCount) mistLayer.innerHTML = "";
+      return;
+    }
+    mistLayer.classList.add("has-mist");
+    mistLayer.innerHTML = billows.map((b) =>
+      `<div class="board-fog-mist-billow is-v${b.variant}" data-board-x="${b.x}" data-board-y="${b.y}" style="left:${b.x}%;top:${b.y}%;width:${b.widthPct}%;height:${b.heightPct}%;z-index:${b.zIndex};"></div>`
+    ).join("");
   }
 
   function renderFogCanvas() {
     const canvas = document.getElementById("boardFogCanvas");
     const layer = document.getElementById("boardFogLayer");
+    const stage = document.getElementById("boardMapStage");
     if (!canvas || !layer || !game.scene) return;
+    const w = Math.max(120, Math.round(stage?.offsetWidth || layer.offsetWidth || 960));
+    const h = Math.max(120, Math.round(stage?.offsetHeight || layer.offsetHeight || 540));
+    const effectiveGridStepPx = getEffectiveGridStepPx(w, h);
+    renderJogoLightGlowCanvas(w, h, effectiveGridStepPx);
+
     const fog = getFogState();
     if (!fog.enabled) {
       canvas.hidden = true;
-      syncJogoFogObjectVisibility(fog, 960, 540);
+      renderJogoMistBillows(fog, w, h, effectiveGridStepPx);
+      syncJogoFogObjectVisibility(fog, w, h, effectiveGridStepPx);
       return;
     }
-    const rect = layer.getBoundingClientRect();
-    const w = Math.max(120, Math.round(rect.width || 960));
-    const h = Math.max(120, Math.round(rect.height || 540));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
@@ -357,13 +488,15 @@
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    const isDiorama = Boolean(game.diorama);
     if (fog.baseMode === "covered") {
-      ctx.fillStyle = "rgba(6, 9, 14, 1)";
+      ctx.fillStyle = fog.baseType === "mist"
+        ? (isDiorama ? "rgba(154, 174, 194, 0.3)" : "rgba(156, 174, 192, 0.92)")
+        : "rgba(6, 9, 14, 1)";
       ctx.fillRect(0, 0, w, h);
     }
-    for (const op of fog.ops) drawFogOp(ctx, w, h, op);
+    for (const op of fog.ops) drawFogOp(ctx, w, h, op, isDiorama);
 
-    const gridStepPx = Math.max(12, Number(game.scene.grid_size) || 48);
     const gridMeters = getGridMeters();
     for (const token of game.board_tokens) {
       if (Number(token.is_hidden) === 1) continue;
@@ -372,8 +505,8 @@
       const cx = (Number(token.x) / 100) * w;
       const cy = (Number(token.y) / 100) * h;
       const radiusPx = typeof computeTokenLightRadiusPx === "function"
-        ? computeTokenLightRadiusPx(cfg, gridStepPx, gridMeters)
-        : Math.max(36, (cfg.rangeMeters / gridMeters) * gridStepPx);
+        ? computeTokenLightRadiusPx(cfg, effectiveGridStepPx, gridMeters)
+        : Math.max(36, (cfg.rangeMeters / gridMeters) * effectiveGridStepPx);
       ctx.save();
       ctx.globalCompositeOperation = "destination-out";
       if (cfg.mode === "cone") {
@@ -409,7 +542,8 @@
       ctx.restore();
     }
     canvas.style.opacity = "0.99";
-    syncJogoFogObjectVisibility(fog, w, h);
+    renderJogoMistBillows(fog, w, h, effectiveGridStepPx);
+    syncJogoFogObjectVisibility(fog, w, h, effectiveGridStepPx);
   }
 
   function renderPingsHtml() {
@@ -871,7 +1005,7 @@
     const dxPx = ((c.xPct - s.xPct) / 100) * stage.offsetWidth;
     const dyPx = ((c.yPct - s.yPct) / 100) * stage.offsetHeight;
     const pxDist = Math.hypot(dxPx, dyPx);
-    const gridPx = Math.max(8, Number(game.scene?.grid_size) || 48) * game.zoom;
+    const gridPx = getEffectiveGridStepPx(stage.offsetWidth, stage.offsetHeight);
     const meters = (pxDist / gridPx) * getGridMeters();
     label.hidden = false;
     label.style.left = `${(s.xPct + c.xPct) / 2}%`;
@@ -924,6 +1058,7 @@
       overlay.style.top = `${top}px`;
     }
     const gridPx = Math.max(8, Number(game.scene?.grid_size) || 48) * (img?.naturalWidth ? bw / img.naturalWidth : 1) * z;
+    game.gridStepPx = gridPx;
     stage.style.setProperty("--board-grid-size", `${gridPx}px`);
     stage.style.setProperty("--board-token-size", `${46 * z}px`);
     stage.style.setProperty("--board-marker-size", `${32 * z}px`);
@@ -1101,6 +1236,7 @@
     game.dioramaTilt = nextTilt;
     if (!changed) return;
     if (modeChanged || !document.getElementById("boardMapStage")) {
+      game.needsCenter = true;
       renderBoard();
       return;
     }
@@ -1135,6 +1271,13 @@
           const pid = Number(el.getAttribute("data-prop-id"));
           const p = game.board_props.find((pr) => pr.id === pid);
           if (p) el.style.zIndex = String(computeBoardElementZIndex(p.layer || "prop", nextMode, p.x, p.y, nextYaw, false, false));
+        });
+        stage.querySelectorAll(".board-fog-mist-billow[data-board-x][data-board-y]").forEach((el) => {
+          const bx = Number(el.getAttribute("data-board-x"));
+          const by = Number(el.getAttribute("data-board-y"));
+          if (Number.isFinite(bx) && Number.isFinite(by)) {
+            el.style.zIndex = String(computeBoardElementZIndex("overlay", nextMode, bx, by, nextYaw, false, false));
+          }
         });
       }
     }
@@ -1277,6 +1420,7 @@
         if (msg.gridEnabled !== undefined) game.scene.grid_enabled = Number(msg.gridEnabled) ? 1 : 0;
         if (msg.gridSize !== undefined) game.scene.grid_size = Number(msg.gridSize) || 48;
         if (msg.gridMeters !== undefined) game.scene.grid_meters = Number(msg.gridMeters) || 1;
+        if (msg.snapToGrid !== undefined) game.scene.snap_to_grid = Number(msg.snapToGrid) ? 1 : 0;
         fitStage();
       }
       return;
@@ -1356,6 +1500,101 @@
     }
   }
 
+  function getControllableJogoTokens() {
+    return game.board_tokens.filter((t) => canDragToken(t));
+  }
+
+  function resolveActiveJogoToken() {
+    const controllable = getControllableJogoTokens();
+    if (!controllable.length) return null;
+    if (game.selectedTokenId) {
+      const selected = controllable.find((t) => t.id === game.selectedTokenId);
+      if (selected) return selected;
+    }
+    if (game.activeLanternTokenId) {
+      const active = controllable.find((t) => t.id === game.activeLanternTokenId);
+      if (active) return active;
+    }
+    return controllable[0];
+  }
+
+  function persistJogoTokenLight(token, lightJson, immediate = false) {
+    if (!token) return;
+    token.light_json = lightJson;
+    renderFogCanvas();
+    sendSync("light-sync", {
+      sceneId: game.scene?.id,
+      tokenId: token.id,
+      light_json: lightJson,
+    });
+    const save = async () => {
+      try {
+        await api(`/api/board_tokens/${token.id}`, "PUT", { light_json: lightJson });
+        syncChannel?.postMessage({ type: "data-updated", campaignId: game.campaign?.id });
+      } catch (err) {
+        showToast(err.message || "Não foi possível salvar a iluminação do personagem.", "error");
+      }
+    };
+    window.clearTimeout(jogoLightSaveTimer);
+    if (immediate) {
+      save();
+    } else {
+      jogoLightSaveTimer = window.setTimeout(save, 180);
+    }
+  }
+
+  function renderJogoLanternControlsHtml() {
+    const controllable = getControllableJogoTokens();
+    if (!controllable.length) return "";
+    const activeToken = controllable.find((t) => t.id === game.activeLanternTokenId)
+      || controllable.find((t) => t.id === game.selectedTokenId)
+      || controllable[0];
+    game.activeLanternTokenId = activeToken.id;
+    const cfg = getTokenLight(activeToken);
+    const activeMode = !cfg.enabled ? "off" : (cfg.mode === "cone" ? "cone" : "radius");
+    return `
+      <div class="jogo-lantern-panel">
+        <div class="jogo-lantern-head">
+          <span>Iluminação do personagem</span>
+          <small>WASD / Setas · Q/E giram cone</small>
+        </div>
+        ${controllable.length > 1 ? `
+          <select id="jogoLanternTokenSelect" class="board-fog-lantern-select" aria-label="Personagem da lanterna">
+            ${controllable.map((t) => {
+              const ent = getTokenEntity(t);
+              return `<option value="${t.id}" ${t.id === activeToken.id ? "selected" : ""}>${esc(ent?.name || "Personagem")}</option>`;
+            }).join("")}
+          </select>
+        ` : ""}
+        <div class="jogo-lantern-modes" role="group" aria-label="Modo de luz do personagem">
+          <button type="button" class="${activeMode === "off" ? "active" : ""}" data-jogo-light-mode="off">Desligada</button>
+          <button type="button" class="${activeMode === "radius" ? "active" : ""}" data-jogo-light-mode="radius">Lampião</button>
+          <button type="button" class="${activeMode === "cone" ? "active" : ""}" data-jogo-light-mode="cone">Lanterna</button>
+        </div>
+        ${cfg.enabled ? `
+          <div class="jogo-lantern-controls-row">
+            <label>Alcance (m)
+              <input id="jogoLanternRangeInput" type="number" min="1" max="60" step="0.5" value="${cfg.rangeMeters}" />
+            </label>
+            ${cfg.mode === "cone" ? `
+              <label>Abertura (°)
+                <input id="jogoLanternAngleInput" type="number" min="20" max="170" step="5" value="${cfg.angleDeg}" />
+              </label>
+            ` : ""}
+          </div>
+          ${cfg.mode === "cone" ? `
+            <div class="board-fog-lantern-dir-row">
+              <button type="button" id="jogoLanternRotLeft" title="Girar -30°">↺</button>
+              <input id="jogoLanternDirInput" type="range" min="0" max="355" step="5" value="${cfg.directionDeg}" aria-label="Direção da lanterna" />
+              <button type="button" id="jogoLanternRotRight" title="Girar +30°">↻</button>
+              <span id="jogoLanternDirLabel">${cfg.directionDeg}°</span>
+            </div>
+          ` : ""}
+        ` : ""}
+      </div>
+    `;
+  }
+
   function renderBoard() {
     if (!game.scene) return;
     const myAgents = game.agents.filter((a) => a.is_mine);
@@ -1424,11 +1663,13 @@
                   <small>${esc(title)}</small>
                 </button>`;
             }).join("")}
+            <div id="boardFogMistLayer" class="board-fog-mist-layer is-player-view" aria-hidden="true"></div>
           </div>
           <div id="boardMapOverlay" class="board-map-overlay ${game.diorama ? "is-diorama" : ""}" style="--board-diorama-tilt:${tilt}deg;--board-diorama-yaw:${yaw}deg;">
             <div id="boardDrawingsLayer" class="board-drawings-layer" aria-hidden="true">
               <svg id="jogoDrawingsSvg" class="board-drawings-svg" viewBox="0 0 100 100" preserveAspectRatio="none">${getDrawings().map(renderDrawingSvg).join("")}</svg>
             </div>
+            <canvas id="boardLightGlowCanvas" class="board-light-glow-canvas" hidden aria-hidden="true"></canvas>
             <div id="boardFogLayer" class="board-fog-layer"><canvas id="boardFogCanvas" class="board-fog-canvas" hidden></canvas></div>
             <div id="boardPingsLayer" class="board-pings-layer" aria-hidden="true">${renderPingsHtml()}</div>
             <svg id="jogoRulerSvg" class="board-ruler-svg" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1250;"></svg>
@@ -1457,6 +1698,7 @@
                     ? `<small style="color:#34d399;">No mapa</small>`
                     : `<button type="button" data-place-agent="${a.id}">+ Colocar</button>`}
                 </div>`).join("")}
+            ${renderJogoLanternControlsHtml()}
             <div class="dice-color-row" style="margin-top:10px;">
               ${presets.map((c) => `<button type="button" class="dice-color-swatch ${game.diceColor.toLowerCase() === c.hex ? "is-active" : ""}" style="--swatch-color:${c.hex};" data-dice-color="${c.hex}" title="${esc(c.name)}"></button>`).join("")}
               <label class="dice-color-custom" title="Cor personalizada">
@@ -1641,6 +1883,67 @@
       });
     });
 
+    document.getElementById("jogoLanternTokenSelect")?.addEventListener("change", (e) => {
+      game.activeLanternTokenId = Number(e.target.value) || null;
+      game.selectedTokenId = game.activeLanternTokenId;
+      renderBoard();
+    });
+
+    document.querySelectorAll("[data-jogo-light-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const token = game.board_tokens.find((t) => t.id === game.activeLanternTokenId) || resolveActiveJogoToken();
+        if (!token) return;
+        const mode = btn.dataset.jogoLightMode;
+        const current = getTokenLight(token);
+        const next = mode === "off"
+          ? { ...current, enabled: false }
+          : { ...current, enabled: true, mode: mode === "cone" ? "cone" : "radius" };
+        persistJogoTokenLight(token, JSON.stringify(next), true);
+        renderBoard();
+      });
+    });
+
+    document.getElementById("jogoLanternRangeInput")?.addEventListener("change", (e) => {
+      const token = game.board_tokens.find((t) => t.id === game.activeLanternTokenId) || resolveActiveJogoToken();
+      if (!token) return;
+      const current = getTokenLight(token);
+      const rangeMeters = Math.max(1, Math.min(60, Number(e.target.value) || 9));
+      persistJogoTokenLight(token, JSON.stringify({ ...current, enabled: true, rangeMeters }), true);
+    });
+
+    document.getElementById("jogoLanternAngleInput")?.addEventListener("change", (e) => {
+      const token = game.board_tokens.find((t) => t.id === game.activeLanternTokenId) || resolveActiveJogoToken();
+      if (!token) return;
+      const current = getTokenLight(token);
+      const angleDeg = Math.max(20, Math.min(170, Number(e.target.value) || 60));
+      persistJogoTokenLight(token, JSON.stringify({ ...current, enabled: true, mode: "cone", angleDeg }), true);
+    });
+
+    const applyJogoLanternDir = (deg, immediate = false) => {
+      const token = game.board_tokens.find((t) => t.id === game.activeLanternTokenId) || resolveActiveJogoToken();
+      if (!token) return;
+      const current = getTokenLight(token);
+      const norm = ((Math.round(Number(deg) || 0) % 360) + 360) % 360;
+      const dirInput = document.getElementById("jogoLanternDirInput");
+      const dirLabel = document.getElementById("jogoLanternDirLabel");
+      if (dirInput) dirInput.value = String(norm);
+      if (dirLabel) dirLabel.textContent = `${norm}°`;
+      persistJogoTokenLight(token, JSON.stringify({ ...current, enabled: true, mode: "cone", directionDeg: norm }), immediate);
+    };
+
+    document.getElementById("jogoLanternDirInput")?.addEventListener("input", (e) => applyJogoLanternDir(e.target.value, false));
+    document.getElementById("jogoLanternDirInput")?.addEventListener("change", (e) => applyJogoLanternDir(e.target.value, true));
+    document.getElementById("jogoLanternRotLeft")?.addEventListener("click", () => {
+      const token = game.board_tokens.find((t) => t.id === game.activeLanternTokenId) || resolveActiveJogoToken();
+      if (!token) return;
+      applyJogoLanternDir(getTokenLight(token).directionDeg - 30, true);
+    });
+    document.getElementById("jogoLanternRotRight")?.addEventListener("click", () => {
+      const token = game.board_tokens.find((t) => t.id === game.activeLanternTokenId) || resolveActiveJogoToken();
+      if (!token) return;
+      applyJogoLanternDir(getTokenLight(token).directionDeg + 30, true);
+    });
+
     document.querySelectorAll("[data-token-id]").forEach((btn) => {
       const tid = Number(btn.dataset.tokenId);
       const token = game.board_tokens.find((t) => t.id === tid);
@@ -1649,9 +1952,23 @@
         if (ev.button !== 0 || game.rulerActive || game.pingActive) return;
         ev.preventDefault();
         ev.stopPropagation();
+        game.selectedTokenId = token.id;
+        game.activeLanternTokenId = token.id;
         const start = getStagePct(ev);
         if (!start) return;
-        game.drag = { token, node: btn, startClientX: ev.clientX, startClientY: ev.clientY, startX: token.x, startY: token.y, nextX: token.x, nextY: token.y, moved: false };
+        game.drag = {
+          token,
+          node: btn,
+          startClientX: ev.clientX,
+          startClientY: ev.clientY,
+          startX: token.x,
+          startY: token.y,
+          grabOffsetX: token.x - start.xPct,
+          grabOffsetY: token.y - start.yPct,
+          nextX: token.x,
+          nextY: token.y,
+          moved: false
+        };
       });
     });
 
@@ -1716,14 +2033,37 @@
       const dy = ev.clientY - game.drag.startClientY;
       if (!game.drag.moved && Math.hypot(dx, dy) < 4) return;
       game.drag.moved = true;
-      const nx = Math.max(0, Math.min(100, game.drag.startX + (dx / Math.max(1, stage.clientWidth)) * 100));
-      const ny = Math.max(0, Math.min(100, game.drag.startY + (dy / Math.max(1, stage.clientHeight)) * 100));
+      const pt = getStagePct(ev);
+      let nx = pt
+        ? Math.max(0, Math.min(100, pt.xPct + game.drag.grabOffsetX))
+        : Math.max(0, Math.min(100, game.drag.startX + (dx / Math.max(1, stage.offsetWidth)) * 100));
+      let ny = pt
+        ? Math.max(0, Math.min(100, pt.yPct + game.drag.grabOffsetY))
+        : Math.max(0, Math.min(100, game.drag.startY + (dy / Math.max(1, stage.offsetHeight)) * 100));
+      if (Number(game.scene?.snap_to_grid) === 1 && typeof snapPercentToBoardGridCell === "function") {
+        const snapped = snapPercentToBoardGridCell(
+          nx,
+          ny,
+          stage.offsetWidth,
+          stage.offsetHeight,
+          game.gridStepPx || Number(game.scene?.grid_size) || 48,
+          Boolean(game.diorama),
+          game.dioramaTilt
+        );
+        nx = snapped.xPct;
+        ny = snapped.yPct;
+      }
       game.drag.nextX = nx;
       game.drag.nextY = ny;
       game.drag.token.x = nx;
       game.drag.token.y = ny;
       game.drag.node.style.left = `${nx}%`;
       game.drag.node.style.top = `${ny}%`;
+      if (typeof computeBoardElementZIndex === "function") {
+        game.drag.node.style.zIndex = String(
+          computeBoardElementZIndex("character", Boolean(game.diorama), nx, ny, game.dioramaYaw, false, false)
+        );
+      }
       renderFogCanvas();
       return;
     }
@@ -1764,15 +2104,121 @@
     game.pan = null;
   });
 
+  function moveActiveJogoTokenByKey(dx, dy) {
+    const token = resolveActiveJogoToken();
+    const stage = document.getElementById("boardMapStage");
+    if (!token || !stage || !game.scene) return false;
+    const step = typeof stepPercentByBoardGrid === "function"
+      ? stepPercentByBoardGrid(
+          token.x,
+          token.y,
+          dx,
+          dy,
+          stage.offsetWidth,
+          stage.offsetHeight,
+          game.gridStepPx || Number(game.scene.grid_size) || 48,
+          Boolean(game.diorama),
+          game.dioramaTilt,
+          Number(game.scene.snap_to_grid) === 1
+        )
+      : {
+          xPct: Math.max(0, Math.min(100, Number(token.x) + dx * 4)),
+          yPct: Math.max(0, Math.min(100, Number(token.y) + dy * 4)),
+        };
+
+    token.x = step.xPct;
+    token.y = step.yPct;
+
+    let nextLightJson = null;
+    const cfg = getTokenLight(token);
+    if (cfg.enabled && cfg.mode === "cone") {
+      const nextDir = ((Math.round((Math.atan2(dy, dx) * 180) / Math.PI) % 360) + 360) % 360;
+      if (nextDir !== cfg.directionDeg) {
+        nextLightJson = JSON.stringify({ ...cfg, directionDeg: nextDir });
+        token.light_json = nextLightJson;
+        const dirInput = document.getElementById("jogoLanternDirInput");
+        const dirLabel = document.getElementById("jogoLanternDirLabel");
+        if (dirInput) dirInput.value = String(nextDir);
+        if (dirLabel) dirLabel.textContent = `${nextDir}°`;
+        sendSync("light-sync", {
+          sceneId: game.scene.id,
+          tokenId: token.id,
+          light_json: nextLightJson,
+        });
+      }
+    }
+
+    const node = stage.querySelector(`[data-token-id="${token.id}"]`);
+    if (node) {
+      node.style.left = `${step.xPct}%`;
+      node.style.top = `${step.yPct}%`;
+      if (typeof computeBoardElementZIndex === "function") {
+        node.style.zIndex = String(
+          computeBoardElementZIndex("character", Boolean(game.diorama), step.xPct, step.yPct, game.dioramaYaw, false, false)
+        );
+      }
+    }
+    renderFogCanvas();
+
+    window.clearTimeout(jogoMoveSaveTimer);
+    jogoMoveSaveTimer = window.setTimeout(async () => {
+      try {
+        const body = { x: token.x, y: token.y };
+        const latestCfg = getTokenLight(token);
+        if (latestCfg.enabled && latestCfg.mode === "cone" && token.light_json) {
+          body.light_json = token.light_json;
+        }
+        await api(`/api/board_tokens/${token.id}`, "PUT", body);
+        syncChannel?.postMessage({ type: "data-updated", campaignId: game.campaign?.id });
+      } catch (err) {
+        showToast(err.message || "Não foi possível mover o personagem.", "error");
+      }
+    }, 120);
+    return true;
+  }
+
   window.addEventListener("keydown", (ev) => {
-    const tag = ev.target?.tagName?.toUpperCase?.() || "";
-    if ((ev.key === "h" || ev.key === "H") && !["INPUT", "TEXTAREA", "SELECT"].includes(tag)) {
+    const target = ev.target;
+    const tag = target?.tagName?.toUpperCase?.() || "";
+    const isTyping = ["INPUT", "TEXTAREA", "SELECT"].includes(tag) || Boolean(target?.isContentEditable);
+    if (isTyping) return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+
+    if (ev.key === "h" || ev.key === "H") {
       game.hudHidden = !game.hudHidden;
       renderBoard();
-    } else if (ev.key === "Escape") {
+      return;
+    }
+    if (ev.key === "Escape") {
       if (game.pinnedMarkerId) { game.pinnedMarkerId = null; refreshMarkerCard(); }
       else if (game.rulerActive) { game.rulerActive = false; game.rulerStart = null; game.rulerCurrent = null; renderBoard(); }
       else if (game.pingActive) { game.pingActive = false; renderBoard(); }
+      return;
+    }
+
+    if (ev.key === "q" || ev.key === "Q" || ev.key === "e" || ev.key === "E") {
+      const token = resolveActiveJogoToken();
+      if (token) {
+        const cfg = getTokenLight(token);
+        if (cfg.enabled && cfg.mode === "cone") {
+          ev.preventDefault();
+          const delta = (ev.key === "q" || ev.key === "Q") ? -15 : 15;
+          const nextDir = ((Math.round(cfg.directionDeg + delta) % 360) + 360) % 360;
+          const dirInput = document.getElementById("jogoLanternDirInput");
+          const dirLabel = document.getElementById("jogoLanternDirLabel");
+          if (dirInput) dirInput.value = String(nextDir);
+          if (dirLabel) dirLabel.textContent = `${nextDir}°`;
+          persistJogoTokenLight(token, JSON.stringify({ ...cfg, directionDeg: nextDir }), false);
+          return;
+        }
+      }
+    }
+
+    if (typeof resolveKeyboardTokenMoveDirection === "function") {
+      const dir = resolveKeyboardTokenMoveDirection(ev.key, Boolean(game.diorama), game.dioramaYaw);
+      if (dir && moveActiveJogoTokenByKey(dir.dx, dir.dy)) {
+        ev.preventDefault();
+      }
     }
   });
 

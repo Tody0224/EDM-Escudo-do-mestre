@@ -1255,7 +1255,7 @@ function parseBoardDrawings(raw) {
 }
 
 function parseBoardFogState(raw) {
-  const fallback = { enabled: false, baseMode: "clear", ops: [] };
+  const fallback = { enabled: false, baseMode: "clear", baseType: "lighting", ops: [] };
   if (!raw) return fallback;
   try {
     const obj = typeof raw === "string" ? JSON.parse(raw) : raw;
@@ -1263,8 +1263,15 @@ function parseBoardFogState(raw) {
     return {
       enabled: Boolean(obj.enabled),
       baseMode: obj.baseMode === "covered" ? "covered" : "clear",
+      baseType: obj.baseType === "mist" ? "mist" : "lighting",
       ops: Array.isArray(obj.ops)
-        ? obj.ops.filter((op) => op && typeof op === "object" && Array.isArray(op.points) && op.points.length >= 1)
+        ? obj.ops
+          .filter((op) => op && typeof op === "object" && Array.isArray(op.points) && op.points.length >= 1)
+          .map((op) => ({
+            ...op,
+            action: op.action === "reveal" ? "reveal" : "cover",
+            fogType: op.fogType === "mist" ? "mist" : "lighting"
+          }))
         : []
     };
   } catch {
@@ -1451,20 +1458,10 @@ function isPointInsideFogOp(xPct, yPct, op, stageWidth = 960, stageHeight = 540)
   return false;
 }
 
-function isPointCoveredBySceneFog(xPct, yPct, fogState, scene = null, tokens = [], stageWidth = 960, stageHeight = 540) {
-  const fog = parseBoardFogState(fogState);
-  if (!fog.enabled) return false;
-  let covered = fog.baseMode === "covered";
+function isPointIlluminatedByTokens(xPct, yPct, scene = null, tokens = [], stageWidth = 960, stageHeight = 540, effectiveGridStepPx = null) {
   const w = Math.max(120, Number(stageWidth) || 960);
   const h = Math.max(120, Number(stageHeight) || 540);
-  for (const op of fog.ops) {
-    if (isPointInsideFogOp(xPct, yPct, op, w, h)) {
-      covered = op.action !== "reveal";
-    }
-  }
-  if (!covered) return false;
-
-  const gridStepPx = Math.max(12, Number(scene?.grid_size) || 48);
+  const gridStepPx = Math.max(8, Number(effectiveGridStepPx) || Number(scene?.grid_size) || 48);
   const gridMeters = normalizeClientGridMeters(scene?.grid_meters);
   const px = (Number(xPct) / 100) * w;
   const py = (Number(yPct) / 100) * h;
@@ -1478,20 +1475,155 @@ function isPointCoveredBySceneFog(xPct, yPct, fogState, scene = null, tokens = [
     const radiusPx = computeTokenLightRadiusPx(cfg, gridStepPx, gridMeters);
     const dist = Math.hypot(px - cx, py - cy);
     if (cfg.mode === "cone") {
-      if (dist <= Math.max(26, radiusPx * 0.22)) return false;
+      if (dist <= Math.max(26, radiusPx * 0.22)) return true;
       if (dist <= radiusPx * 0.92) {
         const ang = Math.atan2(py - cy, px - cx);
         const dir = (cfg.directionDeg * Math.PI) / 180;
         let diff = Math.abs(ang - dir) % (Math.PI * 2);
         if (diff > Math.PI) diff = Math.PI * 2 - diff;
         const halfAngle = ((cfg.angleDeg / 2) * Math.PI) / 180;
-        if (diff <= halfAngle) return false;
+        if (diff <= halfAngle) return true;
       }
     } else if (dist <= radiusPx * 0.92) {
-      return false;
+      return true;
     }
   }
-  return true;
+  return false;
+}
+
+function getPointFogCoverageType(xPct, yPct, fogState, scene = null, tokens = [], stageWidth = 960, stageHeight = 540, effectiveGridStepPx = null) {
+  const fog = parseBoardFogState(fogState);
+  if (!fog.enabled) return null;
+  let coverage = fog.baseMode === "covered" ? (fog.baseType === "mist" ? "mist" : "lighting") : null;
+  const w = Math.max(120, Number(stageWidth) || 960);
+  const h = Math.max(120, Number(stageHeight) || 540);
+  for (const op of fog.ops) {
+    if (isPointInsideFogOp(xPct, yPct, op, w, h)) {
+      coverage = op.action === "reveal" ? null : (op.fogType === "mist" ? "mist" : "lighting");
+    }
+  }
+  if (!coverage) return null;
+  if (isPointIlluminatedByTokens(xPct, yPct, scene, tokens, w, h, effectiveGridStepPx)) {
+    return null;
+  }
+  return coverage;
+}
+
+function isPointCoveredBySceneFog(xPct, yPct, fogState, scene = null, tokens = [], stageWidth = 960, stageHeight = 540, effectiveGridStepPx = null) {
+  return getPointFogCoverageType(xPct, yPct, fogState, scene, tokens, stageWidth, stageHeight, effectiveGridStepPx) !== null;
+}
+
+function computePerpendicularMistBillows(fogState, scene = null, tokens = [], stageWidth = 960, stageHeight = 540, dioramaYaw = 0, effectiveGridStepPx = null) {
+  const fog = parseBoardFogState(fogState);
+  if (!fog.enabled) return [];
+  const hasMistBase = fog.baseMode === "covered" && fog.baseType === "mist";
+  const hasMistOps = fog.ops.some((op) => op.action !== "reveal" && op.fogType === "mist");
+  if (!hasMistBase && !hasMistOps) return [];
+
+  const w = Math.max(120, Number(stageWidth) || 960);
+  const h = Math.max(120, Number(stageHeight) || 540);
+  const cols = 12;
+  const rows = 8;
+  const billows = [];
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const jitterX = (((r * 7 + c * 13) % 5) - 2) * 0.75;
+      const jitterY = (((r * 11 + c * 5) % 5) - 2) * 0.7;
+      const x = Math.max(3, Math.min(97, Math.round((((c + 0.5) / cols) * 100 + jitterX) * 10) / 10));
+      const y = Math.max(4, Math.min(96, Math.round((((r + 0.5) / rows) * 100 + jitterY) * 10) / 10));
+      const cov = getPointFogCoverageType(x, y, fog, scene, tokens, w, h, effectiveGridStepPx);
+      if (cov !== "mist") continue;
+      const variant = (r * 3 + c) % 3;
+      const widthPct = Math.round((100 / cols) * (2.25 + variant * 0.18) * 10) / 10;
+      const heightPct = Math.round((100 / rows) * (1.85 + ((variant + 1) % 3) * 0.16) * 10) / 10;
+      const zIndex = computeBoardElementZIndex("overlay", true, x, y, dioramaYaw, false, false) + 25;
+      billows.push({
+        id: `m_${r}_${c}`,
+        x,
+        y,
+        widthPct,
+        heightPct,
+        variant,
+        zIndex
+      });
+    }
+  }
+  return billows;
+}
+
+function snapPercentToBoardGridCell(xPct, yPct, stageWidth, stageHeight, gridStepPx, isDiorama = false, tiltDeg = 54) {
+  const metrics = computeAdaptiveBoardGridMetrics(stageWidth, stageHeight, gridStepPx, Boolean(isDiorama), tiltDeg);
+  const clampedX = Math.max(0, Math.min(100, Number(xPct) || 0));
+  const clampedY = Math.max(0, Math.min(100, Number(yPct) || 0));
+  const px = (clampedX / 100) * metrics.width;
+  const py = (clampedY / 100) * metrics.height;
+  const maxCol = Math.max(0, isDiorama ? metrics.cols - 1 : Math.max(0, Math.ceil(metrics.width / metrics.cellW) - 1));
+  const maxRow = Math.max(0, isDiorama ? metrics.rows - 1 : Math.max(0, Math.ceil(metrics.height / metrics.cellH) - 1));
+  const col = Math.max(0, Math.min(maxCol, Math.floor(px / metrics.cellW)));
+  const row = Math.max(0, Math.min(maxRow, Math.floor(py / metrics.cellH)));
+  const centerX = Math.min(metrics.width, Math.max(0, (col + 0.5) * metrics.cellW));
+  const centerY = Math.min(metrics.height, Math.max(0, (row + 0.5) * metrics.cellH));
+  return {
+    xPct: Math.round(((centerX / metrics.width) * 100) * 1000) / 1000,
+    yPct: Math.round(((centerY / metrics.height) * 100) * 1000) / 1000,
+    col,
+    row,
+    cellW: metrics.cellW,
+    cellH: metrics.cellH,
+    cols: metrics.cols,
+    rows: metrics.rows
+  };
+}
+
+function resolveKeyboardTokenMoveDirection(key, isDiorama = false, yawDeg = 0) {
+  const normalized = String(key || "").toLowerCase();
+  let sx = 0;
+  let sy = 0;
+  if (normalized === "arrowup" || normalized === "w") sy = -1;
+  else if (normalized === "arrowdown" || normalized === "s") sy = 1;
+  else if (normalized === "arrowleft" || normalized === "a") sx = -1;
+  else if (normalized === "arrowright" || normalized === "d") sx = 1;
+  else return null;
+
+  if (!isDiorama) {
+    return { dx: sx, dy: sy };
+  }
+  const snappedYaw = Math.round(normalizeBoardYaw(yawDeg) / 90) * 90;
+  const rad = (snappedYaw * Math.PI) / 180;
+  const cos = Math.round(Math.cos(rad));
+  const sin = Math.round(Math.sin(rad));
+  const dx = sx * cos + sy * sin;
+  const dy = -sx * sin + sy * cos;
+  return { dx, dy };
+}
+
+function stepPercentByBoardGrid(xPct, yPct, dx, dy, stageWidth, stageHeight, gridStepPx, isDiorama = false, tiltDeg = 54, snapToGrid = false) {
+  const metrics = computeAdaptiveBoardGridMetrics(stageWidth, stageHeight, gridStepPx, Boolean(isDiorama), tiltDeg);
+  const stepX = Number(dx) || 0;
+  const stepY = Number(dy) || 0;
+  if (snapToGrid) {
+    const current = snapPercentToBoardGridCell(xPct, yPct, stageWidth, stageHeight, gridStepPx, isDiorama, tiltDeg);
+    const maxCol = Math.max(0, isDiorama ? metrics.cols - 1 : Math.max(0, Math.ceil(metrics.width / metrics.cellW) - 1));
+    const maxRow = Math.max(0, isDiorama ? metrics.rows - 1 : Math.max(0, Math.ceil(metrics.height / metrics.cellH) - 1));
+    const nextCol = Math.max(0, Math.min(maxCol, current.col + stepX));
+    const nextRow = Math.max(0, Math.min(maxRow, current.row + stepY));
+    const cx = Math.min(metrics.width, Math.max(0, (nextCol + 0.5) * metrics.cellW));
+    const cy = Math.min(metrics.height, Math.max(0, (nextRow + 0.5) * metrics.cellH));
+    return {
+      xPct: Math.round(((cx / metrics.width) * 100) * 1000) / 1000,
+      yPct: Math.round(((cy / metrics.height) * 100) * 1000) / 1000,
+      col: nextCol,
+      row: nextRow
+    };
+  }
+  const px = ((Number(xPct) || 0) / 100) * metrics.width + stepX * metrics.cellW;
+  const py = ((Number(yPct) || 0) / 100) * metrics.height + stepY * metrics.cellH;
+  const nextX = Math.max(0, Math.min(100, (px / metrics.width) * 100));
+  const nextY = Math.max(0, Math.min(100, (py / metrics.height) * 100));
+  return {
+    xPct: Math.round(nextX * 1000) / 1000,
+    yPct: Math.round(nextY * 1000) / 1000
+  };
 }
 
 function unprojectDioramaClientPoint(params) {
@@ -1705,7 +1837,13 @@ if (typeof module !== "undefined" && module.exports) {
     doesPointHitDrawingShape,
     eraseDrawingsAtPoint,
     isPointInsideFogOp,
+    isPointIlluminatedByTokens,
+    getPointFogCoverageType,
     isPointCoveredBySceneFog,
+    computePerpendicularMistBillows,
+    snapPercentToBoardGridCell,
+    resolveKeyboardTokenMoveDirection,
+    stepPercentByBoardGrid,
     unprojectDioramaClientPoint,
     resolveBoardStagePercentCoords
   };

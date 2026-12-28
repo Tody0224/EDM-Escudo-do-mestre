@@ -1484,6 +1484,7 @@ function renderSceneBoard(scene) {
                 ${tokens.map((token) => renderBoardToken(token, tokens)).join("")}
                 ${props.map((prop) => renderBoardProp(prop, tokens)).join("")}
                 ${markers.map((marker) => renderBoardMarker(marker)).join("")}
+                ${typeof renderBoardFogMistLayer === "function" ? renderBoardFogMistLayer(scene) : ""}
               </div>
               <div
                 id="boardMapOverlay"
@@ -2984,8 +2985,11 @@ function startBoardElementDrag(event, kind, id) {
   const node = event.currentTarget;
   const stage = $("boardMapStage");
   const rect = stage?.getBoundingClientRect?.() || { width: 0, height: 0 };
-  const stageW = Math.max(1, stage?.clientWidth || rect.width || 1);
-  const stageH = Math.max(1, stage?.clientHeight || rect.height || 1);
+  const stageW = Math.max(1, stage?.offsetWidth || stage?.clientWidth || rect.width || 1);
+  const stageH = Math.max(1, stage?.offsetHeight || stage?.clientHeight || rect.height || 1);
+  const grabStart = typeof resolveBoardStagePercentCoords === "function"
+    ? resolveBoardStagePercentCoords(event, stage)
+    : null;
   boardDragState = {
     kind,
     id,
@@ -2993,6 +2997,7 @@ function startBoardElementDrag(event, kind, id) {
     stage,
     startClientX: event.clientX,
     startClientY: event.clientY,
+    grabStart,
     startX: Number(record.x) || 50,
     startY: Number(record.y) || 50,
     stageW,
@@ -3098,29 +3103,54 @@ function moveBoardElement(event) {
   if (!drag.moved && Math.hypot(dxPx, dyPx) < 4) return;
   drag.moved = true;
 
-  const delta = typeof computeBoardDeltaPercent === "function"
-    ? computeBoardDeltaPercent(
-      dxPx,
-      dyPx,
-      drag.stageW,
-      drag.stageH,
-      Boolean(state.boardDioramaMode),
-      state.boardDioramaYaw || 0,
-      state.boardDioramaTilt || 54
-    )
-    : { dxPct: (dxPx / drag.stageW) * 100, dyPct: (dyPx / drag.stageH) * 100 };
-
-  let x = Math.max(0, Math.min(100, drag.startX + delta.dxPct));
-  let y = Math.max(0, Math.min(100, drag.startY + delta.dyPct));
+  let x;
+  let y;
+  const liveStagePt = drag.grabStart && typeof resolveBoardStagePercentCoords === "function"
+    ? resolveBoardStagePercentCoords(event, drag.stage)
+    : null;
+  if (liveStagePt && drag.grabStart) {
+    x = Math.max(0, Math.min(100, drag.startX + (liveStagePt.xPct - drag.grabStart.xPct)));
+    y = Math.max(0, Math.min(100, drag.startY + (liveStagePt.yPct - drag.grabStart.yPct)));
+  } else {
+    const delta = typeof computeBoardDeltaPercent === "function"
+      ? computeBoardDeltaPercent(
+        dxPx,
+        dyPx,
+        drag.stageW,
+        drag.stageH,
+        Boolean(state.boardDioramaMode),
+        state.boardDioramaYaw || 0,
+        state.boardDioramaTilt || 54
+      )
+      : { dxPct: (dxPx / drag.stageW) * 100, dyPct: (dyPx / drag.stageH) * 100 };
+    x = Math.max(0, Math.min(100, drag.startX + delta.dxPct));
+    y = Math.max(0, Math.min(100, drag.startY + delta.dyPct));
+  }
 
   const scene = state.scenes.find((entry) => entry.id === state.boardSceneId);
   if (scene?.snap_to_grid && Number(scene.grid_size) > 0) {
     const gridSize = getBoardGridStep(scene);
-    const gridLayout = computeBoardGridLayout(drag.stageW, drag.stageH, gridSize, Boolean(state.boardDioramaMode), state.boardDioramaTilt || 54);
-    const stepX = (gridLayout.cellW / drag.stageW) * 100;
-    const stepY = (gridLayout.cellH / drag.stageH) * 100;
-    if (stepX > 0) x = Math.max(0, Math.min(100, Math.round(x / stepX) * stepX));
-    if (stepY > 0) y = Math.max(0, Math.min(100, Math.round(y / stepY) * stepY));
+    const liveStageW = Math.max(1, drag.stage?.offsetWidth || drag.stage?.clientWidth || drag.stageW);
+    const liveStageH = Math.max(1, drag.stage?.offsetHeight || drag.stage?.clientHeight || drag.stageH);
+    if (typeof snapPercentToBoardGridCell === "function") {
+      const snapped = snapPercentToBoardGridCell(
+        x,
+        y,
+        liveStageW,
+        liveStageH,
+        gridSize,
+        Boolean(state.boardDioramaMode),
+        state.boardDioramaTilt || 54
+      );
+      x = snapped.xPct;
+      y = snapped.yPct;
+    } else {
+      const gridLayout = computeBoardGridLayout(liveStageW, liveStageH, gridSize, Boolean(state.boardDioramaMode), state.boardDioramaTilt || 54);
+      const col = Math.max(0, Math.floor(((x / 100) * liveStageW) / gridLayout.cellW));
+      const row = Math.max(0, Math.floor(((y / 100) * liveStageH) / gridLayout.cellH));
+      x = Math.max(0, Math.min(100, (((col + 0.5) * gridLayout.cellW) / liveStageW) * 100));
+      y = Math.max(0, Math.min(100, (((row + 0.5) * gridLayout.cellH) / liveStageH) * 100));
+    }
   }
 
   drag.node.style.left = `${x}%`;
@@ -4572,31 +4602,87 @@ function setBoardToolbarTab(tab) {
   if (state.boardToolbarTab === "video") requestBoardVideoState();
 }
 
-function moveSelectedBoardTokenByGrid(dx, dy) {
-  if (state.boardGameMode) return;
+function resolveActiveKeyboardBoardToken(eventTarget = null) {
+  const sceneId = Number(state.boardSceneId);
   const selection = state.boardSelection;
-  const token = selection?.type === "token"
-    ? state.board_tokens.find((entry) => entry.id === selection.id)
-    : null;
+  if (selection?.type === "token") {
+    const selected = state.board_tokens.find((entry) => entry.id === selection.id && Number(entry.scene_id) === sceneId);
+    if (boardCanEditToken(selected)) return selected;
+  }
+  const focusedTokenEl = eventTarget?.closest?.('[data-board-kind="token"][data-board-id]');
+  if (focusedTokenEl) {
+    const focusedId = Number(focusedTokenEl.dataset.boardId);
+    const focused = state.board_tokens.find((entry) => entry.id === focusedId && Number(entry.scene_id) === sceneId);
+    if (boardCanEditToken(focused)) {
+      state.boardSelection = { type: "token", id: focused.id };
+      return focused;
+    }
+  }
+  const editableAgents = state.board_tokens.filter(
+    (entry) => Number(entry.scene_id) === sceneId && entry.entity_type === "agent" && boardCanEditToken(entry)
+  );
+  if (editableAgents.length === 1 || (boardIsPlayerView() && editableAgents.length > 0)) {
+    state.boardSelection = { type: "token", id: editableAgents[0].id };
+    return editableAgents[0];
+  }
+  return null;
+}
+
+function moveSelectedBoardTokenByGrid(dx, dy, targetToken = null) {
+  if (state.boardGameMode) return;
+  const token = targetToken || resolveActiveKeyboardBoardToken();
   if (!boardCanEditToken(token)) return;
   const stage = $("boardMapStage");
   const scene = state.scenes.find((entry) => entry.id === token?.scene_id);
   const gridSize = getBoardGridStep(scene);
   if (!token || !stage || !gridSize || gridSize <= 0) return;
 
-  const previous = { x: token.x, y: token.y };
+  const previous = { x: token.x, y: token.y, light_json: token.light_json };
   if (!boardTokenPersistedPositions.has(token.id)) {
     boardTokenPersistedPositions.set(token.id, previous);
   }
-  const width = stage.clientWidth;
-  const height = stage.clientHeight;
-  const gridLayout = computeBoardGridLayout(width, height, gridSize, Boolean(state.boardDioramaMode), state.boardDioramaTilt || 54);
-  const pixelX = token.x / 100 * width + dx * gridLayout.cellW;
-  const pixelY = token.y / 100 * height + dy * gridLayout.cellH;
-  const next = {
-    x: Math.max(0, Math.min(100, pixelX / width * 100)),
-    y: Math.max(0, Math.min(100, pixelY / height * 100))
-  };
+  const width = Math.max(1, stage.offsetWidth || stage.clientWidth || 1);
+  const height = Math.max(1, stage.offsetHeight || stage.clientHeight || 1);
+  const stepped = typeof stepPercentByBoardGrid === "function"
+    ? stepPercentByBoardGrid(
+      token.x,
+      token.y,
+      dx,
+      dy,
+      width,
+      height,
+      gridSize,
+      Boolean(state.boardDioramaMode),
+      state.boardDioramaTilt || 54,
+      Boolean(scene?.snap_to_grid)
+    )
+    : (() => {
+      const gridLayout = computeBoardGridLayout(width, height, gridSize, Boolean(state.boardDioramaMode), state.boardDioramaTilt || 54);
+      const pixelX = (token.x / 100) * width + dx * gridLayout.cellW;
+      const pixelY = (token.y / 100) * height + dy * gridLayout.cellH;
+      return {
+        xPct: Math.max(0, Math.min(100, (pixelX / width) * 100)),
+        yPct: Math.max(0, Math.min(100, (pixelY / height) * 100))
+      };
+    })();
+
+  const next = { x: stepped.xPct, y: stepped.yPct };
+  const putPayload = { x: next.x, y: next.y };
+
+  // Se o personagem estiver com lanterna em cone ativa, gira o feixe na direção do passo
+  if (typeof parseTokenLightConfig === "function") {
+    const lightCfg = parseTokenLightConfig(token.light_json);
+    if (lightCfg.enabled && lightCfg.mode === "cone" && (dx !== 0 || dy !== 0)) {
+      const dirDeg = ((Math.round((Math.atan2(dy, dx) * 180) / Math.PI) % 360) + 360) % 360;
+      if (dirDeg !== lightCfg.directionDeg) {
+        const nextLightJson = JSON.stringify({ ...lightCfg, directionDeg: dirDeg });
+        token.light_json = nextLightJson;
+        putPayload.light_json = nextLightJson;
+        sendBoardSilentSync?.("light-sync", { tokenId: token.id, sceneId: token.scene_id, light_json: nextLightJson });
+      }
+    }
+  }
+
   token.x = next.x;
   token.y = next.y;
   const tokenElement = stage.querySelector(
@@ -4610,28 +4696,38 @@ function moveSelectedBoardTokenByGrid(dx, dy) {
     }
   }
   refreshBoardStandeeFacings(stage);
+  if (typeof renderBoardFogCanvas === "function") {
+    renderBoardFogCanvas(scene);
+  }
 
   const previousSave = boardTokenKeyboardQueues.get(token.id) || Promise.resolve();
   const save = previousSave
     .catch(() => {})
-    .then(() => api(`/api/board_tokens/${token.id}`, "PUT", next));
+    .then(() => api(`/api/board_tokens/${token.id}`, "PUT", putPayload));
   boardTokenKeyboardQueues.set(token.id, save);
   save.then(
     () => {
-      boardTokenPersistedPositions.set(token.id, next);
+      boardTokenPersistedPositions.set(token.id, { x: next.x, y: next.y, light_json: token.light_json });
       if (boardTokenKeyboardQueues.get(token.id) === save) {
         boardTokenKeyboardQueues.delete(token.id);
       }
+      if (typeof boardSyncChannel !== "undefined" && boardSyncChannel && state.activeCampaignId) {
+        boardSyncChannel.postMessage({ type: "data-updated", campaignId: state.activeCampaignId });
+      }
     },
     (error) => {
-      console.error("Falha ao salvar movimento do token pelas setas:", error);
+      console.error("Falha ao salvar movimento do token pelo teclado:", error);
       if (token.x === next.x && token.y === next.y) {
         const saved = boardTokenPersistedPositions.get(token.id) || previous;
         token.x = saved.x;
         token.y = saved.y;
+        if (saved.light_json !== undefined) token.light_json = saved.light_json;
         if (tokenElement?.isConnected) {
           tokenElement.style.left = `${saved.x}%`;
           tokenElement.style.top = `${saved.y}%`;
+        }
+        if (typeof renderBoardFogCanvas === "function") {
+          renderBoardFogCanvas(scene);
         }
       }
       if (boardTokenKeyboardQueues.get(token.id) === save) {
@@ -4646,21 +4742,48 @@ function handleBoardTokenArrowKeys(event) {
     state.boardGameMode ||
     state.viewMode !== "board" ||
     state.boardMode !== "map" ||
-    state.boardSelection?.type !== "token" ||
-    event.altKey || event.ctrlKey || event.metaKey ||
-    event.target.matches("input, textarea, select, button, [contenteditable='true']")
+    state.boardAssetsModalOpen ||
+    state.boardCropModal ||
+    state.boardLightModalTokenId ||
+    event.altKey || event.ctrlKey || event.metaKey
   ) {
     return;
   }
-  const direction = {
-    ArrowUp: [0, -1],
-    ArrowDown: [0, 1],
-    ArrowLeft: [-1, 0],
-    ArrowRight: [1, 0]
-  }[event.key];
-  if (!direction) return;
+  const target = event.target;
+  if (
+    target &&
+    (target.matches?.("input, textarea, select, [contenteditable='true']") || target.isContentEditable)
+  ) {
+    return;
+  }
+  if (target?.matches?.("button") && !target.closest?.(".board-token")) {
+    return;
+  }
+
+  const token = resolveActiveKeyboardBoardToken(target);
+  if (!token) return;
+
+  const lowerKey = String(event.key || "").toLowerCase();
+  if ((lowerKey === "q" || lowerKey === "e") && typeof applyQuickTokenLight === "function" && typeof parseTokenLightConfig === "function") {
+    const cfg = parseTokenLightConfig(token.light_json);
+    if (cfg.enabled && cfg.mode === "cone") {
+      event.preventDefault();
+      const delta = lowerKey === "q" ? -15 : 15;
+      applyQuickTokenLight(token.id, { directionDeg: (cfg.directionDeg + delta + 360) % 360 });
+      return;
+    }
+  }
+
+  const resolved = typeof resolveKeyboardTokenMoveDirection === "function"
+    ? resolveKeyboardTokenMoveDirection(event.key, Boolean(state.boardDioramaMode), state.boardDioramaYaw || 0)
+    : (() => {
+      const map = { ArrowUp: [0, -1], w: [0, -1], ArrowDown: [0, 1], s: [0, 1], ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0] };
+      const pair = map[event.key] || map[lowerKey];
+      return pair ? { dx: pair[0], dy: pair[1] } : null;
+    })();
+  if (!resolved) return;
   event.preventDefault();
-  moveSelectedBoardTokenByGrid(direction[0], direction[1]);
+  moveSelectedBoardTokenByGrid(resolved.dx, resolved.dy, token);
 }
 
 function openAgentFromBoard(agentId) {
@@ -5498,6 +5621,13 @@ function refreshBoardDioramaDepths(stage) {
     const selected = state.boardSelection?.type === kind && state.boardSelection.id === id;
     const layer = kind === "token" ? "character" : kind === "prop" ? getBoardLayerInfo(record.layer).key : "overlay";
     node.style.zIndex = String(getBoardElementZIndex(layer, record.x, record.y, selected, kind === "marker"));
+  });
+  stage.querySelectorAll(".board-fog-mist-billow[data-board-x][data-board-y]").forEach((billow) => {
+    const bx = Number(billow.dataset.boardX);
+    const by = Number(billow.dataset.boardY);
+    if (Number.isFinite(bx) && Number.isFinite(by)) {
+      billow.style.zIndex = String(getBoardElementZIndex("overlay", bx, by, false, false) + 25);
+    }
   });
 }
 

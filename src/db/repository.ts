@@ -4205,9 +4205,9 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
         if (!agent || !isUserAssignedToAgent(agent, user)) {
           throw new HttpError(403, 'Você só pode mover o token do seu próprio agente.');
         }
-        const allowedPlayerFields = new Set(['x', 'y']);
+        const allowedPlayerFields = new Set(['x', 'y', 'light_json']);
         if (Object.keys(updates).some((k) => !allowedPlayerFields.has(k))) {
-          throw new HttpError(403, 'Jogadores só podem mover a posição do seu token.');
+          throw new HttpError(403, 'Jogadores só podem mover ou ajustar a luz do seu próprio token.');
         }
       }
 

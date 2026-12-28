@@ -50,17 +50,18 @@ function getSceneDrawingsList(scene) {
 }
 
 function getSceneFogState(scene) {
-  if (!scene) return { enabled: false, baseMode: "clear", ops: [] };
+  if (!scene) return { enabled: false, baseMode: "clear", baseType: "lighting", ops: [] };
   if (typeof parseBoardFogState === "function") return parseBoardFogState(scene.fog_json);
   try {
     const parsed = JSON.parse(scene.fog_json || "{}");
     return {
       enabled: Boolean(parsed?.enabled),
       baseMode: parsed?.baseMode === "covered" ? "covered" : "clear",
+      baseType: parsed?.baseType === "mist" ? "mist" : "lighting",
       ops: Array.isArray(parsed?.ops) ? parsed.ops : []
     };
   } catch {
-    return { enabled: false, baseMode: "clear", ops: [] };
+    return { enabled: false, baseMode: "clear", baseType: "lighting", ops: [] };
   }
 }
 
@@ -128,11 +129,17 @@ function renderBoardDrawingsLayer(scene) {
   `;
 }
 
+function renderBoardFogMistLayer(scene) {
+  const playerView = boardIsPlayerOrGameView();
+  return `<div id="boardFogMistLayer" class="board-fog-mist-layer ${playerView ? "is-player-view" : ""}" data-fog-scene-id="${scene?.id || ""}" aria-hidden="true"></div>`;
+}
+
 function renderBoardFogLayer(scene) {
   const fog = getSceneFogState(scene);
   const active = !boardIsPlayerOrGameView() && state.boardToolbarTab === "fog";
   const hasVisibleFog = fog.enabled;
   return `
+    <canvas id="boardLightGlowCanvas" class="board-light-glow-canvas" hidden aria-hidden="true"></canvas>
     <div id="boardFogLayer" class="board-fog-layer ${active ? "is-interactive" : ""} ${hasVisibleFog ? "is-enabled" : ""}" data-fog-scene-id="${scene.id}" ${active ? `onpointerdown="startBoardFogInteraction(event, ${scene.id})"` : ""}>
       <canvas id="boardFogCanvas" class="board-fog-canvas" ${hasVisibleFog ? "" : "hidden"}></canvas>
     </div>
@@ -167,13 +174,32 @@ function refreshBoardDrawingsDom(scene = getActiveBoardSceneObj()) {
   svg.innerHTML = shapes.map((s) => renderBoardDrawingShapeSvg(s)).join("") + draftHtml;
 }
 
-function drawFogOpOnCanvas(ctx, width, height, op) {
+function getBoardEffectiveGridStepPx(scene, width, height) {
+  const rawStep = typeof getBoardGridStep === "function" ? getBoardGridStep(scene) : (Number(scene?.grid_size) || 48);
+  if (typeof computeBoardGridLayout === "function" && width > 0 && height > 0) {
+    const layout = computeBoardGridLayout(width, height, rawStep, Boolean(state.boardDioramaMode), state.boardDioramaTilt || 54);
+    if (layout && layout.cellW > 0) return layout.cellW;
+  }
+  return Math.max(8, Number(rawStep) || 48);
+}
+
+function drawFogOpOnCanvas(ctx, width, height, op, isDiorama = false) {
   if (!op || !Array.isArray(op.points) || !op.points.length) return;
   ctx.save();
   if (op.action === "reveal") {
     ctx.globalCompositeOperation = "destination-out";
     ctx.fillStyle = "rgba(0,0,0,1)";
     ctx.strokeStyle = "rgba(0,0,0,1)";
+  } else if (op.fogType === "mist") {
+    ctx.globalCompositeOperation = "source-over";
+    if (isDiorama) {
+      ctx.filter = "blur(10px)";
+      ctx.fillStyle = "rgba(154, 174, 194, 0.28)";
+      ctx.strokeStyle = "rgba(154, 174, 194, 0.28)";
+    } else {
+      ctx.fillStyle = "rgba(156, 174, 192, 0.92)";
+      ctx.strokeStyle = "rgba(156, 174, 192, 0.92)";
+    }
   } else {
     ctx.globalCompositeOperation = "source-over";
     ctx.fillStyle = "rgba(6, 9, 14, 1)";
@@ -222,9 +248,21 @@ function drawFogOpOnCanvas(ctx, width, height, op) {
   ctx.restore();
 }
 
-function drawTokenLanternCutouts(ctx, width, height, scene) {
+function hexToRgbaString(hex, alpha) {
+  const clean = String(hex || "#fef08a").replace("#", "");
+  if (clean.length !== 6) return `rgba(254, 240, 138, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
+    return `rgba(254, 240, 138, ${alpha})`;
+  }
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function drawTokenLanternCutouts(ctx, width, height, scene, effectiveGridStepPx) {
   const tokens = (state.board_tokens || []).filter((t) => t.scene_id === scene.id);
-  const gridStepPx = Math.max(12, Number(scene.grid_size) || 48);
+  const gridStepPx = Math.max(8, Number(effectiveGridStepPx) || getBoardEffectiveGridStepPx(scene, width, height));
   const gridMeters = Number(scene.grid_meters) > 0 ? Number(scene.grid_meters) : 1;
 
   for (const token of tokens) {
@@ -253,7 +291,6 @@ function drawTokenLanternCutouts(ctx, width, height, scene) {
       ctx.arc(cx, cy, radiusPx, dirRad - halfAngleRad, dirRad + halfAngleRad);
       ctx.closePath();
       ctx.fill();
-      // Pequeno halo suave ao redor do próprio token para não ficar no breu absoluto
       const selfGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, Math.max(26, radiusPx * 0.22));
       selfGrad.addColorStop(0, "rgba(0,0,0,0.9)");
       selfGrad.addColorStop(1, "rgba(0,0,0,0)");
@@ -275,14 +312,104 @@ function drawTokenLanternCutouts(ctx, width, height, scene) {
   }
 }
 
-function syncBoardFogObjectVisibility(scene, fogState, width = 960, height = 540) {
+function renderBoardLightGlowCanvas(scene, width, height, effectiveGridStepPx) {
+  const glowCanvas = document.getElementById("boardLightGlowCanvas");
+  if (!glowCanvas || !scene) return;
+  const tokens = (state.board_tokens || []).filter((t) => t.scene_id === scene.id);
+  const activeTokens = tokens.filter((token) => {
+    if (boardIsPlayerOrGameView() && Number(token.is_hidden) === 1) return false;
+    return getTokenLightConfigObj(token).enabled;
+  });
+  if (!activeTokens.length) {
+    glowCanvas.hidden = true;
+    return;
+  }
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  glowCanvas.width = Math.round(width * dpr);
+  glowCanvas.height = Math.round(height * dpr);
+  glowCanvas.hidden = false;
+  const ctx = glowCanvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+
+  const gridStepPx = Math.max(8, Number(effectiveGridStepPx) || getBoardEffectiveGridStepPx(scene, width, height));
+  const gridMeters = Number(scene.grid_meters) > 0 ? Number(scene.grid_meters) : 1;
+
+  for (const token of activeTokens) {
+    const cfg = getTokenLightConfigObj(token);
+    const cx = (Number(token.x) / 100) * width;
+    const cy = (Number(token.y) / 100) * height;
+    const radiusPx = typeof computeTokenLightRadiusPx === "function"
+      ? computeTokenLightRadiusPx(cfg, gridStepPx, gridMeters)
+      : Math.max(36, (cfg.rangeMeters / gridMeters) * gridStepPx);
+
+    ctx.save();
+    if (cfg.mode === "cone") {
+      const dirRad = (cfg.directionDeg * Math.PI) / 180;
+      const halfAngleRad = ((cfg.angleDeg / 2) * Math.PI) / 180;
+      const grad = ctx.createRadialGradient(cx, cy, radiusPx * 0.04, cx, cy, radiusPx);
+      grad.addColorStop(0, hexToRgbaString(cfg.color, 0.34));
+      grad.addColorStop(0.55, hexToRgbaString(cfg.color, 0.16));
+      grad.addColorStop(1, hexToRgbaString(cfg.color, 0));
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, radiusPx, dirRad - halfAngleRad, dirRad + halfAngleRad);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      const grad = ctx.createRadialGradient(cx, cy, radiusPx * 0.05, cx, cy, radiusPx);
+      grad.addColorStop(0, hexToRgbaString(cfg.color, 0.3));
+      grad.addColorStop(0.6, hexToRgbaString(cfg.color, 0.14));
+      grad.addColorStop(1, hexToRgbaString(cfg.color, 0));
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function renderBoardFogMistBillows(scene, effectiveFog, width = 960, height = 540, effectiveGridStepPx = null) {
+  const mistLayer = typeof document !== "undefined" ? document.getElementById?.("boardFogMistLayer") : null;
+  if (!mistLayer || !scene) return;
+  const playerView = boardIsPlayerOrGameView();
+  mistLayer.classList.toggle("is-player-view", playerView);
+  if (!effectiveFog?.enabled || typeof computePerpendicularMistBillows !== "function") {
+    mistLayer.classList.remove("has-mist");
+    mistLayer.innerHTML = "";
+    return;
+  }
+  const tokens = (state.board_tokens || []).filter((t) => t.scene_id === scene.id);
+  const yaw = Number(state.boardDioramaYaw) || 0;
+  const billows = computePerpendicularMistBillows(effectiveFog, scene, tokens, width, height, yaw, effectiveGridStepPx);
+  if (!billows.length) {
+    mistLayer.classList.remove("has-mist");
+    mistLayer.innerHTML = "";
+    return;
+  }
+  mistLayer.classList.add("has-mist");
+  mistLayer.innerHTML = billows.map((b) => `
+    <div
+      class="board-fog-mist-billow is-v${b.variant}"
+      data-mist-id="${esc(b.id)}"
+      data-board-x="${b.x}"
+      data-board-y="${b.y}"
+      style="left:${b.x}%;top:${b.y}%;width:${b.widthPct}%;height:${b.heightPct}%;z-index:${b.zIndex};"
+    ></div>
+  `).join("");
+}
+
+function syncBoardFogObjectVisibility(scene, fogState, width = 960, height = 540, effectiveGridStepPx = null) {
   const stage = typeof document !== "undefined" ? document.getElementById?.("boardMapStage") : null;
   if (!stage || !scene) return;
   const playerView = boardIsPlayerOrGameView();
   const effectiveFog = boardFogDraft && fogState?.enabled
     ? { ...fogState, ops: [...(fogState.ops || []), boardFogDraft] }
     : boardFogDraft
-      ? { enabled: true, baseMode: "clear", ops: [boardFogDraft] }
+      ? { enabled: true, baseMode: "clear", baseType: state.boardFogType || "lighting", ops: [boardFogDraft] }
       : fogState;
   const tokens = (state.board_tokens || []).filter((t) => t.scene_id === scene.id);
   const elements = stage.querySelectorAll?.('[data-board-kind="prop"], [data-board-kind="marker"], [data-board-kind="token"]') || [];
@@ -306,7 +433,7 @@ function syncBoardFogObjectVisibility(scene, fogState, width = 960, height = 540
       continue;
     }
     const covered = typeof isPointCoveredBySceneFog === "function"
-      ? isPointCoveredBySceneFog(xPct, yPct, effectiveFog, scene, tokens, width, height)
+      ? isPointCoveredBySceneFog(xPct, yPct, effectiveFog, scene, tokens, width, height, effectiveGridStepPx)
       : false;
     el.classList?.toggle("is-fog-hidden", Boolean(playerView && covered));
     el.classList?.toggle("is-fog-dimmed", Boolean(!playerView && covered));
@@ -319,15 +446,27 @@ function renderBoardFogCanvas(scene = getActiveBoardSceneObj()) {
   if (!canvas || !layer || !scene) return;
   const fog = getSceneFogState(scene);
   const hasDraft = Boolean(boardFogDraft);
+  const stage = document.getElementById("boardMapStage");
+  const width = Math.max(120, Math.round(stage?.offsetWidth || layer.offsetWidth || 960));
+  const height = Math.max(120, Math.round(stage?.offsetHeight || layer.offsetHeight || 540));
+  const effectiveGridStepPx = getBoardEffectiveGridStepPx(scene, width, height);
+
+  renderBoardLightGlowCanvas(scene, width, height, effectiveGridStepPx);
+
+  const effectiveFog = boardFogDraft && fog.enabled
+    ? { ...fog, ops: [...(fog.ops || []), boardFogDraft] }
+    : boardFogDraft
+      ? { enabled: true, baseMode: "clear", baseType: state.boardFogType || "lighting", ops: [boardFogDraft] }
+      : fog;
+
   if (!fog.enabled && !hasDraft) {
     canvas.hidden = true;
     layer.classList.remove("is-enabled");
-    syncBoardFogObjectVisibility(scene, fog, 960, 540);
+    renderBoardFogMistBillows(scene, effectiveFog, width, height, effectiveGridStepPx);
+    syncBoardFogObjectVisibility(scene, fog, width, height, effectiveGridStepPx);
     return;
   }
-  const rect = layer.getBoundingClientRect?.() || { width: 960, height: 540 };
-  const width = Math.max(120, Math.round(rect.width || layer.offsetWidth || 960));
-  const height = Math.max(120, Math.round(rect.height || layer.offsetHeight || 540));
+
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
@@ -339,24 +478,27 @@ function renderBoardFogCanvas(scene = getActiveBoardSceneObj()) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
 
+  const isDiorama = Boolean(state.boardDioramaMode);
   if (fog.enabled && fog.baseMode === "covered") {
-    ctx.fillStyle = "rgba(6, 9, 14, 1)";
+    ctx.fillStyle = fog.baseType === "mist"
+      ? (isDiorama ? "rgba(154, 174, 194, 0.28)" : "rgba(156, 174, 192, 0.92)")
+      : "rgba(6, 9, 14, 1)";
     ctx.fillRect(0, 0, width, height);
   }
   if (fog.enabled) {
     for (const op of fog.ops) {
-      drawFogOpOnCanvas(ctx, width, height, op);
+      drawFogOpOnCanvas(ctx, width, height, op, isDiorama);
     }
   }
   if (boardFogDraft) {
-    drawFogOpOnCanvas(ctx, width, height, boardFogDraft);
+    drawFogOpOnCanvas(ctx, width, height, boardFogDraft, isDiorama);
   }
-  // Lanterna dinâmica recorta a névoa em tempo real a partir dos personagens
-  drawTokenLanternCutouts(ctx, width, height, scene);
+  // Lanterna / Lampião recorta a névoa em tempo real a partir dos personagens
+  drawTokenLanternCutouts(ctx, width, height, scene, effectiveGridStepPx);
 
-  // Opacidade visual: translúcida para Mestre, opaca para Jogador / Modo jogo
   canvas.style.opacity = boardIsPlayerOrGameView() ? "0.99" : "0.52";
-  syncBoardFogObjectVisibility(scene, fog, width, height);
+  renderBoardFogMistBillows(scene, effectiveFog, width, height, effectiveGridStepPx);
+  syncBoardFogObjectVisibility(scene, fog, width, height, effectiveGridStepPx);
 }
 
 function getStagePercentCoordsFromEvent(event, refEl) {
@@ -435,6 +577,7 @@ function renderBoardFogPanel(scene) {
   const fog = getSceneFogState(scene);
   const tool = state.boardFogTool || "brush";
   const action = state.boardFogAction || "cover";
+  const fogType = state.boardFogType === "mist" ? "mist" : "lighting";
   const size = Number(state.boardFogSize) || 10;
   const canUndo = fog.ops.length > 0 || (boardFogUndoByScene.get(scene.id)?.length || 0) > 0;
   const hasFog = Boolean(fog.enabled && (fog.baseMode === "covered" || fog.ops.length > 0));
@@ -444,14 +587,33 @@ function renderBoardFogPanel(scene) {
     { id: "rect", label: "Retâng.", icon: "▭" },
     { id: "circle", label: "Círculo", icon: "◯" }
   ];
+  const sceneTokens = (state.board_tokens || [])
+    .filter((t) => Number(t.scene_id) === Number(scene.id))
+    .sort((a, b) => (a.entity_type === "agent" ? -1 : 1) - (b.entity_type === "agent" ? -1 : 1));
+  const selectedLanternToken = sceneTokens.find((t) => t.id === Number(state.boardFogLanternTokenId))
+    || sceneTokens.find((t) => t.entity_type === "agent")
+    || sceneTokens[0]
+    || null;
+  const lanternCfg = selectedLanternToken ? getTokenLightConfigObj(selectedLanternToken) : null;
+
   return `
     <section class="board-floating-card board-toolbar-popover board-fog-card" data-board-toolbar-panel="fog" ${active ? "" : "hidden"}>
       <section class="board-tool-section">
-        <h3>Névoa de guerra</h3>
-        <div class="board-fog-paint-swatches" role="group" aria-label="Pincéis de névoa">
-          <button type="button" class="board-fog-swatch ${action === "cover" ? "is-active" : ""}" onclick="setBoardFogAction('cover')">
+        <h3>Névoa & Iluminação</h3>
+        <div class="board-fog-paint-swatches" role="group" aria-label="Tipo de névoa">
+          <button type="button" class="board-fog-swatch ${fogType === "lighting" ? "is-active" : ""}" onclick="setBoardFogType('lighting')" title="Escuridão / sombra quebrada por lanternas e lampiões">
             <span class="board-fog-swatch-dot is-cover" aria-hidden="true"></span>
-            <span>Pintar névoa</span>
+            <span>Iluminação</span>
+          </button>
+          <button type="button" class="board-fog-swatch ${fogType === "mist" ? "is-active" : ""}" onclick="setBoardFogType('mist')" title="Bruma volumétrica perpendicular ao plano na Maquete">
+            <span class="board-fog-swatch-dot is-mist" aria-hidden="true"></span>
+            <span>Névoa 2.5D</span>
+          </button>
+        </div>
+        <div class="board-fog-paint-swatches" role="group" aria-label="Ação do pincel de névoa">
+          <button type="button" class="board-fog-swatch ${action === "cover" ? "is-active" : ""}" onclick="setBoardFogAction('cover')">
+            <span class="board-fog-swatch-dot ${fogType === "mist" ? "is-mist" : "is-cover"}" aria-hidden="true"></span>
+            <span>${fogType === "mist" ? "Pintar névoa" : "Pintar escuro"}</span>
           </button>
           <button type="button" class="board-fog-swatch ${action === "reveal" ? "is-active" : ""}" onclick="setBoardFogAction('reveal')">
             <span class="board-fog-swatch-dot is-reveal" aria-hidden="true"></span>
@@ -469,7 +631,56 @@ function renderBoardFogPanel(scene) {
           <button type="button" class="icon-btn" onclick="fillBoardFog(${scene.id}, 'covered')">Cobrir tudo</button>
           <button type="button" class="icon-btn danger" onclick="disableBoardFog(${scene.id})" ${hasFog ? "" : "disabled"}>Limpar</button>
         </div>
-        <p class="board-muted" style="margin-top:6px;">Objetos e marcadores sob a névoa ficam ocultos aos jogadores, exceto sob a <strong>Lanterna</strong> dos personagens.</p>
+
+        <div class="board-fog-lantern-box">
+          <h4>Lanterna / Lampião do Personagem</h4>
+          ${selectedLanternToken ? `
+            <select id="boardFogLanternTokenSelect" class="board-fog-lantern-select" aria-label="Personagem com fonte de luz" onchange="selectBoardFogLanternToken(this.value)">
+              ${sceneTokens.map((tok) => {
+                const label = typeof getBoardTokenLabel === "function" ? getBoardTokenLabel(tok) : `Token #${tok.id}`;
+                const roleTag = tok.entity_type === "agent" ? "Jogador" : "NPC";
+                return `<option value="${tok.id}" ${tok.id === selectedLanternToken.id ? "selected" : ""}>${esc(label)} (${roleTag})</option>`;
+              }).join("")}
+            </select>
+            <div class="board-fog-lantern-modes" role="group" aria-label="Modo de luz do personagem">
+              <button type="button" class="board-tool-chip ${!lanternCfg.enabled ? "active" : ""}" onclick="applyQuickTokenLight(${selectedLanternToken.id}, { enabled: false })">
+                <small>Desligada</small>
+              </button>
+              <button type="button" class="board-tool-chip ${lanternCfg.enabled && lanternCfg.mode === "radius" ? "active" : ""}" onclick="applyQuickTokenLight(${selectedLanternToken.id}, { enabled: true, mode: 'radius' })" title="Esfera 360° ao redor do personagem">
+                <small>Lampião</small>
+              </button>
+              <button type="button" class="board-tool-chip ${lanternCfg.enabled && lanternCfg.mode === "cone" ? "active" : ""}" onclick="applyQuickTokenLight(${selectedLanternToken.id}, { enabled: true, mode: 'cone' })" title="Cone direcional a partir do personagem">
+                <small>Lanterna</small>
+              </button>
+            </div>
+            ${lanternCfg.enabled ? `
+              <div class="board-fog-lantern-row">
+                <label>Alcance (m)
+                  <input type="number" min="1" max="60" step="0.5" value="${lanternCfg.rangeMeters}" onchange="applyQuickTokenLight(${selectedLanternToken.id}, { rangeMeters: Number(this.value) || 9 })" />
+                </label>
+                ${lanternCfg.mode === "cone" ? `
+                  <label>Abertura (°)
+                    <input type="number" min="15" max="180" step="5" value="${lanternCfg.angleDeg}" onchange="applyQuickTokenLight(${selectedLanternToken.id}, { angleDeg: Number(this.value) || 60 })" />
+                  </label>
+                ` : `
+                  <label>Cor da luz
+                    <input type="color" value="${esc(lanternCfg.color)}" onchange="applyQuickTokenLight(${selectedLanternToken.id}, { color: this.value })" />
+                  </label>
+                `}
+              </div>
+              ${lanternCfg.mode === "cone" ? `
+                <label style="display:grid;gap:4px;font-size:11.5px;color:#cbd5e1;">Direção do cone (<span id="boardFogLanternDirLabel">${lanternCfg.directionDeg}°</span>)
+                  <div class="board-fog-lantern-dir-row">
+                    <button type="button" class="icon-btn" onclick="applyQuickTokenLight(${selectedLanternToken.id}, { directionDeg: (${lanternCfg.directionDeg} + 315) % 360 })" title="Girar 45° esquerda">↺</button>
+                    <input type="range" min="0" max="355" step="5" value="${lanternCfg.directionDeg}" oninput="previewQuickTokenLightDir(${selectedLanternToken.id}, this.value)" onchange="applyQuickTokenLight(${selectedLanternToken.id}, { directionDeg: Number(this.value) || 0 })" />
+                    <button type="button" class="icon-btn" onclick="applyQuickTokenLight(${selectedLanternToken.id}, { directionDeg: (${lanternCfg.directionDeg} + 45) % 360 })" title="Girar 45° direita">↻</button>
+                  </div>
+                </label>
+              ` : ""}
+              <button type="button" class="icon-btn" onclick="openTokenLightModal(${selectedLanternToken.id})">Ajustes avançados...</button>
+            ` : ""}
+          ` : `<p class="board-muted">Coloque um personagem no mapa para ativar <strong>Lanterna (cone)</strong> ou <strong>Lampião (esfera)</strong>.</p>`}
+        </div>
       </section>
     </section>
   `;
@@ -649,6 +860,13 @@ function setBoardFogTool(tool) {
   else renderBoardWorkspace();
 }
 
+function setBoardFogType(fogType) {
+  state.boardFogType = fogType === "mist" ? "mist" : "lighting";
+  state.boardFogAction = "cover";
+  if (typeof refreshBoardWorkspacePreservingFocus === "function") refreshBoardWorkspacePreservingFocus();
+  else renderBoardWorkspace();
+}
+
 function setBoardFogAction(action) {
   state.boardFogAction = action;
   if (typeof refreshBoardWorkspacePreservingFocus === "function") refreshBoardWorkspacePreservingFocus();
@@ -659,6 +877,52 @@ function setBoardFogSize(val) {
   state.boardFogSize = Math.max(3, Math.min(30, Math.round(Number(val) || 10)));
   const el = document.getElementById("boardFogSizeLabel");
   if (el) el.textContent = `${state.boardFogSize}%`;
+}
+
+function selectBoardFogLanternToken(tokenId) {
+  state.boardFogLanternTokenId = Number(tokenId) || null;
+  if (typeof refreshBoardWorkspacePreservingFocus === "function") refreshBoardWorkspacePreservingFocus();
+  else renderBoardWorkspace();
+}
+
+function previewQuickTokenLightDir(tokenId, dirVal) {
+  const token = (state.board_tokens || []).find((t) => t.id === Number(tokenId));
+  if (!token) return;
+  const dir = ((Math.round(Number(dirVal) || 0) % 360) + 360) % 360;
+  const label = document.getElementById("boardFogLanternDirLabel");
+  if (label) label.textContent = `${dir}°`;
+  const cfg = getTokenLightConfigObj(token);
+  token.light_json = JSON.stringify({ ...cfg, directionDeg: dir });
+  renderBoardFogCanvas(getActiveBoardSceneObj(token.scene_id));
+}
+
+async function applyQuickTokenLight(tokenId, patch) {
+  const token = (state.board_tokens || []).find((t) => t.id === Number(tokenId));
+  if (!token) return;
+  const prev = token.light_json;
+  const current = getTokenLightConfigObj(token);
+  const nextCfg = {
+    ...current,
+    ...(patch || {})
+  };
+  nextCfg.mode = nextCfg.mode === "cone" ? "cone" : "radius";
+  nextCfg.rangeMeters = Math.max(1, Math.min(60, Number(nextCfg.rangeMeters) || 9));
+  nextCfg.angleDeg = Math.max(15, Math.min(180, Math.round(Number(nextCfg.angleDeg) || 60)));
+  nextCfg.directionDeg = ((Math.round(Number(nextCfg.directionDeg) || 0) % 360) + 360) % 360;
+  const serialized = JSON.stringify(nextCfg);
+  token.light_json = serialized;
+  state.boardFogLanternTokenId = token.id;
+  renderBoardFogCanvas(getActiveBoardSceneObj(token.scene_id));
+  if (typeof refreshBoardWorkspacePreservingFocus === "function") refreshBoardWorkspacePreservingFocus();
+  else renderBoardWorkspace();
+  sendBoardSilentSync?.("light-sync", { tokenId: token.id, sceneId: token.scene_id, light_json: serialized });
+  try {
+    await api(`/api/board_tokens/${token.id}`, "PUT", { light_json: serialized });
+  } catch (error) {
+    token.light_json = prev;
+    renderBoardFogCanvas(getActiveBoardSceneObj(token.scene_id));
+    notifyUser?.(error.message || "Não foi possível salvar a luz do personagem.", "error");
+  }
 }
 
 async function persistSceneFog(sceneId, fogState) {
@@ -678,7 +942,8 @@ async function enableBoardFog(sceneId, baseMode = "covered") {
   const scene = getActiveBoardSceneObj(sceneId);
   pushBoardFogUndo(sceneId, getSceneFogState(scene));
   state.boardFogAction = baseMode === "covered" ? "reveal" : "cover";
-  await persistSceneFog(sceneId, { enabled: true, baseMode: baseMode === "covered" ? "covered" : "clear", ops: [] });
+  const baseType = state.boardFogType === "mist" ? "mist" : "lighting";
+  await persistSceneFog(sceneId, { enabled: true, baseMode: baseMode === "covered" ? "covered" : "clear", baseType, ops: [] });
   renderBoardWorkspace();
 }
 
@@ -686,7 +951,7 @@ async function disableBoardFog(sceneId) {
   const scene = getActiveBoardSceneObj(sceneId);
   pushBoardFogUndo(sceneId, getSceneFogState(scene));
   state.boardFogAction = "cover";
-  await persistSceneFog(sceneId, { enabled: false, baseMode: "clear", ops: [] });
+  await persistSceneFog(sceneId, { enabled: false, baseMode: "clear", baseType: state.boardFogType === "mist" ? "mist" : "lighting", ops: [] });
   renderBoardWorkspace();
 }
 
@@ -694,7 +959,8 @@ async function fillBoardFog(sceneId, baseMode) {
   const scene = getActiveBoardSceneObj(sceneId);
   pushBoardFogUndo(sceneId, getSceneFogState(scene));
   state.boardFogAction = baseMode === "covered" ? "reveal" : "cover";
-  await persistSceneFog(sceneId, { enabled: true, baseMode: baseMode === "covered" ? "covered" : "clear", ops: [] });
+  const baseType = state.boardFogType === "mist" ? "mist" : "lighting";
+  await persistSceneFog(sceneId, { enabled: true, baseMode: baseMode === "covered" ? "covered" : "clear", baseType, ops: [] });
   renderBoardWorkspace();
 }
 
@@ -720,7 +986,8 @@ function startBoardFogInteraction(event, sceneId) {
   const scene = getActiveBoardSceneObj(sceneId);
   if (!scene) return;
   const currentFog = getSceneFogState(scene);
-  const baseFog = currentFog.enabled ? currentFog : { enabled: true, baseMode: "clear", ops: [] };
+  const activeType = state.boardFogType === "mist" ? "mist" : "lighting";
+  const baseFog = currentFog.enabled ? currentFog : { enabled: true, baseMode: "clear", baseType: activeType, ops: [] };
   const layer = document.getElementById("boardFogLayer");
   const startPt = getStagePercentCoordsFromEvent(event, layer);
   if (!startPt) return;
@@ -731,6 +998,7 @@ function startBoardFogInteraction(event, sceneId) {
     id: `f_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
     action: state.boardFogAction || "cover",
     shape: state.boardFogTool || "brush",
+    fogType: activeType,
     size: Number(state.boardFogSize) || 10,
     points: [startPt]
   };
@@ -911,7 +1179,7 @@ function renderTokenLightModal() {
         <div class="board-light-fields">
           <label>Modo
             <select id="tokenLightMode">
-              <option value="radius" ${cfg.mode === "radius" ? "selected" : ""}>Raio circular (tocha / lâmpada)</option>
+              <option value="radius" ${cfg.mode === "radius" ? "selected" : ""}>Esfera (lampião / tocha)</option>
               <option value="cone" ${cfg.mode === "cone" ? "selected" : ""}>Cone direcional (lanterna)</option>
             </select>
           </label>

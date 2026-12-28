@@ -80,7 +80,14 @@ const {
   doesPointHitDrawingShape,
   eraseDrawingsAtPoint,
   isPointInsideFogOp,
+  isPointIlluminatedByTokens,
+  getPointFogCoverageType,
   isPointCoveredBySceneFog,
+  parseBoardFogState,
+  computePerpendicularMistBillows,
+  snapPercentToBoardGridCell,
+  resolveKeyboardTokenMoveDirection,
+  stepPercentByBoardGrid,
   unprojectDioramaClientPoint
 } = loadWorkspaceHelpers();
 
@@ -1198,6 +1205,129 @@ test("board 2.5D mode removes artificial image shadows, center-pins standees wit
     assert.ok(Math.abs(recovered.yPct - yPct) < 0.05, `Expected yPct ${recovered.yPct} ≈ ${yPct}`);
   }
 });
+
+test("fog supports lighting vs 2.5D perpendicular mist, with lantern cone & lampião sphere cutouts", () => {
+  const parsed = parseBoardFogState(JSON.stringify({
+    enabled: true,
+    baseMode: "clear",
+    baseType: "mist",
+    ops: [
+      { id: "m1", action: "cover", fogType: "mist", shape: "rect", size: 12, points: [[10, 10], [50, 90]] },
+      { id: "l1", action: "cover", fogType: "lighting", shape: "rect", size: 12, points: [[55, 10], [95, 90]] },
+      { id: "r1", action: "reveal", shape: "circle", size: 10, points: [[18, 40], [32, 60]] }
+    ]
+  }));
+  assert.equal(parsed.baseType, "mist");
+  assert.equal(parsed.ops[0].fogType, "mist");
+  assert.equal(parsed.ops[1].fogType, "lighting");
+
+  const scene = { grid_size: 48, grid_meters: 1 };
+  assert.equal(getPointFogCoverageType(25, 25, parsed, scene, [], 960, 540), "mist");
+  assert.equal(getPointFogCoverageType(75, 50, parsed, scene, [], 960, 540), "lighting");
+  assert.equal(getPointFogCoverageType(25, 50, parsed, scene, [], 960, 540), null);
+
+  // Without tokens, mist billows only appear inside mist area (not lighting, not revealed pocket)
+  const billows = computePerpendicularMistBillows(parsed, scene, [], 960, 540, 0, 48);
+  assert.ok(billows.length > 0, "Expected mist billows for mist region");
+  assert.equal(billows.every((b) => b.x < 52), true, "Mist billows should not spawn in lighting-only area");
+  assert.equal(billows.some((b) => Math.abs(b.x - 25) < 4 && Math.abs(b.y - 50) < 5), false, "Revealed area should be clear of mist billows");
+
+  // Lampião (sphere) clears mist billows around token
+  const lampToken = {
+    id: 1,
+    x: 30,
+    y: 25,
+    is_hidden: 0,
+    light_json: JSON.stringify({ enabled: true, mode: "radius", rangeMeters: 5 })
+  };
+  assert.equal(isPointIlluminatedByTokens(35, 25, scene, [lampToken], 960, 540, 48), true);
+  assert.equal(getPointFogCoverageType(35, 25, parsed, scene, [lampToken], 960, 540, 48), null);
+  const billowsWithLamp = computePerpendicularMistBillows(parsed, scene, [lampToken], 960, 540, 0, 48);
+  assert.ok(billowsWithLamp.length < billows.length, "Lampião sphere should clear nearby mist billows");
+
+  // Cone lantern clears only in front of directionDeg
+  const coneToken = {
+    id: 2,
+    x: 65,
+    y: 50,
+    is_hidden: 0,
+    light_json: JSON.stringify({ enabled: true, mode: "cone", rangeMeters: 6, angleDeg: 60, directionDeg: 0 })
+  };
+  assert.equal(isPointIlluminatedByTokens(78, 50, scene, [coneToken], 960, 540, 48), true);
+  assert.equal(isPointIlluminatedByTokens(57, 50, scene, [coneToken], 960, 540, 48), false);
+});
+
+test("snapPercentToBoardGridCell snaps to exact current grid cell centers in 2D and Maquete 2.5D", () => {
+  const sw = 960;
+  const sh = 540;
+  // In Maquete 2.5D with gridStepPx=60, metrics divides board cleanly into whole columns & rows
+  const m60 = computeAdaptiveBoardGridMetrics(sw, sh, 60, true, 54);
+  const snap1 = snapPercentToBoardGridCell(10.2, 18.7, sw, sh, 60, true, 54);
+  const expectedX1 = ((snap1.col + 0.5) * m60.cellW / sw) * 100;
+  const expectedY1 = ((snap1.row + 0.5) * m60.cellH / sh) * 100;
+  assert.ok(Math.abs(snap1.xPct - expectedX1) < 0.01);
+  assert.ok(Math.abs(snap1.yPct - expectedY1) < 0.01);
+
+  // Changing current grid size (60 -> 120) adapts cell centers to the new grid
+  const m120 = computeAdaptiveBoardGridMetrics(sw, sh, 120, true, 54);
+  const snap2 = snapPercentToBoardGridCell(10.2, 18.7, sw, sh, 120, true, 54);
+  const expectedX2 = ((snap2.col + 0.5) * m120.cellW / sw) * 100;
+  const expectedY2 = ((snap2.row + 0.5) * m120.cellH / sh) * 100;
+  assert.ok(Math.abs(snap2.xPct - expectedX2) < 0.01);
+  assert.ok(Math.abs(snap2.yPct - expectedY2) < 0.01);
+  assert.notEqual(snap1.cellW, snap2.cellW);
+
+  // 2D mode also snaps to cell center (col + 0.5) * cellW
+  const snap2d = snapPercentToBoardGridCell(2.0, 2.0, sw, sh, 48, false, 54);
+  assert.equal(snap2d.col, 0);
+  assert.equal(snap2d.row, 0);
+  assert.ok(Math.abs(snap2d.xPct - (24 / sw) * 100) < 0.01);
+  assert.ok(Math.abs(snap2d.yPct - (24 / sh) * 100) < 0.01);
+});
+
+test("WASD and Arrow keys map directions with Maquete yaw and step cleanly along current grid", () => {
+  // 2D / yaw 0
+  assert.deepEqual(JSON.parse(JSON.stringify(resolveKeyboardTokenMoveDirection("w", false, 0))), { dx: 0, dy: -1 });
+  assert.deepEqual(JSON.parse(JSON.stringify(resolveKeyboardTokenMoveDirection("ArrowUp", true, 0))), { dx: 0, dy: -1 });
+  assert.deepEqual(JSON.parse(JSON.stringify(resolveKeyboardTokenMoveDirection("d", true, 0))), { dx: 1, dy: 0 });
+  assert.deepEqual(JSON.parse(JSON.stringify(resolveKeyboardTokenMoveDirection("ArrowLeft", true, 0))), { dx: -1, dy: 0 });
+  assert.deepEqual(JSON.parse(JSON.stringify(resolveKeyboardTokenMoveDirection("S", true, 0))), { dx: 0, dy: 1 });
+  assert.equal(resolveKeyboardTokenMoveDirection("x", true, 0), null);
+
+  // Yaw 90 deg rotates keyboard movement to match screen perspective
+  assert.deepEqual(JSON.parse(JSON.stringify(resolveKeyboardTokenMoveDirection("d", true, 90))), { dx: 0, dy: -1 });
+  assert.deepEqual(JSON.parse(JSON.stringify(resolveKeyboardTokenMoveDirection("w", true, 90))), { dx: -1, dy: 0 });
+
+  // Stepping with snapToGrid=true advances exactly 1 cell center in Maquete 2.5D
+  const start = snapPercentToBoardGridCell(30, 40, 960, 540, 60, true, 54);
+  const movedRight = stepPercentByBoardGrid(start.xPct, start.yPct, 1, 0, 960, 540, 60, true, 54, true);
+  assert.equal(movedRight.col, start.col + 1);
+  assert.equal(movedRight.row, start.row);
+  const movedDown = stepPercentByBoardGrid(movedRight.xPct, movedRight.yPct, 0, 1, 960, 540, 60, true, 54, true);
+  assert.equal(movedDown.col, start.col + 1);
+  assert.equal(movedDown.row, start.row + 1);
+});
+
+test("board, jogo, and repository wire 2.5D mist layer, light glow canvas, player light permissions, and WASD support", () => {
+  const boardJs = fs.readFileSync(path.join(__dirname, "..", "web", "js", "board.js"), "utf8");
+  const boardLayersJs = fs.readFileSync(path.join(__dirname, "..", "web", "js", "board_layers.js"), "utf8");
+  const jogoJs = fs.readFileSync(path.join(__dirname, "..", "web", "js", "jogo.js"), "utf8");
+  const repoTs = fs.readFileSync(path.join(__dirname, "..", "src", "db", "repository.ts"), "utf8");
+
+  assert.match(boardJs, /renderBoardFogMistLayer\(scene\)/);
+  assert.match(boardJs, /snapPercentToBoardGridCell\(/);
+  assert.match(boardJs, /resolveKeyboardTokenMoveDirection\(/);
+  assert.match(boardLayersJs, /id="boardLightGlowCanvas"/);
+  assert.match(boardLayersJs, /id="boardFogMistLayer"/);
+  assert.match(boardLayersJs, /setBoardFogType\('mist'\)/);
+  assert.match(jogoJs, /id="boardFogMistLayer"/);
+  assert.match(jogoJs, /id="boardLightGlowCanvas"/);
+  assert.match(jogoJs, /isPointCoveredBySceneFog\(x,\s*y,\s*fogState,\s*game\.scene,\s*game\.board_tokens/);
+  assert.match(jogoJs, /resolveKeyboardTokenMoveDirection\(/);
+  assert.match(jogoJs, /snapPercentToBoardGridCell\(/);
+  assert.match(repoTs, /allowedPlayerFields\s*=\s*new Set\(\['x',\s*'y',\s*'light_json'\]\)/);
+});
+
 
 
 

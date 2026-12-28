@@ -5321,7 +5321,70 @@ body.theme-medo .board-assets-tab-count {
 
 .board-fog-layer { z-index: 920; }
 .board-fog-layer.is-interactive { pointer-events: auto; cursor: crosshair; z-index: 990; }
-.board-fog-canvas { width: 100%; height: 100%; display: block; }
+.board-fog-canvas,
+.board-light-glow-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.board-light-glow-canvas {
+  z-index: 910;
+  mix-blend-mode: screen;
+}
+
+.board-fog-mist-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transform-style: preserve-3d;
+  display: none;
+}
+
+.board-map-stage.is-diorama .board-fog-mist-layer.has-mist {
+  display: block;
+}
+
+.board-fog-mist-billow {
+  position: absolute;
+  pointer-events: none;
+  transform-origin: 50% 80%;
+  transform: translate(-50%, -80%) rotateZ(var(--board-standee-yaw, 0deg)) rotateX(var(--board-standee-pitch, -54deg));
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  will-change: transform;
+  opacity: 0.54;
+  border-radius: 44% 48% 36% 38%;
+  background:
+    radial-gradient(ellipse 46% 36% at 30% 62%, rgba(208, 222, 236, 0.78) 0%, rgba(146, 166, 186, 0.34) 48%, rgba(112, 132, 154, 0) 76%),
+    radial-gradient(ellipse 48% 34% at 68% 66%, rgba(190, 208, 224, 0.74) 0%, rgba(132, 152, 172, 0.3) 50%, rgba(96, 116, 138, 0) 76%),
+    radial-gradient(ellipse 44% 42% at 50% 42%, rgba(220, 232, 244, 0.68) 0%, rgba(140, 160, 180, 0.24) 52%, rgba(96, 116, 138, 0) 78%);
+  filter: blur(7px);
+}
+
+.board-fog-mist-billow.is-v1 {
+  background:
+    radial-gradient(ellipse 50% 34% at 38% 66%, rgba(198, 214, 228, 0.78) 0%, rgba(136, 156, 176, 0.34) 50%, rgba(96, 116, 138, 0) 78%),
+    radial-gradient(ellipse 44% 40% at 62% 46%, rgba(216, 228, 240, 0.7) 0%, rgba(128, 148, 168, 0.28) 52%, rgba(90, 110, 132, 0) 78%);
+}
+
+.board-fog-mist-billow.is-v2 {
+  background:
+    radial-gradient(ellipse 46% 38% at 48% 58%, rgba(206, 220, 234, 0.76) 0%, rgba(138, 158, 178, 0.32) 50%, rgba(96, 116, 138, 0) 78%),
+    radial-gradient(ellipse 54% 32% at 52% 72%, rgba(182, 200, 218, 0.72) 0%, rgba(120, 140, 160, 0.28) 52%, rgba(88, 108, 130, 0) 78%);
+}
+
+.board-fog-mist-layer.is-player-view .board-fog-mist-billow {
+  opacity: 0.94;
+}
+
+.board-map-canvas.is-diorama-interacting .board-fog-mist-billow {
+  transition: none !important;
+}
 
 .is-fog-hidden {
   opacity: 0 !important;
@@ -5433,9 +5496,169 @@ body.theme-medo .board-assets-tab-count {
   border: 2px solid #94a3b8;
 }
 
+.board-fog-swatch-dot.is-mist {
+  background: radial-gradient(circle, #e2ecf6 15%, #94a9be 75%, #475569 100%);
+  border: 2px solid rgba(226, 236, 246, 0.85);
+}
+
 .board-fog-swatch-dot.is-reveal {
   background: radial-gradient(circle, #fef08a 25%, #38bdf8 100%);
   border: 2px solid rgba(255, 255, 255, 0.72);
+}
+
+.board-fog-lantern-box {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: grid;
+  gap: 8px;
+}
+
+.board-fog-lantern-box h4 {
+  margin: 0;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #cbd5e1;
+}
+
+.board-fog-lantern-select {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 14, 22, 0.72);
+  color: #f8fafc;
+  font-size: 12px;
+}
+
+.board-fog-lantern-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.board-fog-lantern-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.board-fog-lantern-row label {
+  display: grid;
+  gap: 4px;
+  color: #cbd5e1;
+}
+
+.board-fog-lantern-row input[type="number"],
+.board-fog-lantern-row input[type="range"] {
+  width: 100%;
+}
+
+.board-fog-lantern-dir-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.board-fog-lantern-dir-row input[type="range"] {
+  flex: 1;
+}
+
+.jogo-lantern-panel {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  display: grid;
+  gap: 7px;
+}
+
+.jogo-lantern-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.jogo-lantern-head span,
+.jogo-lantern-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fde68a;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.jogo-lantern-head small {
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.jogo-lantern-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.jogo-lantern-modes button {
+  padding: 5px 6px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.jogo-lantern-modes button.active {
+  border-color: #facc15;
+  background: rgba(250, 204, 21, 0.2);
+  color: #fef9c3;
+}
+
+.jogo-lantern-controls-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.jogo-lantern-controls-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.jogo-lantern-controls-row input[type="number"] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(10, 14, 24, 0.9);
+  color: #f8fafc;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.jogo-lantern-controls-row input[type="range"] {
+  flex: 1;
+}
+
+.jogo-lantern-controls-row button,
+.jogo-lantern-panel .board-fog-lantern-dir-row button {
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+  font-size: 11px;
+  cursor: pointer;
 }
 
 .board-tool-chip {
