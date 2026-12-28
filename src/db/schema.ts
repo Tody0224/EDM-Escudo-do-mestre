@@ -377,6 +377,7 @@ export const boardProps = pgTable('board_props', {
   facingMode: text('facing_mode').notNull().default('auto'), // 'auto' | 'left' | 'right'
   locked: integer('locked').notNull().default(0),
   isHidden: integer('is_hidden').notNull().default(0),
+  lightJson: text('light_json').notNull().default('{}'),
 });
 
 export const boardRolls = pgTable('board_rolls', {

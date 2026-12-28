@@ -1322,15 +1322,54 @@ test("board, jogo, and repository wire 2.5D mist layer, light glow canvas, playe
   assert.match(boardLayersJs, /setBoardFogType\('mist'\)/);
   assert.match(jogoJs, /id="boardFogMistLayer"/);
   assert.match(jogoJs, /id="boardLightGlowCanvas"/);
-  assert.match(jogoJs, /isPointCoveredBySceneFog\(x,\s*y,\s*fogState,\s*game\.scene,\s*game\.board_tokens/);
+  assert.match(jogoJs, /isPointCoveredBySceneFog\(x,\s*y,\s*fogState,\s*game\.scene,\s*emitters/);
   assert.match(jogoJs, /resolveKeyboardTokenMoveDirection\(/);
   assert.match(jogoJs, /snapPercentToBoardGridCell\(/);
   assert.match(repoTs, /allowedPlayerFields\s*=\s*new Set\(\['x',\s*'y',\s*'light_json'\]\)/);
 });
 
+test("character-layer board_props act as lantern/lampião emitters, have right-click light menu, and move via WASD/Arrows", () => {
+  const scene = { grid_size: 48, grid_meters: 1 };
+  const fog = {
+    enabled: true,
+    baseMode: "covered",
+    baseType: "mist",
+    ops: []
+  };
+  const charProp = {
+    id: 77,
+    name: "Beatriz_Lemos",
+    layer: "character",
+    x: 40,
+    y: 50,
+    is_hidden: 0,
+    light_json: JSON.stringify({ enabled: true, mode: "cone", rangeMeters: 6, angleDeg: 70, directionDeg: 0 })
+  };
 
+  // Point ahead in cone is illuminated and uncovered; point behind remains covered by mist
+  assert.equal(isPointIlluminatedByTokens(55, 50, scene, [charProp], 960, 540, 48), true);
+  assert.equal(isPointCoveredBySceneFog(55, 50, fog, scene, [charProp], 960, 540, 48), false);
+  assert.equal(isPointCoveredBySceneFog(25, 50, fog, scene, [charProp], 960, 540, 48), true);
 
+  // Perpendicular mist billows are cleared inside the prop's lantern cone
+  const billows = computePerpendicularMistBillows(fog, scene, [charProp], 960, 540, 0, 48);
+  const insideCone = billows.filter((b) => b.x > 43 && b.x < 60 && Math.abs(b.y - 50) < 4);
+  assert.equal(insideCone.length, 0, "mist billows should be cleared inside Beatriz_Lemos cone");
 
+  // Source wiring across frontend & backend
+  const boardJs = fs.readFileSync(path.join(__dirname, "..", "web", "js", "board.js"), "utf8");
+  const boardLayersJs = fs.readFileSync(path.join(__dirname, "..", "web", "js", "board_layers.js"), "utf8");
+  const jogoJs = fs.readFileSync(path.join(__dirname, "..", "web", "js", "jogo.js"), "utf8");
+  const schemaTs = fs.readFileSync(path.join(__dirname, "..", "src", "db", "schema.ts"), "utf8");
+  const repoTs = fs.readFileSync(path.join(__dirname, "..", "src", "db", "repository.ts"), "utf8");
 
-
-
+  assert.match(boardJs, /openTokenLightModal\(\$\{context\.id\},\s*'prop'\)/);
+  assert.match(boardJs, /resolveActiveKeyboardBoardElement\(/);
+  assert.match(boardJs, /entry\.layer === "character" && boardCanEditProp\(entry\)/);
+  assert.match(boardLayersJs, /getSceneLightEmitters\(/);
+  assert.match(boardLayersJs, /getAllSceneLightRawItems\(/);
+  assert.match(jogoJs, /getAllJogoLightItems\(/);
+  assert.match(jogoJs, /getControllableJogoActors\(/);
+  assert.match(schemaTs, /lightJson:\s*text\('light_json'\)\.notNull\(\)\.default\('\{\}'\)/);
+  assert.match(repoTs, /board_props:[\s\S]*?'light_json'/);
+});

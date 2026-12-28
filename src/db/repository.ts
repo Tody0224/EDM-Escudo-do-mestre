@@ -164,7 +164,7 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
   ]),
   board_tokens: new Set(['scene_id', 'entity_type', 'entity_id', 'x', 'y', 'image_data', 'locked', 'is_hidden', 'image_position', 'light_json']),
   board_markers: new Set(['scene_id', 'target_type', 'target_id', 'x', 'y', 'label', 'locked', 'is_hidden']),
-  board_props: new Set(['scene_id', 'media_id', 'label', 'layer', 'x', 'y', 'image_data', 'scale', 'facing_mode', 'locked', 'is_hidden']),
+  board_props: new Set(['scene_id', 'media_id', 'label', 'layer', 'x', 'y', 'image_data', 'scale', 'facing_mode', 'locked', 'is_hidden', 'light_json']),
   media_folders: new Set(['scene_id', 'layer', 'name']),
   scene_media: new Set(['title', 'layer', 'folder', 'data_url']),
 };
@@ -625,6 +625,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
       facingMode: string;
       locked: number;
       isHidden: number;
+      lightJson: string;
     }> = [];
 
     const npcSelectShape = {
@@ -711,6 +712,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
               facingMode: boardProps.facingMode,
               locked: boardProps.locked,
               isHidden: boardProps.isHidden,
+              lightJson: boardProps.lightJson,
             })
             .from(boardProps)
             .where(inArray(boardProps.sceneId, sceneIds))
@@ -1014,6 +1016,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
           facing_mode: p.facingMode || 'auto',
           locked: p.locked,
           is_hidden: isGm ? p.isHidden : 0,
+          light_json: p.lightJson || '{}',
         };
       }),
       campaign_note_items: noteItemRows
@@ -1501,6 +1504,7 @@ export async function fetchGameScenePayload(rawSceneId: string, user: DbUser) {
           facingMode: boardProps.facingMode,
           locked: boardProps.locked,
           isHidden: boardProps.isHidden,
+          lightJson: boardProps.lightJson,
         })
         .from(boardProps)
         .where(eq(boardProps.sceneId, sceneId))
@@ -1598,6 +1602,7 @@ export async function fetchGameScenePayload(rawSceneId: string, user: DbUser) {
           facing_mode: p.facingMode || 'auto',
           locked: p.locked,
           is_hidden: isOwner ? p.isHidden : 0,
+          light_json: p.lightJson || '{}',
         })),
         board_markers: visibleMarkers.map((m) => ({
           id: m.id,
@@ -2487,6 +2492,7 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
       const scale = normalizePropScale(body.scale);
       const facingMode = normalizeFacingMode(body.facing_mode);
       const isHidden = body.is_hidden !== undefined ? normalizeBoolean(body.is_hidden, 'Ocultação do objeto') : 0;
+      const lightJson = body.light_json !== undefined ? normalizeTokenLightJson(body.light_json) : '{}';
       const [created] = await db
         .insert(boardProps)
         .values({
@@ -2501,6 +2507,7 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
           facingMode,
           locked: 0,
           isHidden,
+          lightJson,
         })
         .returning({ id: boardProps.id });
       const imageUrl = customImageData
@@ -2521,6 +2528,7 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
           facing_mode: facingMode,
           locked: 0,
           is_hidden: isHidden,
+          light_json: lightJson,
         },
         status: 201,
       };
@@ -3426,6 +3434,7 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
             facingMode: normalizeFacingMode(prop.facing_mode),
             locked: normalizeBoolean(prop.locked ?? 0, 'Estado de bloqueio do objeto'),
             isHidden: normalizeBoolean(prop.is_hidden ?? 0, 'Ocultação do objeto'),
+            lightJson: prop.light_json !== undefined ? normalizeTokenLightJson(prop.light_json) : '{}',
           });
         }
       }
@@ -4421,6 +4430,11 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
             })()
           : existing.imageData;
 
+      const nextLightJson =
+        updates.light_json !== undefined
+          ? normalizeTokenLightJson(updates.light_json)
+          : existing.lightJson;
+
       await db
         .update(boardProps)
         .set({
@@ -4433,9 +4447,10 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
           facingMode: nextFacing,
           locked: nextLocked,
           isHidden: nextHidden,
+          lightJson: nextLightJson,
         })
         .where(eq(boardProps.id, recordId));
-      return { data: { ok: true, layer: nextLayer }, status: 200 };
+      return { data: { ok: true, layer: nextLayer, light_json: nextLightJson }, status: 200 };
     }
 
     return { data: { error: 'Tabela inválida' }, status: 400 };

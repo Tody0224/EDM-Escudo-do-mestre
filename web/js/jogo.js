@@ -29,6 +29,8 @@
     gridStepPx: 48,
     selectedTokenId: null,
     activeLanternTokenId: null,
+    selectedActorKey: null,
+    activeLanternActorKey: null,
     rulerActive: false,
     rulerStart: null,
     rulerCurrent: null,
@@ -348,6 +350,10 @@
     ctx.restore();
   }
 
+  function getAllJogoLightItems() {
+    return [...(game.board_tokens || []), ...(game.board_props || [])];
+  }
+
   function syncJogoFogObjectVisibility(fogState, width = 960, height = 540, effectiveGridStepPx = null) {
     const stage = document.getElementById("boardMapStage");
     if (!stage || !game.scene) return;
@@ -356,6 +362,7 @@
       elements.forEach((el) => el.classList.remove("is-fog-hidden"));
       return;
     }
+    const emitters = getAllJogoLightItems();
     const stepPx = effectiveGridStepPx || getEffectiveGridStepPx(width, height);
     for (const el of elements) {
       const kind = el.getAttribute("data-board-kind");
@@ -363,10 +370,25 @@
         el.classList.remove("is-fog-hidden");
         continue;
       }
+      if (kind === "token") {
+        const tid = Number(el.getAttribute("data-token-id"));
+        const tok = game.board_tokens.find((t) => t.id === tid);
+        if (tok && getTokenLight(tok).enabled) {
+          el.classList.remove("is-fog-hidden");
+          continue;
+        }
+      } else if (kind === "prop") {
+        const pid = Number(el.getAttribute("data-prop-id"));
+        const prop = game.board_props.find((p) => p.id === pid);
+        if (prop && getTokenLight(prop).enabled) {
+          el.classList.remove("is-fog-hidden");
+          continue;
+        }
+      }
       const x = parseFloat(el.style.left);
       const y = parseFloat(el.style.top);
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-      const covered = isPointCoveredBySceneFog(x, y, fogState, game.scene, game.board_tokens, width, height, stepPx);
+      const covered = isPointCoveredBySceneFog(x, y, fogState, game.scene, emitters, width, height, stepPx);
       el.classList.toggle("is-fog-hidden", covered);
     }
   }
@@ -374,9 +396,9 @@
   function renderJogoLightGlowCanvas(w, h, effectiveGridStepPx) {
     const glowCanvas = document.getElementById("boardLightGlowCanvas");
     if (!glowCanvas || !game.scene) return;
-    const activeLights = game.board_tokens
-      .filter((t) => Number(t.is_hidden) !== 1)
-      .map((t) => ({ token: t, cfg: getTokenLight(t) }))
+    const activeLights = getAllJogoLightItems()
+      .filter((item) => Number(item.is_hidden) !== 1)
+      .map((item) => ({ item, cfg: getTokenLight(item) }))
       .filter((entry) => entry.cfg.enabled);
     if (!activeLights.length) {
       glowCanvas.hidden = true;
@@ -392,9 +414,9 @@
     ctx.clearRect(0, 0, w, h);
 
     const gridMeters = getGridMeters();
-    for (const { token, cfg } of activeLights) {
-      const cx = (Number(token.x) / 100) * w;
-      const cy = (Number(token.y) / 100) * h;
+    for (const { item, cfg } of activeLights) {
+      const cx = (Number(item.x) / 100) * w;
+      const cy = (Number(item.y) / 100) * h;
       const radiusPx = typeof computeTokenLightRadiusPx === "function"
         ? computeTokenLightRadiusPx(cfg, effectiveGridStepPx, gridMeters)
         : Math.max(36, (cfg.rangeMeters / gridMeters) * effectiveGridStepPx);
@@ -446,7 +468,7 @@
     const billows = computePerpendicularMistBillows(
       fog,
       game.scene,
-      game.board_tokens,
+      getAllJogoLightItems(),
       w,
       h,
       game.dioramaYaw,
@@ -498,12 +520,12 @@
     for (const op of fog.ops) drawFogOp(ctx, w, h, op, isDiorama);
 
     const gridMeters = getGridMeters();
-    for (const token of game.board_tokens) {
-      if (Number(token.is_hidden) === 1) continue;
-      const cfg = getTokenLight(token);
+    for (const emitter of getAllJogoLightItems()) {
+      if (Number(emitter.is_hidden) === 1) continue;
+      const cfg = getTokenLight(emitter);
       if (!cfg.enabled) continue;
-      const cx = (Number(token.x) / 100) * w;
-      const cy = (Number(token.y) / 100) * h;
+      const cx = (Number(emitter.x) / 100) * w;
+      const cy = (Number(emitter.y) / 100) * h;
       const radiusPx = typeof computeTokenLightRadiusPx === "function"
         ? computeTokenLightRadiusPx(cfg, effectiveGridStepPx, gridMeters)
         : Math.max(36, (cfg.rangeMeters / gridMeters) * effectiveGridStepPx);
@@ -1460,8 +1482,11 @@
       return;
     }
     if (msg.action === "light-sync" && game.scene && Number(msg.sceneId) === game.scene.id) {
-      const tok = game.board_tokens.find((t) => t.id === Number(msg.tokenId));
-      if (tok) tok.light_json = msg.light_json;
+      const isProp = msg.itemKind === "prop" || (msg.propId && !msg.tokenId);
+      const target = isProp
+        ? game.board_props.find((p) => p.id === Number(msg.propId || msg.tokenId))
+        : game.board_tokens.find((t) => t.id === Number(msg.tokenId));
+      if (target) target.light_json = msg.light_json;
       renderFogCanvas();
       return;
     }
@@ -1500,36 +1525,78 @@
     }
   }
 
-  function getControllableJogoTokens() {
-    return game.board_tokens.filter((t) => canDragToken(t));
+  function canDragProp(prop) {
+    return Boolean(game.isOwner && prop && Number(prop.locked) !== 1);
   }
 
-  function resolveActiveJogoToken() {
-    const controllable = getControllableJogoTokens();
+  function getControllableJogoActors() {
+    const actors = [];
+    for (const t of game.board_tokens) {
+      if (!canDragToken(t)) continue;
+      const ent = getTokenEntity(t);
+      actors.push({
+        kind: "token",
+        id: t.id,
+        key: `token:${t.id}`,
+        item: t,
+        label: ent?.name || "Personagem",
+        apiPath: `/api/board_tokens/${t.id}`
+      });
+    }
+    if (game.isOwner) {
+      const charProps = game.board_props
+        .filter((p) => canDragProp(p) && (p.layer === "character" || getTokenLight(p).enabled))
+        .sort((a, b) => (a.layer === "character" ? 0 : 1) - (b.layer === "character" ? 0 : 1));
+      for (const p of charProps) {
+        actors.push({
+          kind: "prop",
+          id: p.id,
+          key: `prop:${p.id}`,
+          item: p,
+          label: String(p.label || p.name || "").trim() || "Personagem",
+          apiPath: `/api/board_props/${p.id}`
+        });
+      }
+    }
+    return actors;
+  }
+
+  function resolveActiveJogoActor() {
+    const controllable = getControllableJogoActors();
     if (!controllable.length) return null;
+    if (game.selectedActorKey) {
+      const selected = controllable.find((a) => a.key === game.selectedActorKey);
+      if (selected) return selected;
+    }
+    if (game.activeLanternActorKey) {
+      const active = controllable.find((a) => a.key === game.activeLanternActorKey);
+      if (active) return active;
+    }
     if (game.selectedTokenId) {
-      const selected = controllable.find((t) => t.id === game.selectedTokenId);
+      const selected = controllable.find((a) => a.kind === "token" && a.id === game.selectedTokenId);
       if (selected) return selected;
     }
     if (game.activeLanternTokenId) {
-      const active = controllable.find((t) => t.id === game.activeLanternTokenId);
+      const active = controllable.find((a) => a.kind === "token" && a.id === game.activeLanternTokenId);
       if (active) return active;
     }
     return controllable[0];
   }
 
-  function persistJogoTokenLight(token, lightJson, immediate = false) {
-    if (!token) return;
-    token.light_json = lightJson;
+  function persistJogoActorLight(actor, lightJson, immediate = false) {
+    if (!actor || !actor.item) return;
+    actor.item.light_json = lightJson;
     renderFogCanvas();
     sendSync("light-sync", {
       sceneId: game.scene?.id,
-      tokenId: token.id,
+      itemKind: actor.kind,
+      tokenId: actor.kind === "token" ? actor.id : null,
+      propId: actor.kind === "prop" ? actor.id : null,
       light_json: lightJson,
     });
     const save = async () => {
       try {
-        await api(`/api/board_tokens/${token.id}`, "PUT", { light_json: lightJson });
+        await api(actor.apiPath, "PUT", { light_json: lightJson });
         syncChannel?.postMessage({ type: "data-updated", campaignId: game.campaign?.id });
       } catch (err) {
         showToast(err.message || "Não foi possível salvar a iluminação do personagem.", "error");
@@ -1544,13 +1611,14 @@
   }
 
   function renderJogoLanternControlsHtml() {
-    const controllable = getControllableJogoTokens();
+    const controllable = getControllableJogoActors();
     if (!controllable.length) return "";
-    const activeToken = controllable.find((t) => t.id === game.activeLanternTokenId)
-      || controllable.find((t) => t.id === game.selectedTokenId)
+    const activeActor = controllable.find((a) => a.key === game.activeLanternActorKey)
+      || controllable.find((a) => a.key === game.selectedActorKey)
       || controllable[0];
-    game.activeLanternTokenId = activeToken.id;
-    const cfg = getTokenLight(activeToken);
+    game.activeLanternActorKey = activeActor.key;
+    if (activeActor.kind === "token") game.activeLanternTokenId = activeActor.id;
+    const cfg = getTokenLight(activeActor.item);
     const activeMode = !cfg.enabled ? "off" : (cfg.mode === "cone" ? "cone" : "radius");
     return `
       <div class="jogo-lantern-panel">
@@ -1560,12 +1628,9 @@
         </div>
         ${controllable.length > 1 ? `
           <select id="jogoLanternTokenSelect" class="board-fog-lantern-select" aria-label="Personagem da lanterna">
-            ${controllable.map((t) => {
-              const ent = getTokenEntity(t);
-              return `<option value="${t.id}" ${t.id === activeToken.id ? "selected" : ""}>${esc(ent?.name || "Personagem")}</option>`;
-            }).join("")}
+            ${controllable.map((a) => `<option value="${esc(a.key)}" ${a.key === activeActor.key ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
           </select>
-        ` : ""}
+        ` : `<div style="font-size:12px;color:#cbd5e1;font-weight:600;">${esc(activeActor.label)}</div>`}
         <div class="jogo-lantern-modes" role="group" aria-label="Modo de luz do personagem">
           <button type="button" class="${activeMode === "off" ? "active" : ""}" data-jogo-light-mode="off">Desligada</button>
           <button type="button" class="${activeMode === "radius" ? "active" : ""}" data-jogo-light-mode="radius">Lampião</button>
@@ -1883,65 +1948,76 @@
       });
     });
 
+    const findActiveLanternActor = () => {
+      const actors = getControllableJogoActors();
+      return actors.find((a) => a.key === game.activeLanternActorKey) || resolveActiveJogoActor();
+    };
+
     document.getElementById("jogoLanternTokenSelect")?.addEventListener("change", (e) => {
-      game.activeLanternTokenId = Number(e.target.value) || null;
-      game.selectedTokenId = game.activeLanternTokenId;
+      const key = String(e.target.value || "");
+      game.activeLanternActorKey = key || null;
+      game.selectedActorKey = key || null;
+      if (key.startsWith("token:")) {
+        const id = Number(key.slice(6)) || null;
+        game.activeLanternTokenId = id;
+        game.selectedTokenId = id;
+      }
       renderBoard();
     });
 
     document.querySelectorAll("[data-jogo-light-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const token = game.board_tokens.find((t) => t.id === game.activeLanternTokenId) || resolveActiveJogoToken();
-        if (!token) return;
+        const actor = findActiveLanternActor();
+        if (!actor) return;
         const mode = btn.dataset.jogoLightMode;
-        const current = getTokenLight(token);
+        const current = getTokenLight(actor.item);
         const next = mode === "off"
           ? { ...current, enabled: false }
           : { ...current, enabled: true, mode: mode === "cone" ? "cone" : "radius" };
-        persistJogoTokenLight(token, JSON.stringify(next), true);
+        persistJogoActorLight(actor, JSON.stringify(next), true);
         renderBoard();
       });
     });
 
     document.getElementById("jogoLanternRangeInput")?.addEventListener("change", (e) => {
-      const token = game.board_tokens.find((t) => t.id === game.activeLanternTokenId) || resolveActiveJogoToken();
-      if (!token) return;
-      const current = getTokenLight(token);
+      const actor = findActiveLanternActor();
+      if (!actor) return;
+      const current = getTokenLight(actor.item);
       const rangeMeters = Math.max(1, Math.min(60, Number(e.target.value) || 9));
-      persistJogoTokenLight(token, JSON.stringify({ ...current, enabled: true, rangeMeters }), true);
+      persistJogoActorLight(actor, JSON.stringify({ ...current, enabled: true, rangeMeters }), true);
     });
 
     document.getElementById("jogoLanternAngleInput")?.addEventListener("change", (e) => {
-      const token = game.board_tokens.find((t) => t.id === game.activeLanternTokenId) || resolveActiveJogoToken();
-      if (!token) return;
-      const current = getTokenLight(token);
+      const actor = findActiveLanternActor();
+      if (!actor) return;
+      const current = getTokenLight(actor.item);
       const angleDeg = Math.max(20, Math.min(170, Number(e.target.value) || 60));
-      persistJogoTokenLight(token, JSON.stringify({ ...current, enabled: true, mode: "cone", angleDeg }), true);
+      persistJogoActorLight(actor, JSON.stringify({ ...current, enabled: true, mode: "cone", angleDeg }), true);
     });
 
     const applyJogoLanternDir = (deg, immediate = false) => {
-      const token = game.board_tokens.find((t) => t.id === game.activeLanternTokenId) || resolveActiveJogoToken();
-      if (!token) return;
-      const current = getTokenLight(token);
+      const actor = findActiveLanternActor();
+      if (!actor) return;
+      const current = getTokenLight(actor.item);
       const norm = ((Math.round(Number(deg) || 0) % 360) + 360) % 360;
       const dirInput = document.getElementById("jogoLanternDirInput");
       const dirLabel = document.getElementById("jogoLanternDirLabel");
       if (dirInput) dirInput.value = String(norm);
       if (dirLabel) dirLabel.textContent = `${norm}°`;
-      persistJogoTokenLight(token, JSON.stringify({ ...current, enabled: true, mode: "cone", directionDeg: norm }), immediate);
+      persistJogoActorLight(actor, JSON.stringify({ ...current, enabled: true, mode: "cone", directionDeg: norm }), immediate);
     };
 
     document.getElementById("jogoLanternDirInput")?.addEventListener("input", (e) => applyJogoLanternDir(e.target.value, false));
     document.getElementById("jogoLanternDirInput")?.addEventListener("change", (e) => applyJogoLanternDir(e.target.value, true));
     document.getElementById("jogoLanternRotLeft")?.addEventListener("click", () => {
-      const token = game.board_tokens.find((t) => t.id === game.activeLanternTokenId) || resolveActiveJogoToken();
-      if (!token) return;
-      applyJogoLanternDir(getTokenLight(token).directionDeg - 30, true);
+      const actor = findActiveLanternActor();
+      if (!actor) return;
+      applyJogoLanternDir(getTokenLight(actor.item).directionDeg - 30, true);
     });
     document.getElementById("jogoLanternRotRight")?.addEventListener("click", () => {
-      const token = game.board_tokens.find((t) => t.id === game.activeLanternTokenId) || resolveActiveJogoToken();
-      if (!token) return;
-      applyJogoLanternDir(getTokenLight(token).directionDeg + 30, true);
+      const actor = findActiveLanternActor();
+      if (!actor) return;
+      applyJogoLanternDir(getTokenLight(actor.item).directionDeg + 30, true);
     });
 
     document.querySelectorAll("[data-token-id]").forEach((btn) => {
@@ -1954,9 +2030,13 @@
         ev.stopPropagation();
         game.selectedTokenId = token.id;
         game.activeLanternTokenId = token.id;
+        game.selectedActorKey = `token:${token.id}`;
+        game.activeLanternActorKey = `token:${token.id}`;
         const start = getStagePct(ev);
         if (!start) return;
         game.drag = {
+          kind: "token",
+          apiPath: `/api/board_tokens/${token.id}`,
           token,
           node: btn,
           startClientX: ev.clientX,
@@ -1971,6 +2051,38 @@
         };
       });
     });
+
+    if (game.isOwner) {
+      document.querySelectorAll("[data-prop-id]").forEach((el) => {
+        const pid = Number(el.dataset.propId);
+        const prop = game.board_props.find((p) => p.id === pid);
+        if (!canDragProp(prop) || (prop.layer !== "character" && !getTokenLight(prop).enabled)) return;
+        el.addEventListener("pointerdown", (ev) => {
+          if (ev.button !== 0 || game.rulerActive || game.pingActive) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          game.selectedActorKey = `prop:${prop.id}`;
+          game.activeLanternActorKey = `prop:${prop.id}`;
+          const start = getStagePct(ev);
+          if (!start) return;
+          game.drag = {
+            kind: "prop",
+            apiPath: `/api/board_props/${prop.id}`,
+            token: prop,
+            node: el,
+            startClientX: ev.clientX,
+            startClientY: ev.clientY,
+            startX: prop.x,
+            startY: prop.y,
+            grabOffsetX: prop.x - start.xPct,
+            grabOffsetY: prop.y - start.yPct,
+            nextX: prop.x,
+            nextY: prop.y,
+            moved: false
+          };
+        });
+      });
+    }
 
     const scroll = document.getElementById("jogoScroll");
     scroll?.addEventListener("wheel", (ev) => {
@@ -2088,7 +2200,7 @@
       if (drag.moved) {
         game.lastDragAt = Date.now();
         try {
-          await api(`/api/board_tokens/${drag.token.id}`, "PUT", { x: drag.nextX, y: drag.nextY });
+          await api(drag.apiPath || `/api/board_tokens/${drag.token.id}`, "PUT", { x: drag.nextX, y: drag.nextY });
           syncChannel?.postMessage({ type: "data-updated", campaignId: game.campaign?.id });
         } catch (err) {
           drag.token.x = drag.startX;
@@ -2105,13 +2217,14 @@
   });
 
   function moveActiveJogoTokenByKey(dx, dy) {
-    const token = resolveActiveJogoToken();
+    const actor = resolveActiveJogoActor();
     const stage = document.getElementById("boardMapStage");
-    if (!token || !stage || !game.scene) return false;
+    if (!actor || !actor.item || !stage || !game.scene) return false;
+    const item = actor.item;
     const step = typeof stepPercentByBoardGrid === "function"
       ? stepPercentByBoardGrid(
-          token.x,
-          token.y,
+          item.x,
+          item.y,
           dx,
           dy,
           stage.offsetWidth,
@@ -2122,39 +2235,43 @@
           Number(game.scene.snap_to_grid) === 1
         )
       : {
-          xPct: Math.max(0, Math.min(100, Number(token.x) + dx * 4)),
-          yPct: Math.max(0, Math.min(100, Number(token.y) + dy * 4)),
+          xPct: Math.max(0, Math.min(100, Number(item.x) + dx * 4)),
+          yPct: Math.max(0, Math.min(100, Number(item.y) + dy * 4)),
         };
 
-    token.x = step.xPct;
-    token.y = step.yPct;
+    item.x = step.xPct;
+    item.y = step.yPct;
 
     let nextLightJson = null;
-    const cfg = getTokenLight(token);
+    const cfg = getTokenLight(item);
     if (cfg.enabled && cfg.mode === "cone") {
       const nextDir = ((Math.round((Math.atan2(dy, dx) * 180) / Math.PI) % 360) + 360) % 360;
       if (nextDir !== cfg.directionDeg) {
         nextLightJson = JSON.stringify({ ...cfg, directionDeg: nextDir });
-        token.light_json = nextLightJson;
+        item.light_json = nextLightJson;
         const dirInput = document.getElementById("jogoLanternDirInput");
         const dirLabel = document.getElementById("jogoLanternDirLabel");
         if (dirInput) dirInput.value = String(nextDir);
         if (dirLabel) dirLabel.textContent = `${nextDir}°`;
         sendSync("light-sync", {
           sceneId: game.scene.id,
-          tokenId: token.id,
+          itemKind: actor.kind,
+          tokenId: actor.kind === "token" ? actor.id : null,
+          propId: actor.kind === "prop" ? actor.id : null,
           light_json: nextLightJson,
         });
       }
     }
 
-    const node = stage.querySelector(`[data-token-id="${token.id}"]`);
+    const node = actor.kind === "prop"
+      ? stage.querySelector(`[data-prop-id="${actor.id}"]`)
+      : stage.querySelector(`[data-token-id="${actor.id}"]`);
     if (node) {
       node.style.left = `${step.xPct}%`;
       node.style.top = `${step.yPct}%`;
       if (typeof computeBoardElementZIndex === "function") {
         node.style.zIndex = String(
-          computeBoardElementZIndex("character", Boolean(game.diorama), step.xPct, step.yPct, game.dioramaYaw, false, false)
+          computeBoardElementZIndex(item.layer || "character", Boolean(game.diorama), step.xPct, step.yPct, game.dioramaYaw, false, false)
         );
       }
     }
@@ -2163,12 +2280,12 @@
     window.clearTimeout(jogoMoveSaveTimer);
     jogoMoveSaveTimer = window.setTimeout(async () => {
       try {
-        const body = { x: token.x, y: token.y };
-        const latestCfg = getTokenLight(token);
-        if (latestCfg.enabled && latestCfg.mode === "cone" && token.light_json) {
-          body.light_json = token.light_json;
+        const body = { x: item.x, y: item.y };
+        const latestCfg = getTokenLight(item);
+        if (latestCfg.enabled && latestCfg.mode === "cone" && item.light_json) {
+          body.light_json = item.light_json;
         }
-        await api(`/api/board_tokens/${token.id}`, "PUT", body);
+        await api(actor.apiPath, "PUT", body);
         syncChannel?.postMessage({ type: "data-updated", campaignId: game.campaign?.id });
       } catch (err) {
         showToast(err.message || "Não foi possível mover o personagem.", "error");
@@ -2197,9 +2314,9 @@
     }
 
     if (ev.key === "q" || ev.key === "Q" || ev.key === "e" || ev.key === "E") {
-      const token = resolveActiveJogoToken();
-      if (token) {
-        const cfg = getTokenLight(token);
+      const actor = resolveActiveJogoActor();
+      if (actor && actor.item) {
+        const cfg = getTokenLight(actor.item);
         if (cfg.enabled && cfg.mode === "cone") {
           ev.preventDefault();
           const delta = (ev.key === "q" || ev.key === "Q") ? -15 : 15;
@@ -2208,7 +2325,7 @@
           const dirLabel = document.getElementById("jogoLanternDirLabel");
           if (dirInput) dirInput.value = String(nextDir);
           if (dirLabel) dirLabel.textContent = `${nextDir}°`;
-          persistJogoTokenLight(token, JSON.stringify({ ...cfg, directionDeg: nextDir }), false);
+          persistJogoActorLight(actor, JSON.stringify({ ...cfg, directionDeg: nextDir }), false);
           return;
         }
       }

@@ -260,17 +260,115 @@ function hexToRgbaString(hex, alpha) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+function parseBoardLightTargetRef(ref, fallbackKind = "token") {
+  if (ref && typeof ref === "object") {
+    const kind = ref.kind === "prop" ? "prop" : "token";
+    const id = Number(ref.id);
+    return Number.isFinite(id) && id > 0 ? { kind, id, key: `${kind}:${id}` } : null;
+  }
+  if (typeof ref === "string" && ref.includes(":")) {
+    const [rawKind, rawId] = ref.split(":");
+    const kind = rawKind === "prop" ? "prop" : "token";
+    const id = Number(rawId);
+    return Number.isFinite(id) && id > 0 ? { kind, id, key: `${kind}:${id}` } : null;
+  }
+  const id = Number(ref);
+  if (!Number.isFinite(id) || id <= 0) return null;
+  const kind = fallbackKind === "prop" ? "prop" : "token";
+  return { kind, id, key: `${kind}:${id}` };
+}
+
+function getBoardPropDisplayLabel(prop) {
+  const raw = String(prop?.label || prop?.name || "").trim();
+  if (raw) return raw;
+  return prop?.layer === "character" ? `Personagem #${prop.id}` : `Objeto #${prop.id}`;
+}
+
+function findBoardLightTarget(ref, fallbackKind = "token") {
+  const parsed = parseBoardLightTargetRef(ref, fallbackKind);
+  if (!parsed) return null;
+  if (parsed.kind === "prop") {
+    const prop = (state.board_props || []).find((p) => Number(p.id) === parsed.id);
+    if (!prop) return null;
+    const layerLabel = typeof getBoardLayerInfo === "function"
+      ? getBoardLayerInfo(prop.layer).label
+      : (prop.layer === "character" ? "Personagens" : "Objetos");
+    return {
+      kind: "prop",
+      id: prop.id,
+      key: `prop:${prop.id}`,
+      item: prop,
+      label: getBoardPropDisplayLabel(prop),
+      roleTag: prop.layer === "character" ? "Personagem" : layerLabel,
+      apiPath: `/api/board_props/${prop.id}`
+    };
+  }
+  const token = (state.board_tokens || []).find((t) => Number(t.id) === parsed.id);
+  if (!token) return null;
+  return {
+    kind: "token",
+    id: token.id,
+    key: `token:${token.id}`,
+    item: token,
+    label: typeof getBoardTokenLabel === "function" ? getBoardTokenLabel(token) : `Token #${token.id}`,
+    roleTag: token.entity_type === "agent" ? "Jogador" : "NPC",
+    apiPath: `/api/board_tokens/${token.id}`
+  };
+}
+
+function getAllSceneLightRawItems(sceneId) {
+  const sid = Number(sceneId);
+  const tokens = (state.board_tokens || []).filter((t) => Number(t.scene_id) === sid);
+  const props = (state.board_props || []).filter((p) => Number(p.scene_id) === sid);
+  return [...tokens, ...props];
+}
+
+function getSceneLightEmitters(sceneId) {
+  const sid = Number(sceneId);
+  const emitters = [];
+  for (const tok of (state.board_tokens || [])) {
+    if (Number(tok.scene_id) !== sid) continue;
+    emitters.push({
+      kind: "token",
+      id: tok.id,
+      key: `token:${tok.id}`,
+      item: tok,
+      label: typeof getBoardTokenLabel === "function" ? getBoardTokenLabel(tok) : `Token #${tok.id}`,
+      roleTag: tok.entity_type === "agent" ? "Jogador" : "NPC",
+      priority: tok.entity_type === "agent" ? 0 : 2
+    });
+  }
+  for (const prop of (state.board_props || [])) {
+    if (Number(prop.scene_id) !== sid) continue;
+    const isChar = prop.layer === "character";
+    const layerLabel = typeof getBoardLayerInfo === "function"
+      ? getBoardLayerInfo(prop.layer).label
+      : (isChar ? "Personagens" : "Objetos");
+    emitters.push({
+      kind: "prop",
+      id: prop.id,
+      key: `prop:${prop.id}`,
+      item: prop,
+      label: getBoardPropDisplayLabel(prop),
+      roleTag: isChar ? "Personagem" : layerLabel,
+      priority: isChar ? 1 : 3
+    });
+  }
+  emitters.sort((a, b) => (a.priority - b.priority) || a.label.localeCompare(b.label, "pt-BR"));
+  return emitters;
+}
+
 function drawTokenLanternCutouts(ctx, width, height, scene, effectiveGridStepPx) {
-  const tokens = (state.board_tokens || []).filter((t) => t.scene_id === scene.id);
+  const emitters = getAllSceneLightRawItems(scene.id);
   const gridStepPx = Math.max(8, Number(effectiveGridStepPx) || getBoardEffectiveGridStepPx(scene, width, height));
   const gridMeters = Number(scene.grid_meters) > 0 ? Number(scene.grid_meters) : 1;
 
-  for (const token of tokens) {
-    if (boardIsPlayerOrGameView() && Number(token.is_hidden) === 1) continue;
-    const cfg = getTokenLightConfigObj(token);
+  for (const emitter of emitters) {
+    if (boardIsPlayerOrGameView() && Number(emitter.is_hidden) === 1) continue;
+    const cfg = getTokenLightConfigObj(emitter);
     if (!cfg.enabled) continue;
-    const cx = (Number(token.x) / 100) * width;
-    const cy = (Number(token.y) / 100) * height;
+    const cx = (Number(emitter.x) / 100) * width;
+    const cy = (Number(emitter.y) / 100) * height;
     const radiusPx = typeof computeTokenLightRadiusPx === "function"
       ? computeTokenLightRadiusPx(cfg, gridStepPx, gridMeters)
       : Math.max(36, (cfg.rangeMeters / gridMeters) * gridStepPx);
@@ -315,12 +413,12 @@ function drawTokenLanternCutouts(ctx, width, height, scene, effectiveGridStepPx)
 function renderBoardLightGlowCanvas(scene, width, height, effectiveGridStepPx) {
   const glowCanvas = document.getElementById("boardLightGlowCanvas");
   if (!glowCanvas || !scene) return;
-  const tokens = (state.board_tokens || []).filter((t) => t.scene_id === scene.id);
-  const activeTokens = tokens.filter((token) => {
-    if (boardIsPlayerOrGameView() && Number(token.is_hidden) === 1) return false;
-    return getTokenLightConfigObj(token).enabled;
+  const emitters = getAllSceneLightRawItems(scene.id);
+  const activeEmitters = emitters.filter((item) => {
+    if (boardIsPlayerOrGameView() && Number(item.is_hidden) === 1) return false;
+    return getTokenLightConfigObj(item).enabled;
   });
-  if (!activeTokens.length) {
+  if (!activeEmitters.length) {
     glowCanvas.hidden = true;
     return;
   }
@@ -336,10 +434,10 @@ function renderBoardLightGlowCanvas(scene, width, height, effectiveGridStepPx) {
   const gridStepPx = Math.max(8, Number(effectiveGridStepPx) || getBoardEffectiveGridStepPx(scene, width, height));
   const gridMeters = Number(scene.grid_meters) > 0 ? Number(scene.grid_meters) : 1;
 
-  for (const token of activeTokens) {
-    const cfg = getTokenLightConfigObj(token);
-    const cx = (Number(token.x) / 100) * width;
-    const cy = (Number(token.y) / 100) * height;
+  for (const emitter of activeEmitters) {
+    const cfg = getTokenLightConfigObj(emitter);
+    const cx = (Number(emitter.x) / 100) * width;
+    const cy = (Number(emitter.y) / 100) * height;
     const radiusPx = typeof computeTokenLightRadiusPx === "function"
       ? computeTokenLightRadiusPx(cfg, gridStepPx, gridMeters)
       : Math.max(36, (cfg.rangeMeters / gridMeters) * gridStepPx);
@@ -382,9 +480,9 @@ function renderBoardFogMistBillows(scene, effectiveFog, width = 960, height = 54
     mistLayer.innerHTML = "";
     return;
   }
-  const tokens = (state.board_tokens || []).filter((t) => t.scene_id === scene.id);
+  const emitters = getAllSceneLightRawItems(scene.id);
   const yaw = Number(state.boardDioramaYaw) || 0;
-  const billows = computePerpendicularMistBillows(effectiveFog, scene, tokens, width, height, yaw, effectiveGridStepPx);
+  const billows = computePerpendicularMistBillows(effectiveFog, scene, emitters, width, height, yaw, effectiveGridStepPx);
   if (!billows.length) {
     mistLayer.classList.remove("has-mist");
     mistLayer.innerHTML = "";
@@ -411,7 +509,7 @@ function syncBoardFogObjectVisibility(scene, fogState, width = 960, height = 540
     : boardFogDraft
       ? { enabled: true, baseMode: "clear", baseType: state.boardFogType || "lighting", ops: [boardFogDraft] }
       : fogState;
-  const tokens = (state.board_tokens || []).filter((t) => t.scene_id === scene.id);
+  const emitters = getAllSceneLightRawItems(scene.id);
   const elements = stage.querySelectorAll?.('[data-board-kind="prop"], [data-board-kind="marker"], [data-board-kind="token"]') || [];
 
   for (const el of elements) {
@@ -426,6 +524,13 @@ function syncBoardFogObjectVisibility(scene, fogState, width = 960, height = 540
       el.classList?.remove("is-fog-hidden", "is-fog-dimmed");
       continue;
     }
+    if (kind === "token" || kind === "prop") {
+      const target = findBoardLightTarget({ kind, id: Number(el.dataset?.boardId) });
+      if (target && getTokenLightConfigObj(target.item).enabled) {
+        el.classList?.remove("is-fog-hidden", "is-fog-dimmed");
+        continue;
+      }
+    }
     const xPct = Number.parseFloat(el.style?.left);
     const yPct = Number.parseFloat(el.style?.top);
     if (!Number.isFinite(xPct) || !Number.isFinite(yPct)) {
@@ -433,7 +538,7 @@ function syncBoardFogObjectVisibility(scene, fogState, width = 960, height = 540
       continue;
     }
     const covered = typeof isPointCoveredBySceneFog === "function"
-      ? isPointCoveredBySceneFog(xPct, yPct, effectiveFog, scene, tokens, width, height, effectiveGridStepPx)
+      ? isPointCoveredBySceneFog(xPct, yPct, effectiveFog, scene, emitters, width, height, effectiveGridStepPx)
       : false;
     el.classList?.toggle("is-fog-hidden", Boolean(playerView && covered));
     el.classList?.toggle("is-fog-dimmed", Boolean(!playerView && covered));
@@ -587,14 +692,20 @@ function renderBoardFogPanel(scene) {
     { id: "rect", label: "Retâng.", icon: "▭" },
     { id: "circle", label: "Círculo", icon: "◯" }
   ];
-  const sceneTokens = (state.board_tokens || [])
-    .filter((t) => Number(t.scene_id) === Number(scene.id))
-    .sort((a, b) => (a.entity_type === "agent" ? -1 : 1) - (b.entity_type === "agent" ? -1 : 1));
-  const selectedLanternToken = sceneTokens.find((t) => t.id === Number(state.boardFogLanternTokenId))
-    || sceneTokens.find((t) => t.entity_type === "agent")
-    || sceneTokens[0]
+  const sceneEmitters = getSceneLightEmitters(scene.id);
+  const selectedFromBoard = state.boardSelection && (state.boardSelection.type === "token" || state.boardSelection.type === "prop")
+    ? `${state.boardSelection.type}:${state.boardSelection.id}`
+    : "";
+  const selectedEmitter = sceneEmitters.find((e) => e.key === state.boardFogLanternKey)
+    || (selectedFromBoard ? sceneEmitters.find((e) => e.key === selectedFromBoard) : null)
+    || (state.boardFogLanternTokenId ? sceneEmitters.find((e) => e.key === `token:${state.boardFogLanternTokenId}`) : null)
+    || sceneEmitters[0]
     || null;
-  const lanternCfg = selectedLanternToken ? getTokenLightConfigObj(selectedLanternToken) : null;
+  if (selectedEmitter) {
+    state.boardFogLanternKey = selectedEmitter.key;
+  }
+  const lanternCfg = selectedEmitter ? getTokenLightConfigObj(selectedEmitter.item) : null;
+  const emitterKeyLiteral = selectedEmitter ? `'${selectedEmitter.key}'` : "''";
 
   return `
     <section class="board-floating-card board-toolbar-popover board-fog-card" data-board-toolbar-panel="fog" ${active ? "" : "hidden"}>
@@ -634,50 +745,48 @@ function renderBoardFogPanel(scene) {
 
         <div class="board-fog-lantern-box">
           <h4>Lanterna / Lampião do Personagem</h4>
-          ${selectedLanternToken ? `
+          ${selectedEmitter ? `
             <select id="boardFogLanternTokenSelect" class="board-fog-lantern-select" aria-label="Personagem com fonte de luz" onchange="selectBoardFogLanternToken(this.value)">
-              ${sceneTokens.map((tok) => {
-                const label = typeof getBoardTokenLabel === "function" ? getBoardTokenLabel(tok) : `Token #${tok.id}`;
-                const roleTag = tok.entity_type === "agent" ? "Jogador" : "NPC";
-                return `<option value="${tok.id}" ${tok.id === selectedLanternToken.id ? "selected" : ""}>${esc(label)} (${roleTag})</option>`;
-              }).join("")}
+              ${sceneEmitters.map((em) => `
+                <option value="${esc(em.key)}" ${em.key === selectedEmitter.key ? "selected" : ""}>${esc(em.label)} (${esc(em.roleTag)})</option>
+              `).join("")}
             </select>
             <div class="board-fog-lantern-modes" role="group" aria-label="Modo de luz do personagem">
-              <button type="button" class="board-tool-chip ${!lanternCfg.enabled ? "active" : ""}" onclick="applyQuickTokenLight(${selectedLanternToken.id}, { enabled: false })">
+              <button type="button" class="board-tool-chip ${!lanternCfg.enabled ? "active" : ""}" onclick="applyQuickTokenLight(${emitterKeyLiteral}, { enabled: false })">
                 <small>Desligada</small>
               </button>
-              <button type="button" class="board-tool-chip ${lanternCfg.enabled && lanternCfg.mode === "radius" ? "active" : ""}" onclick="applyQuickTokenLight(${selectedLanternToken.id}, { enabled: true, mode: 'radius' })" title="Esfera 360° ao redor do personagem">
+              <button type="button" class="board-tool-chip ${lanternCfg.enabled && lanternCfg.mode === "radius" ? "active" : ""}" onclick="applyQuickTokenLight(${emitterKeyLiteral}, { enabled: true, mode: 'radius' })" title="Esfera 360° ao redor do personagem">
                 <small>Lampião</small>
               </button>
-              <button type="button" class="board-tool-chip ${lanternCfg.enabled && lanternCfg.mode === "cone" ? "active" : ""}" onclick="applyQuickTokenLight(${selectedLanternToken.id}, { enabled: true, mode: 'cone' })" title="Cone direcional a partir do personagem">
+              <button type="button" class="board-tool-chip ${lanternCfg.enabled && lanternCfg.mode === "cone" ? "active" : ""}" onclick="applyQuickTokenLight(${emitterKeyLiteral}, { enabled: true, mode: 'cone' })" title="Cone direcional a partir do personagem">
                 <small>Lanterna</small>
               </button>
             </div>
             ${lanternCfg.enabled ? `
               <div class="board-fog-lantern-row">
                 <label>Alcance (m)
-                  <input type="number" min="1" max="60" step="0.5" value="${lanternCfg.rangeMeters}" onchange="applyQuickTokenLight(${selectedLanternToken.id}, { rangeMeters: Number(this.value) || 9 })" />
+                  <input type="number" min="1" max="60" step="0.5" value="${lanternCfg.rangeMeters}" onchange="applyQuickTokenLight(${emitterKeyLiteral}, { rangeMeters: Number(this.value) || 9 })" />
                 </label>
                 ${lanternCfg.mode === "cone" ? `
                   <label>Abertura (°)
-                    <input type="number" min="15" max="180" step="5" value="${lanternCfg.angleDeg}" onchange="applyQuickTokenLight(${selectedLanternToken.id}, { angleDeg: Number(this.value) || 60 })" />
+                    <input type="number" min="15" max="180" step="5" value="${lanternCfg.angleDeg}" onchange="applyQuickTokenLight(${emitterKeyLiteral}, { angleDeg: Number(this.value) || 60 })" />
                   </label>
                 ` : `
                   <label>Cor da luz
-                    <input type="color" value="${esc(lanternCfg.color)}" onchange="applyQuickTokenLight(${selectedLanternToken.id}, { color: this.value })" />
+                    <input type="color" value="${esc(lanternCfg.color)}" onchange="applyQuickTokenLight(${emitterKeyLiteral}, { color: this.value })" />
                   </label>
                 `}
               </div>
               ${lanternCfg.mode === "cone" ? `
                 <label style="display:grid;gap:4px;font-size:11.5px;color:#cbd5e1;">Direção do cone (<span id="boardFogLanternDirLabel">${lanternCfg.directionDeg}°</span>)
                   <div class="board-fog-lantern-dir-row">
-                    <button type="button" class="icon-btn" onclick="applyQuickTokenLight(${selectedLanternToken.id}, { directionDeg: (${lanternCfg.directionDeg} + 315) % 360 })" title="Girar 45° esquerda">↺</button>
-                    <input type="range" min="0" max="355" step="5" value="${lanternCfg.directionDeg}" oninput="previewQuickTokenLightDir(${selectedLanternToken.id}, this.value)" onchange="applyQuickTokenLight(${selectedLanternToken.id}, { directionDeg: Number(this.value) || 0 })" />
-                    <button type="button" class="icon-btn" onclick="applyQuickTokenLight(${selectedLanternToken.id}, { directionDeg: (${lanternCfg.directionDeg} + 45) % 360 })" title="Girar 45° direita">↻</button>
+                    <button type="button" class="icon-btn" onclick="applyQuickTokenLight(${emitterKeyLiteral}, { directionDeg: (${lanternCfg.directionDeg} + 315) % 360 })" title="Girar 45° esquerda">↺</button>
+                    <input type="range" min="0" max="355" step="5" value="${lanternCfg.directionDeg}" oninput="previewQuickTokenLightDir(${emitterKeyLiteral}, this.value)" onchange="applyQuickTokenLight(${emitterKeyLiteral}, { directionDeg: Number(this.value) || 0 })" />
+                    <button type="button" class="icon-btn" onclick="applyQuickTokenLight(${emitterKeyLiteral}, { directionDeg: (${lanternCfg.directionDeg} + 45) % 360 })" title="Girar 45° direita">↻</button>
                   </div>
                 </label>
               ` : ""}
-              <button type="button" class="icon-btn" onclick="openTokenLightModal(${selectedLanternToken.id})">Ajustes avançados...</button>
+              <button type="button" class="icon-btn" onclick="openTokenLightModal(${emitterKeyLiteral})">Ajustes avançados...</button>
             ` : ""}
           ` : `<p class="board-muted">Coloque um personagem no mapa para ativar <strong>Lanterna (cone)</strong> ou <strong>Lampião (esfera)</strong>.</p>`}
         </div>
@@ -879,28 +988,33 @@ function setBoardFogSize(val) {
   if (el) el.textContent = `${state.boardFogSize}%`;
 }
 
-function selectBoardFogLanternToken(tokenId) {
-  state.boardFogLanternTokenId = Number(tokenId) || null;
+function selectBoardFogLanternToken(targetRef) {
+  const parsed = parseBoardLightTargetRef(targetRef);
+  state.boardFogLanternKey = parsed ? parsed.key : null;
+  state.boardFogLanternTokenId = parsed?.kind === "token" ? parsed.id : null;
+  if (parsed) {
+    state.boardSelection = { type: parsed.kind, id: parsed.id };
+  }
   if (typeof refreshBoardWorkspacePreservingFocus === "function") refreshBoardWorkspacePreservingFocus();
   else renderBoardWorkspace();
 }
 
-function previewQuickTokenLightDir(tokenId, dirVal) {
-  const token = (state.board_tokens || []).find((t) => t.id === Number(tokenId));
-  if (!token) return;
+function previewQuickTokenLightDir(targetRef, dirVal) {
+  const target = findBoardLightTarget(targetRef);
+  if (!target) return;
   const dir = ((Math.round(Number(dirVal) || 0) % 360) + 360) % 360;
   const label = document.getElementById("boardFogLanternDirLabel");
   if (label) label.textContent = `${dir}°`;
-  const cfg = getTokenLightConfigObj(token);
-  token.light_json = JSON.stringify({ ...cfg, directionDeg: dir });
-  renderBoardFogCanvas(getActiveBoardSceneObj(token.scene_id));
+  const cfg = getTokenLightConfigObj(target.item);
+  target.item.light_json = JSON.stringify({ ...cfg, directionDeg: dir });
+  renderBoardFogCanvas(getActiveBoardSceneObj(target.item.scene_id));
 }
 
-async function applyQuickTokenLight(tokenId, patch) {
-  const token = (state.board_tokens || []).find((t) => t.id === Number(tokenId));
-  if (!token) return;
-  const prev = token.light_json;
-  const current = getTokenLightConfigObj(token);
+async function applyQuickTokenLight(targetRef, patch) {
+  const target = findBoardLightTarget(targetRef);
+  if (!target) return;
+  const prev = target.item.light_json;
+  const current = getTokenLightConfigObj(target.item);
   const nextCfg = {
     ...current,
     ...(patch || {})
@@ -910,17 +1024,24 @@ async function applyQuickTokenLight(tokenId, patch) {
   nextCfg.angleDeg = Math.max(15, Math.min(180, Math.round(Number(nextCfg.angleDeg) || 60)));
   nextCfg.directionDeg = ((Math.round(Number(nextCfg.directionDeg) || 0) % 360) + 360) % 360;
   const serialized = JSON.stringify(nextCfg);
-  token.light_json = serialized;
-  state.boardFogLanternTokenId = token.id;
-  renderBoardFogCanvas(getActiveBoardSceneObj(token.scene_id));
+  target.item.light_json = serialized;
+  state.boardFogLanternKey = target.key;
+  state.boardFogLanternTokenId = target.kind === "token" ? target.id : null;
+  renderBoardFogCanvas(getActiveBoardSceneObj(target.item.scene_id));
   if (typeof refreshBoardWorkspacePreservingFocus === "function") refreshBoardWorkspacePreservingFocus();
   else renderBoardWorkspace();
-  sendBoardSilentSync?.("light-sync", { tokenId: token.id, sceneId: token.scene_id, light_json: serialized });
+  sendBoardSilentSync?.("light-sync", {
+    itemKind: target.kind,
+    tokenId: target.kind === "token" ? target.id : null,
+    propId: target.kind === "prop" ? target.id : null,
+    sceneId: target.item.scene_id,
+    light_json: serialized
+  });
   try {
-    await api(`/api/board_tokens/${token.id}`, "PUT", { light_json: serialized });
+    await api(target.apiPath, "PUT", { light_json: serialized });
   } catch (error) {
-    token.light_json = prev;
-    renderBoardFogCanvas(getActiveBoardSceneObj(token.scene_id));
+    target.item.light_json = prev;
+    renderBoardFogCanvas(getActiveBoardSceneObj(target.item.scene_id));
     notifyUser?.(error.message || "Não foi possível salvar a luz do personagem.", "error");
   }
 }
@@ -1145,11 +1266,12 @@ function startBoardPingPolling() {
 // =========================================================================
 // LANTERNA / LUZ DINÂMICA POR PERSONAGEM
 // =========================================================================
-function openTokenLightModal(tokenId) {
-  const token = (state.board_tokens || []).find((t) => t.id === Number(tokenId));
-  if (!token) return;
+function openTokenLightModal(targetRef, fallbackKind = "token") {
+  const target = findBoardLightTarget(targetRef, fallbackKind);
+  if (!target) return;
   state.boardContextMenu = null;
-  state.boardLightModalTokenId = token.id;
+  state.boardFogLanternKey = target.key;
+  state.boardLightModalTokenId = target.key;
   renderBoardWorkspace();
 }
 
@@ -1159,12 +1281,12 @@ function closeTokenLightModal() {
 }
 
 function renderTokenLightModal() {
-  const tokenId = state.boardLightModalTokenId;
-  if (!tokenId || boardIsPlayerOrGameView()) return "";
-  const token = (state.board_tokens || []).find((t) => t.id === Number(tokenId));
-  if (!token) return "";
-  const cfg = getTokenLightConfigObj(token);
-  const name = typeof getBoardTokenLabel === "function" ? getBoardTokenLabel(token) : "Personagem";
+  const modalRef = state.boardLightModalTokenId;
+  if (!modalRef || boardIsPlayerOrGameView()) return "";
+  const target = findBoardLightTarget(modalRef);
+  if (!target) return "";
+  const cfg = getTokenLightConfigObj(target.item);
+  const name = target.label || "Personagem";
   return `
     <div class="board-assets-backdrop" onclick="if(event.target===this) closeTokenLightModal()">
       <section class="board-floating-card board-light-modal" role="dialog" aria-modal="true" aria-label="Lanterna de ${esc(name)}">
@@ -1201,16 +1323,16 @@ function renderTokenLightModal() {
         </div>
         <div class="board-tool-action-row" style="margin-top:12px;">
           <button type="button" class="icon-btn" onclick="closeTokenLightModal()">Cancelar</button>
-          <button type="button" class="primary icon-btn" onclick="saveTokenLightModal(${token.id})">Salvar lanterna</button>
+          <button type="button" class="primary icon-btn" onclick="saveTokenLightModal('${esc(target.key)}')">Salvar lanterna</button>
         </div>
       </section>
     </div>
   `;
 }
 
-async function saveTokenLightModal(tokenId) {
-  const token = (state.board_tokens || []).find((t) => t.id === Number(tokenId));
-  if (!token) return;
+async function saveTokenLightModal(targetRef) {
+  const target = findBoardLightTarget(targetRef);
+  if (!target) return;
   const payload = {
     enabled: Boolean(document.getElementById("tokenLightEnabled")?.checked),
     mode: document.getElementById("tokenLightMode")?.value === "cone" ? "cone" : "radius",
@@ -1222,11 +1344,18 @@ async function saveTokenLightModal(tokenId) {
   };
   const serialized = JSON.stringify(payload);
   try {
-    await api(`/api/board_tokens/${tokenId}`, "PUT", { light_json: serialized });
-    token.light_json = serialized;
+    await api(target.apiPath, "PUT", { light_json: serialized });
+    target.item.light_json = serialized;
+    state.boardFogLanternKey = target.key;
     state.boardLightModalTokenId = null;
-    sendBoardSilentSync?.("light-sync", { tokenId, sceneId: token.scene_id, light_json: serialized });
-    renderBoardFogCanvas(getActiveBoardSceneObj(token.scene_id));
+    sendBoardSilentSync?.("light-sync", {
+      itemKind: target.kind,
+      tokenId: target.kind === "token" ? target.id : null,
+      propId: target.kind === "prop" ? target.id : null,
+      sceneId: target.item.scene_id,
+      light_json: serialized
+    });
+    renderBoardFogCanvas(getActiveBoardSceneObj(target.item.scene_id));
     renderBoardWorkspace();
     notifyUser?.("Configuração da lanterna salva.", "success");
   } catch (error) {

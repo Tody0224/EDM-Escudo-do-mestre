@@ -2743,6 +2743,7 @@ function renderBoardContextMenu() {
         <button type="button" role="menuitem" onclick="setTokenImagePosition(${context.id}, 'bottom')">Enquadrar: Base</button>
       ` : ""}
       ${context.kind === "prop" ? `
+        <button type="button" role="menuitem" onclick="openTokenLightModal(${context.id}, 'prop')">Lanterna / Luz...</button>
         <div class="board-context-section-label">Camada</div>
         <div class="board-context-layer-grid" role="group" aria-label="Camada de sobreposição">
           ${getBoardLayersList().map((layer) => `
@@ -2775,7 +2776,10 @@ function openBoardContextMenu(event, kind, id) {
   event.preventDefault();
   event.stopPropagation();
   state.boardSelection = { type: kind, id };
-  const menuHeight = kind === "prop" ? 370 : kind === "token" ? 300 : 160;
+  if (kind === "token" || kind === "prop") {
+    state.boardFogLanternKey = `${kind}:${id}`;
+  }
+  const menuHeight = kind === "prop" ? 415 : kind === "token" ? 300 : 160;
   const clamped = typeof clampBoardContextMenuPosition === "function"
     ? clampBoardContextMenuPosition(
       event.clientX,
@@ -2837,6 +2841,13 @@ function selectBoardToken(event, tokenId) {
   if (Date.now() - boardLastDragAt < 220) return;
   event.stopPropagation();
   state.boardSelection = { type: "token", id: tokenId };
+  state.boardFogLanternKey = `token:${tokenId}`;
+  state.boardFogLanternTokenId = tokenId;
+  if (state.boardToolbarTab === "fog") {
+    if (typeof refreshBoardWorkspacePreservingFocus === "function") refreshBoardWorkspacePreservingFocus();
+    else renderBoardWorkspace();
+    return;
+  }
   if (!refreshBoardSelectionDom()) renderBoardWorkspace();
 }
 
@@ -2845,6 +2856,12 @@ function selectBoardProp(event, propId) {
   if (Date.now() - boardLastDragAt < 220) return;
   event.stopPropagation();
   state.boardSelection = { type: "prop", id: propId };
+  state.boardFogLanternKey = `prop:${propId}`;
+  if (state.boardToolbarTab === "fog") {
+    if (typeof refreshBoardWorkspacePreservingFocus === "function") refreshBoardWorkspacePreservingFocus();
+    else renderBoardWorkspace();
+    return;
+  }
   if (!refreshBoardSelectionDom()) renderBoardWorkspace();
 }
 
@@ -3167,7 +3184,7 @@ function moveBoardElement(event) {
       movingRecord.x = x;
       movingRecord.y = y;
     }
-    if (drag.kind === "token" && typeof renderBoardFogCanvas === "function") {
+    if (typeof renderBoardFogCanvas === "function") {
       renderBoardFogCanvas(scene);
     }
   }
@@ -4092,9 +4109,12 @@ async function handleBoardPresentation(message) {
     return;
   }
   if (message.action === "light-sync") {
-    const targetToken = state.board_tokens.find((entry) => entry.id === Number(message.tokenId));
-    if (targetToken && typeof message.light_json === "string") {
-      targetToken.light_json = message.light_json;
+    const isProp = message.itemKind === "prop" || (message.propId && !message.tokenId);
+    const targetItem = isProp
+      ? (state.board_props || []).find((entry) => entry.id === Number(message.propId || message.tokenId))
+      : (state.board_tokens || []).find((entry) => entry.id === Number(message.tokenId));
+    if (targetItem && typeof message.light_json === "string") {
+      targetItem.light_json = message.light_json;
       if (Number(state.boardSceneId) === Number(message.sceneId) && typeof renderBoardFogCanvas === "function") {
         renderBoardFogCanvas();
       }
@@ -4602,20 +4622,37 @@ function setBoardToolbarTab(tab) {
   if (state.boardToolbarTab === "video") requestBoardVideoState();
 }
 
-function resolveActiveKeyboardBoardToken(eventTarget = null) {
+function boardCanEditProp(prop) {
+  return !boardIsPlayerView() && Boolean(prop) && Number(prop.locked) !== 1;
+}
+
+function resolveActiveKeyboardBoardElement(eventTarget = null) {
   const sceneId = Number(state.boardSceneId);
   const selection = state.boardSelection;
   if (selection?.type === "token") {
     const selected = state.board_tokens.find((entry) => entry.id === selection.id && Number(entry.scene_id) === sceneId);
-    if (boardCanEditToken(selected)) return selected;
+    if (boardCanEditToken(selected)) return { kind: "token", item: selected };
   }
-  const focusedTokenEl = eventTarget?.closest?.('[data-board-kind="token"][data-board-id]');
-  if (focusedTokenEl) {
-    const focusedId = Number(focusedTokenEl.dataset.boardId);
-    const focused = state.board_tokens.find((entry) => entry.id === focusedId && Number(entry.scene_id) === sceneId);
-    if (boardCanEditToken(focused)) {
-      state.boardSelection = { type: "token", id: focused.id };
-      return focused;
+  if (selection?.type === "prop") {
+    const selected = (state.board_props || []).find((entry) => entry.id === selection.id && Number(entry.scene_id) === sceneId);
+    if (boardCanEditProp(selected)) return { kind: "prop", item: selected };
+  }
+  const focusedEl = eventTarget?.closest?.('[data-board-kind="token"][data-board-id], [data-board-kind="prop"][data-board-id]');
+  if (focusedEl) {
+    const focusedKind = focusedEl.dataset.boardKind === "prop" ? "prop" : "token";
+    const focusedId = Number(focusedEl.dataset.boardId);
+    if (focusedKind === "token") {
+      const focused = state.board_tokens.find((entry) => entry.id === focusedId && Number(entry.scene_id) === sceneId);
+      if (boardCanEditToken(focused)) {
+        state.boardSelection = { type: "token", id: focused.id };
+        return { kind: "token", item: focused };
+      }
+    } else {
+      const focused = (state.board_props || []).find((entry) => entry.id === focusedId && Number(entry.scene_id) === sceneId);
+      if (boardCanEditProp(focused)) {
+        state.boardSelection = { type: "prop", id: focused.id };
+        return { kind: "prop", item: focused };
+      }
     }
   }
   const editableAgents = state.board_tokens.filter(
@@ -4623,30 +4660,58 @@ function resolveActiveKeyboardBoardToken(eventTarget = null) {
   );
   if (editableAgents.length === 1 || (boardIsPlayerView() && editableAgents.length > 0)) {
     state.boardSelection = { type: "token", id: editableAgents[0].id };
-    return editableAgents[0];
+    return { kind: "token", item: editableAgents[0] };
+  }
+  if (!boardIsPlayerView()) {
+    const editableCharProps = (state.board_props || []).filter(
+      (entry) => Number(entry.scene_id) === sceneId && entry.layer === "character" && boardCanEditProp(entry)
+    );
+    if (editableCharProps.length > 0) {
+      const lanternMatch = typeof state.boardFogLanternKey === "string" && state.boardFogLanternKey.startsWith("prop:")
+        ? editableCharProps.find((entry) => `prop:${entry.id}` === state.boardFogLanternKey)
+        : null;
+      const chosen = lanternMatch || (editableCharProps.length === 1 ? editableCharProps[0] : null);
+      if (chosen) {
+        state.boardSelection = { type: "prop", id: chosen.id };
+        return { kind: "prop", item: chosen };
+      }
+    }
   }
   return null;
 }
 
-function moveSelectedBoardTokenByGrid(dx, dy, targetToken = null) {
-  if (state.boardGameMode) return;
-  const token = targetToken || resolveActiveKeyboardBoardToken();
-  if (!boardCanEditToken(token)) return;
-  const stage = $("boardMapStage");
-  const scene = state.scenes.find((entry) => entry.id === token?.scene_id);
-  const gridSize = getBoardGridStep(scene);
-  if (!token || !stage || !gridSize || gridSize <= 0) return;
+function resolveActiveKeyboardBoardToken(eventTarget = null) {
+  const resolved = resolveActiveKeyboardBoardElement(eventTarget);
+  return resolved?.kind === "token" ? resolved.item : null;
+}
 
-  const previous = { x: token.x, y: token.y, light_json: token.light_json };
-  if (!boardTokenPersistedPositions.has(token.id)) {
-    boardTokenPersistedPositions.set(token.id, previous);
+function moveSelectedBoardTokenByGrid(dx, dy, targetRef = null) {
+  if (state.boardGameMode) return;
+  const target = targetRef && targetRef.item && targetRef.kind
+    ? targetRef
+    : targetRef
+      ? { kind: "token", item: targetRef }
+      : resolveActiveKeyboardBoardElement();
+  if (!target || !target.item) return;
+  const kind = target.kind === "prop" ? "prop" : "token";
+  const item = target.item;
+  if (kind === "token" ? !boardCanEditToken(item) : !boardCanEditProp(item)) return;
+  const stage = $("boardMapStage");
+  const scene = state.scenes.find((entry) => entry.id === item?.scene_id);
+  const gridSize = getBoardGridStep(scene);
+  if (!stage || !gridSize || gridSize <= 0) return;
+
+  const queueKey = `${kind}:${item.id}`;
+  const previous = { x: item.x, y: item.y, light_json: item.light_json };
+  if (!boardTokenPersistedPositions.has(queueKey)) {
+    boardTokenPersistedPositions.set(queueKey, previous);
   }
   const width = Math.max(1, stage.offsetWidth || stage.clientWidth || 1);
   const height = Math.max(1, stage.offsetHeight || stage.clientHeight || 1);
   const stepped = typeof stepPercentByBoardGrid === "function"
     ? stepPercentByBoardGrid(
-      token.x,
-      token.y,
+      item.x,
+      item.y,
       dx,
       dy,
       width,
@@ -4658,8 +4723,8 @@ function moveSelectedBoardTokenByGrid(dx, dy, targetToken = null) {
     )
     : (() => {
       const gridLayout = computeBoardGridLayout(width, height, gridSize, Boolean(state.boardDioramaMode), state.boardDioramaTilt || 54);
-      const pixelX = (token.x / 100) * width + dx * gridLayout.cellW;
-      const pixelY = (token.y / 100) * height + dy * gridLayout.cellH;
+      const pixelX = (item.x / 100) * width + dx * gridLayout.cellW;
+      const pixelY = (item.y / 100) * height + dy * gridLayout.cellH;
       return {
         xPct: Math.max(0, Math.min(100, (pixelX / width) * 100)),
         yPct: Math.max(0, Math.min(100, (pixelY / height) * 100))
@@ -4671,28 +4736,34 @@ function moveSelectedBoardTokenByGrid(dx, dy, targetToken = null) {
 
   // Se o personagem estiver com lanterna em cone ativa, gira o feixe na direção do passo
   if (typeof parseTokenLightConfig === "function") {
-    const lightCfg = parseTokenLightConfig(token.light_json);
+    const lightCfg = parseTokenLightConfig(item.light_json);
     if (lightCfg.enabled && lightCfg.mode === "cone" && (dx !== 0 || dy !== 0)) {
       const dirDeg = ((Math.round((Math.atan2(dy, dx) * 180) / Math.PI) % 360) + 360) % 360;
       if (dirDeg !== lightCfg.directionDeg) {
         const nextLightJson = JSON.stringify({ ...lightCfg, directionDeg: dirDeg });
-        token.light_json = nextLightJson;
+        item.light_json = nextLightJson;
         putPayload.light_json = nextLightJson;
-        sendBoardSilentSync?.("light-sync", { tokenId: token.id, sceneId: token.scene_id, light_json: nextLightJson });
+        sendBoardSilentSync?.("light-sync", {
+          itemKind: kind,
+          tokenId: kind === "token" ? item.id : null,
+          propId: kind === "prop" ? item.id : null,
+          sceneId: item.scene_id,
+          light_json: nextLightJson
+        });
       }
     }
   }
 
-  token.x = next.x;
-  token.y = next.y;
-  const tokenElement = stage.querySelector(
-    `[data-board-kind="token"][data-board-id="${token.id}"]`
+  item.x = next.x;
+  item.y = next.y;
+  const domEl = stage.querySelector(
+    `[data-board-kind="${kind}"][data-board-id="${item.id}"]`
   );
-  if (tokenElement) {
-    tokenElement.style.left = `${next.x}%`;
-    tokenElement.style.top = `${next.y}%`;
+  if (domEl) {
+    domEl.style.left = `${next.x}%`;
+    domEl.style.top = `${next.y}%`;
     if (state.boardDioramaMode) {
-      tokenElement.style.zIndex = String(getBoardDioramaZIndex(next.x, next.y, true, false));
+      domEl.style.zIndex = String(getBoardDioramaZIndex(next.x, next.y, true, false));
     }
   }
   refreshBoardStandeeFacings(stage);
@@ -4700,38 +4771,39 @@ function moveSelectedBoardTokenByGrid(dx, dy, targetToken = null) {
     renderBoardFogCanvas(scene);
   }
 
-  const previousSave = boardTokenKeyboardQueues.get(token.id) || Promise.resolve();
+  const endpoint = kind === "prop" ? `/api/board_props/${item.id}` : `/api/board_tokens/${item.id}`;
+  const previousSave = boardTokenKeyboardQueues.get(queueKey) || Promise.resolve();
   const save = previousSave
     .catch(() => {})
-    .then(() => api(`/api/board_tokens/${token.id}`, "PUT", putPayload));
-  boardTokenKeyboardQueues.set(token.id, save);
+    .then(() => api(endpoint, "PUT", putPayload));
+  boardTokenKeyboardQueues.set(queueKey, save);
   save.then(
     () => {
-      boardTokenPersistedPositions.set(token.id, { x: next.x, y: next.y, light_json: token.light_json });
-      if (boardTokenKeyboardQueues.get(token.id) === save) {
-        boardTokenKeyboardQueues.delete(token.id);
+      boardTokenPersistedPositions.set(queueKey, { x: next.x, y: next.y, light_json: item.light_json });
+      if (boardTokenKeyboardQueues.get(queueKey) === save) {
+        boardTokenKeyboardQueues.delete(queueKey);
       }
       if (typeof boardSyncChannel !== "undefined" && boardSyncChannel && state.activeCampaignId) {
         boardSyncChannel.postMessage({ type: "data-updated", campaignId: state.activeCampaignId });
       }
     },
     (error) => {
-      console.error("Falha ao salvar movimento do token pelo teclado:", error);
-      if (token.x === next.x && token.y === next.y) {
-        const saved = boardTokenPersistedPositions.get(token.id) || previous;
-        token.x = saved.x;
-        token.y = saved.y;
-        if (saved.light_json !== undefined) token.light_json = saved.light_json;
-        if (tokenElement?.isConnected) {
-          tokenElement.style.left = `${saved.x}%`;
-          tokenElement.style.top = `${saved.y}%`;
+      console.error("Falha ao salvar movimento pelo teclado:", error);
+      if (item.x === next.x && item.y === next.y) {
+        const saved = boardTokenPersistedPositions.get(queueKey) || previous;
+        item.x = saved.x;
+        item.y = saved.y;
+        if (saved.light_json !== undefined) item.light_json = saved.light_json;
+        if (domEl?.isConnected) {
+          domEl.style.left = `${saved.x}%`;
+          domEl.style.top = `${saved.y}%`;
         }
         if (typeof renderBoardFogCanvas === "function") {
           renderBoardFogCanvas(scene);
         }
       }
-      if (boardTokenKeyboardQueues.get(token.id) === save) {
-        boardTokenKeyboardQueues.delete(token.id);
+      if (boardTokenKeyboardQueues.get(queueKey) === save) {
+        boardTokenKeyboardQueues.delete(queueKey);
       }
     }
   );
@@ -4756,20 +4828,20 @@ function handleBoardTokenArrowKeys(event) {
   ) {
     return;
   }
-  if (target?.matches?.("button") && !target.closest?.(".board-token")) {
+  if (target?.matches?.("button") && !target.closest?.(".board-token, .board-prop")) {
     return;
   }
 
-  const token = resolveActiveKeyboardBoardToken(target);
-  if (!token) return;
+  const activeTarget = resolveActiveKeyboardBoardElement(target);
+  if (!activeTarget) return;
 
   const lowerKey = String(event.key || "").toLowerCase();
   if ((lowerKey === "q" || lowerKey === "e") && typeof applyQuickTokenLight === "function" && typeof parseTokenLightConfig === "function") {
-    const cfg = parseTokenLightConfig(token.light_json);
+    const cfg = parseTokenLightConfig(activeTarget.item.light_json);
     if (cfg.enabled && cfg.mode === "cone") {
       event.preventDefault();
       const delta = lowerKey === "q" ? -15 : 15;
-      applyQuickTokenLight(token.id, { directionDeg: (cfg.directionDeg + delta + 360) % 360 });
+      applyQuickTokenLight(`${activeTarget.kind}:${activeTarget.item.id}`, { directionDeg: (cfg.directionDeg + delta + 360) % 360 });
       return;
     }
   }
@@ -4783,7 +4855,7 @@ function handleBoardTokenArrowKeys(event) {
     })();
   if (!resolved) return;
   event.preventDefault();
-  moveSelectedBoardTokenByGrid(resolved.dx, resolved.dy, token);
+  moveSelectedBoardTokenByGrid(resolved.dx, resolved.dy, activeTarget);
 }
 
 function openAgentFromBoard(agentId) {
