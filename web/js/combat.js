@@ -578,6 +578,45 @@ async function sendNpcToActiveCombat(npcId, openCombatTab = false) {
   }
 }
 
+async function loadSceneEncounterIntoCombat(resetExisting = false) {
+  if (!state.activeCampaignId || isPlayerView()) return null;
+  const scene = typeof getActiveScene === "function" ? getActiveScene() : null;
+  const campAgents = typeof getCampaignAgents === "function" ? getCampaignAgents() : [];
+  const sceneNpcs = scene
+    ? (state.npcs || []).filter((n) => n.scene_id === scene.id)
+    : [];
+  let combat = resetExisting ? null : getActiveCampaignCombat();
+  if (!combat) {
+    combat = await createQuickDefaultCombat([], scene ? `Combate · ${scene.title}` : "");
+    if (!combat) return null;
+  }
+  let changed = false;
+  campAgents.forEach((ag) => {
+    const uid = `agent_${ag.id}`;
+    if (!combat.participants.some((p) => p.uid === uid)) {
+      combat.participants.push(buildAgentCombatant(ag));
+      changed = true;
+    }
+  });
+  sceneNpcs.forEach((npc) => {
+    const alreadyPresent = combat.participants.some((p) => p.sourceType === "npc" && p.sourceId === npc.id);
+    if (!alreadyPresent) {
+      combat.participants.push(buildNpcCombatant(npc, combat.participants));
+      changed = true;
+    }
+  });
+  if (!combat.active_uid && combat.participants.length > 0) {
+    combat.active_uid = combat.participants[0].uid;
+    changed = true;
+  }
+  if (changed) {
+    persistCampaignCombat(combat, true);
+  }
+  if (typeof updateTopBreadcrumb === "function") updateTopBreadcrumb();
+  if (state.viewMode === "combat") renderCombatWorkspace();
+  return combat;
+}
+
 async function duplicateCombatantCopy(uid) {
   const combat = getActiveCampaignCombat();
   if (!combat) return;

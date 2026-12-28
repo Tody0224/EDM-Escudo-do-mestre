@@ -129,55 +129,57 @@ function renderSheetsWorkspace() {
   if (!main) return;
   const playerView = isPlayerView();
 
-  if (!state.activeCampaignId) {
-    main.innerHTML = playerView ? `
-      <div class="empty-state">
-        <h2>Nenhuma campanha vinculada</h2>
-        <p>Peça o código de convite ao seu Mestre para entrar na campanha e acessar sua ficha.</p>
-        <div class="player-join-inline-box">
-          <input id="sheetsEmptyJoinCode" class="mono" placeholder="Código de convite" aria-label="Código de convite" maxlength="16" />
-          <button type="button" class="primary" onclick="joinCampaignByCode('sheetsEmptyJoinCode')">Entrar</button>
+  preserveScrollAround(() => {
+    if (!state.activeCampaignId) {
+      main.innerHTML = playerView ? `
+        <div class="empty-state">
+          <h2>Nenhuma campanha vinculada</h2>
+          <p>Peça o código de convite ao seu Mestre para entrar na campanha e acessar sua ficha.</p>
+          <div class="player-join-inline-box">
+            <input id="sheetsEmptyJoinCode" class="mono" placeholder="Código de convite" aria-label="Código de convite" maxlength="16" />
+            <button type="button" class="primary" onclick="joinCampaignByCode('sheetsEmptyJoinCode')">Entrar</button>
+          </div>
         </div>
-      </div>
-    ` : `
-      <div class="empty-state">
-        <h2>Nenhuma campanha ativa</h2>
-        <p>Crie ou selecione uma campanha na barra lateral para montar e editar as fichas da mesa.</p>
-        <button type="button" class="primary" onclick="createCampaign()">+ Criar primeira campanha</button>
-      </div>
-    `;
-    return;
-  }
+      ` : `
+        <div class="empty-state">
+          <h2>Nenhuma campanha ativa</h2>
+          <p>Crie ou selecione uma campanha na barra lateral para montar e editar as fichas da mesa.</p>
+          <button type="button" class="primary" onclick="createCampaign()">+ Criar primeira campanha</button>
+        </div>
+      `;
+      return;
+    }
 
-  const route = state.sheetRoute || { mode: "list", agentId: null, step: null };
-  if (route.mode === "wizard") {
-    if (playerView) {
-      navigateSheetHash("#fichas");
+    const route = state.sheetRoute || { mode: "list", agentId: null, step: null };
+    if (route.mode === "wizard") {
+      if (playerView) {
+        navigateSheetHash("#fichas");
+        return;
+      }
+      renderSheetWizardView(main, route.step || "conceito");
       return;
     }
-    renderSheetWizardView(main, route.step || "conceito");
-    return;
-  }
-  if (route.mode === "print") {
-    const agent = getCampaignAgents().find((a) => a.id === route.agentId);
-    if (!agent) {
-      renderSheetNotFound(main);
+    if (route.mode === "print") {
+      const agent = getCampaignAgents().find((a) => a.id === route.agentId);
+      if (!agent) {
+        renderSheetNotFound(main);
+        return;
+      }
+      renderSheetPrintView(main, agent);
       return;
     }
-    renderSheetPrintView(main, agent);
-    return;
-  }
-  if (route.mode === "edit") {
-    const agent = getCampaignAgents().find((a) => a.id === route.agentId);
-    if (!agent) {
-      renderSheetNotFound(main);
+    if (route.mode === "edit") {
+      const agent = getCampaignAgents().find((a) => a.id === route.agentId);
+      if (!agent) {
+        renderSheetNotFound(main);
+        return;
+      }
+      renderSheetEditorView(main, agent);
       return;
     }
-    renderSheetEditorView(main, agent);
-    return;
-  }
 
-  renderSheetsListView(main);
+    renderSheetsListView(main);
+  }, { keepSceneScroll: true, keepSheetsScroll: true, keepSidebarScroll: false, keepDiceScroll: false });
 }
 
 function renderSheetNotFound(main) {

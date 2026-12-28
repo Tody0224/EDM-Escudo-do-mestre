@@ -455,70 +455,72 @@ function renderRulesReferenceWorkspace() {
     return compendium.filter((sec) => sec.category === cat).length;
   };
 
-  main.innerHTML = `
-    <div class="rules-workspace">
-      <header class="rules-topbar">
-        <div class="rules-topbar-left">
-          <div class="rules-system-switch" role="tablist" aria-label="Sistema de regras">
-            <button
-              type="button"
-              role="tab"
-              aria-selected="${sys === "ordem_v2"}"
-              class="rules-sys-btn ${sys === "ordem_v2" ? "active" : ""}"
-              onclick="setRulesSystem('ordem_v2')"
-            >Ordem Paranormal II</button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected="${sys === "dnd_2024"}"
-              class="rules-sys-btn ${sys === "dnd_2024" ? "active" : ""}"
-              onclick="setRulesSystem('dnd_2024')"
-            >D&amp;D 2024 (SRD 5.2)</button>
+  preserveScrollAround(() => {
+    main.innerHTML = `
+      <div class="rules-workspace">
+        <header class="rules-topbar">
+          <div class="rules-topbar-left">
+            <div class="rules-system-switch" role="tablist" aria-label="Sistema de regras">
+              <button
+                type="button"
+                role="tab"
+                aria-selected="${sys === "ordem_v2"}"
+                class="rules-sys-btn ${sys === "ordem_v2" ? "active" : ""}"
+                onclick="setRulesSystem('ordem_v2')"
+              >Ordem Paranormal II</button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected="${sys === "dnd_2024"}"
+                class="rules-sys-btn ${sys === "dnd_2024" ? "active" : ""}"
+                onclick="setRulesSystem('dnd_2024')"
+              >D&amp;D 2024 (SRD 5.2)</button>
+            </div>
+            <span id="rulesMatchCounter" class="rules-match-count mono tabular">${esc(countLabel)}</span>
           </div>
-          <span id="rulesMatchCounter" class="rules-match-count mono tabular">${esc(countLabel)}</span>
-        </div>
 
-        <div class="rules-search-group">
-          <input
-            id="rulesSearchInput"
-            type="search"
-            class="rules-search-input"
-            aria-label="Buscar regras"
-            placeholder="${sys === "dnd_2024" ? "Buscar regra, condição, maestria, magia..." : "Buscar regra, perícia, lesão, pavor..."}"
-            value="${esc(state.rulesSearchQuery)}"
-            oninput="updateRulesSearch(this.value)"
-          />
-          <button
-            id="rulesClearSearchBtn"
-            type="button"
-            class="icon-btn ${state.rulesSearchQuery ? "" : "hidden"}"
-            onclick="clearRulesSearch()"
-          >Limpar</button>
-        </div>
-      </header>
-
-      <div class="rules-body-layout">
-        <nav class="rules-cat-nav" aria-label="Categorias de regras">
-          ${categories.map((cat) => `
+          <div class="rules-search-group">
+            <input
+              id="rulesSearchInput"
+              type="search"
+              class="rules-search-input"
+              aria-label="Buscar regras"
+              placeholder="${sys === "dnd_2024" ? "Buscar regra, condição, maestria, magia..." : "Buscar regra, perícia, lesão, pavor..."}"
+              value="${esc(state.rulesSearchQuery)}"
+              oninput="updateRulesSearch(this.value)"
+            />
             <button
+              id="rulesClearSearchBtn"
               type="button"
-              class="rules-cat-btn ${state.rulesCategoryFilter === cat ? "active" : ""}"
-              onclick="setRulesCategory('${esc(cat)}')"
-            >
-              <span class="rules-cat-name">${esc(cat)}</span>
-              <span class="rules-cat-num mono tabular">${getCatCount(cat)}</span>
-            </button>
-          `).join("")}
-        </nav>
+              class="icon-btn ${state.rulesSearchQuery ? "" : "hidden"}"
+              onclick="clearRulesSearch()"
+            >Limpar</button>
+          </div>
+        </header>
 
-        <div class="rules-content-scroll" id="rulesScrollBody">
-          <div class="rules-content-inner">
-            ${renderRulesCardsHtml(sys)}
+        <div class="rules-body-layout">
+          <nav class="rules-cat-nav" aria-label="Categorias de regras">
+            ${categories.map((cat) => `
+              <button
+                type="button"
+                class="rules-cat-btn ${state.rulesCategoryFilter === cat ? "active" : ""}"
+                onclick="setRulesCategory('${esc(cat)}')"
+              >
+                <span class="rules-cat-name">${esc(cat)}</span>
+                <span class="rules-cat-num mono tabular">${getCatCount(cat)}</span>
+              </button>
+            `).join("")}
+          </nav>
+
+          <div class="rules-content-scroll" id="rulesScrollBody">
+            <div class="rules-content-inner">
+              ${renderRulesCardsHtml(sys)}
+            </div>
           </div>
         </div>
       </div>
-    </div>
-  `;
+    `;
+  }, { keepSceneScroll: true, keepSheetsScroll: true, keepSidebarScroll: false, keepDiceScroll: false });
 }
 
 function setRulesSystem(sys) {
@@ -545,7 +547,9 @@ function setRulesSpellFacet(key, value) {
     counterEl.textContent = getRulesResultsCountLabel(sys, entries, spells, true);
   }
   if (inner) {
-    inner.innerHTML = renderRulesCardsHtml(sys);
+    preserveScrollAround(() => {
+      inner.innerHTML = renderRulesCardsHtml(sys);
+    }, { keepSceneScroll: true, keepSheetsScroll: true, keepSidebarScroll: false, keepDiceScroll: false });
   } else {
     renderRulesReferenceWorkspace();
   }
@@ -565,7 +569,9 @@ function toggleRuleSectionExpand(secId) {
   state.rulesExpandedSections[secId] = !state.rulesExpandedSections[secId];
   const inner = document.querySelector(".rules-content-inner");
   if (inner) {
-    inner.innerHTML = renderRulesCardsHtml();
+    preserveScrollAround(() => {
+      inner.innerHTML = renderRulesCardsHtml();
+    }, { keepSceneScroll: true, keepSheetsScroll: true, keepSidebarScroll: false, keepDiceScroll: false });
   } else {
     renderRulesReferenceWorkspace();
   }
@@ -576,7 +582,6 @@ function updateRulesSearch(val) {
   state.rulesExpandedSections = {};
   const sys = getEffectiveRulesSystem();
   const inner = document.querySelector(".rules-content-inner");
-  const scrollBody = $("rulesScrollBody");
   const clearBtn = $("rulesClearSearchBtn");
   const counterEl = $("rulesMatchCounter");
 
@@ -593,8 +598,9 @@ function updateRulesSearch(val) {
     counterEl.textContent = getRulesResultsCountLabel(sys, entries, spells, showSpells);
   }
   if (inner) {
-    inner.innerHTML = renderRulesCardsHtml(sys);
-    if (scrollBody) scrollBody.scrollTop = 0;
+    preserveScrollAround(() => {
+      inner.innerHTML = renderRulesCardsHtml(sys);
+    }, { keepSceneScroll: true, keepSheetsScroll: true, keepSidebarScroll: false, keepDiceScroll: false });
   } else {
     renderRulesReferenceWorkspace();
   }

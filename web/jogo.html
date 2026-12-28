@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Transmissão · Escudo do Mestre</title>
+  <meta name="description" content="Página isolada de transmissão do tabuleiro para jogadores." />
+  <link rel="icon" type="image/png" href="/assets/logo-mark.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="/css/themes.css" />
+  <link rel="stylesheet" href="/css/dice.css" />
+  <link rel="stylesheet" href="/css/board.css" />
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #070a10;
+      color: #f8fafc;
+      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+    }
+    .jogo-shell {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background: #070a10;
+    }
+    .jogo-gate {
+      position: fixed;
+      inset: 0;
+      z-index: 9000;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      background: radial-gradient(circle at top, rgba(56, 189, 248, 0.14), rgba(7, 10, 16, 0.98) 58%);
+    }
+    .jogo-gate-card {
+      width: min(380px, 100%);
+      padding: 24px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 16px;
+      background: rgba(15, 20, 32, 0.96);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+    .jogo-gate-card h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+    }
+    .jogo-gate-card p {
+      margin: 0 0 16px;
+      font-size: 13px;
+      color: #94a3b8;
+      line-height: 1.45;
+    }
+    .jogo-gate-form {
+      display: grid;
+      gap: 10px;
+    }
+    .jogo-gate-form label {
+      display: grid;
+      gap: 4px;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+    .jogo-gate-form input {
+      padding: 10px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 9px;
+      background: #0b101b;
+      color: #f8fafc;
+      font-size: 14px;
+    }
+    .jogo-gate-form button {
+      margin-top: 4px;
+      padding: 11px 14px;
+      border: 0;
+      border-radius: 9px;
+      background: #38bdf8;
+      color: #06131f;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .jogo-error {
+      color: #fca5a5;
+      font-size: 12.5px;
+      min-height: 16px;
+    }
+    .jogo-hud-hidden .jogo-controls,
+    .jogo-hud-hidden .jogo-drawer,
+    .jogo-hud-hidden .jogo-scene-pill {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .jogo-scene-pill {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 60;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      background: rgba(10, 14, 24, 0.84);
+      backdrop-filter: blur(10px);
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: opacity 0.18s ease;
+    }
+    .jogo-controls {
+      position: absolute;
+      left: 12px;
+      bottom: 12px;
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      transition: opacity 0.18s ease;
+    }
+    .jogo-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      padding: 5px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      background: rgba(10, 14, 24, 0.88);
+      backdrop-filter: blur(10px);
+    }
+    .jogo-bar button {
+      min-height: 30px;
+      padding: 0 9px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .jogo-bar button:hover { background: rgba(255, 255, 255, 0.08); }
+    .jogo-bar button.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: #38bdf8;
+      color: #fff;
+    }
+    .jogo-drawer {
+      width: min(300px, calc(100vw - 24px));
+      padding: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      background: rgba(10, 14, 24, 0.94);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
+    }
+    .jogo-drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 12.5px;
+    }
+    .jogo-drawer-head button {
+      border: 0;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .jogo-agent-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 0;
+      font-size: 12.5px;
+    }
+    .jogo-agent-row button {
+      border: 0;
+      border-radius: 7px;
+      padding: 4px 8px;
+      background: #38bdf8;
+      color: #06131f;
+      font-weight: 700;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .jogo-sound-list {
+      display: grid;
+      gap: 6px;
+      margin-top: 8px;
+      max-height: 150px;
+      overflow-y: auto;
+    }
+    .jogo-sound-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .jogo-sound-row button {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 6px;
+      padding: 3px 8px;
+      background: rgba(255, 255, 255, 0.06);
+      color: #f8fafc;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .jogo-restore-hud {
+      position: fixed;
+      left: 12px;
+      bottom: 12px;
+      z-index: 90;
+      padding: 8px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 999px;
+      background: rgba(10, 14, 24, 0.88);
+      color: #f8fafc;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="theme-morte board-game-mode">
+  <div id="jogoRoot" class="jogo-shell">
+    <div id="jogoLoading" class="jogo-gate">
+      <div class="jogo-gate-card" style="text-align:center;">
+        <h1 style="font-size:17px;">Preparando transmissão...</h1>
+        <p style="margin-bottom:0;">Carregando apenas o mapa desta cena.</p>
+      </div>
+    </div>
+  </div>
+  <script src="/js/auth.js"></script>
+  <script src="/js/constants.js"></script>
+  <script src="/js/dnd_catalog.js"></script>
+  <script src="/js/workspace_helpers.js"></script>
+  <script src="/js/board_dice3d.js"></script>
+  <script src="/js/jogo.js"></script>
+</body>
+</html>

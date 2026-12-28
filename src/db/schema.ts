@@ -89,6 +89,8 @@ export const scenes = pgTable('scenes', {
   gridSize: integer('grid_size').notNull().default(48),
   gridMeters: doublePrecision('grid_meters').notNull().default(1),
   snapToGrid: integer('snap_to_grid').notNull().default(0),
+  drawingsJson: text('drawings_json').notNull().default('[]'),
+  fogJson: text('fog_json').notNull().default('{"enabled":false,"baseMode":"clear","ops":[]}'),
 });
 
 export const sceneLinks = pgTable('scene_links', {
@@ -333,6 +335,7 @@ export const boardTokens = pgTable(
     locked: integer('locked').notNull().default(0),
     isHidden: integer('is_hidden').notNull().default(0),
     imagePosition: text('image_position').notNull().default('center'),
+    lightJson: text('light_json').notNull().default('{}'),
   },
   (table) => [
     uniqueIndex('idx_board_tokens_unique').on(table.sceneId, table.entityType, table.entityId),

@@ -88,7 +88,8 @@ var EscudoAuth = (() => {
         return { user: currentUser, token: cachedToken };
       }
     }
-    const run = (async () => {
+    let run = null;
+    run = (async () => {
       try {
         const res = await fetch("/api/auth/me", {
           method: "GET",

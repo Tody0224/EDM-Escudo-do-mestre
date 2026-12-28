@@ -1232,6 +1232,92 @@ function computeAdaptiveBoardGridMetrics(stageWidth, stageHeight, gridStepPx, is
   };
 }
 
+var BOARD_DRAW_COLORS = [
+  { hex: "#f59e0b", name: "Âmbar" },
+  { hex: "#ef4444", name: "Vermelho" },
+  { hex: "#38bdf8", name: "Ciano" },
+  { hex: "#10b981", name: "Esmeralda" },
+  { hex: "#a855f7", name: "Violeta" },
+  { hex: "#ec4899", name: "Rosa" },
+  { hex: "#f8fafc", name: "Branco" },
+  { hex: "#0f172a", name: "Preto" }
+];
+
+function parseBoardDrawings(raw) {
+  if (!raw) return [];
+  try {
+    const arr = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!Array.isArray(arr)) return [];
+    return arr.filter((item) => item && typeof item === "object" && Array.isArray(item.points) && item.points.length >= 1);
+  } catch {
+    return [];
+  }
+}
+
+function parseBoardFogState(raw) {
+  const fallback = { enabled: false, baseMode: "clear", ops: [] };
+  if (!raw) return fallback;
+  try {
+    const obj = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!obj || typeof obj !== "object") return fallback;
+    return {
+      enabled: Boolean(obj.enabled),
+      baseMode: obj.baseMode === "covered" ? "covered" : "clear",
+      ops: Array.isArray(obj.ops)
+        ? obj.ops.filter((op) => op && typeof op === "object" && Array.isArray(op.points) && op.points.length >= 1)
+        : []
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function parseTokenLightConfig(raw) {
+  const fallback = {
+    enabled: false,
+    mode: "radius",
+    rangeMeters: 9,
+    angleDeg: 60,
+    directionDeg: 0,
+    color: "#fef08a",
+    softness: 0.7
+  };
+  if (!raw) return fallback;
+  try {
+    const obj = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!obj || typeof obj !== "object") return fallback;
+    const rangeMeters = Number(obj.rangeMeters);
+    const angleDeg = Number(obj.angleDeg);
+    const directionDeg = Number(obj.directionDeg);
+    const softness = Number(obj.softness);
+    return {
+      enabled: Boolean(obj.enabled),
+      mode: obj.mode === "cone" ? "cone" : "radius",
+      rangeMeters: Number.isFinite(rangeMeters) ? Math.max(1, Math.min(60, rangeMeters)) : 9,
+      angleDeg: Number.isFinite(angleDeg) ? Math.max(15, Math.min(180, angleDeg)) : 60,
+      directionDeg: Number.isFinite(directionDeg) ? ((directionDeg % 360) + 360) % 360 : 0,
+      color: normalizeHexDiceColor(obj.color, "#fef08a"),
+      softness: Number.isFinite(softness) ? Math.max(0.1, Math.min(1, softness)) : 0.7
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function computeTokenLightRadiusPx(lightConfig, gridStepPx, gridMeters) {
+  const cfg = parseTokenLightConfig(lightConfig);
+  const metersPerSquare = normalizeClientGridMeters(gridMeters);
+  const pxPerSquare = Math.max(8, Number(gridStepPx) || 48);
+  return Math.max(24, (cfg.rangeMeters / metersPerSquare) * pxPerSquare);
+}
+
+function buildGameRouteUrl(sceneId, origin = "") {
+  const id = Number(sceneId);
+  if (!Number.isSafeInteger(id) || id <= 0) return "";
+  const path = `/jogo/${id}`;
+  return origin ? `${String(origin).replace(/\/+$/, "")}${path}` : path;
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     computeBoardRulerMetrics,
@@ -1296,7 +1382,13 @@ if (typeof module !== "undefined" && module.exports) {
     BOARD_DICE_COLOR_PRESETS,
     normalizeHexDiceColor,
     buildDiceColorPalette,
-    computeDiceThrowPhysics
+    computeDiceThrowPhysics,
+    BOARD_DRAW_COLORS,
+    parseBoardDrawings,
+    parseBoardFogState,
+    parseTokenLightConfig,
+    computeTokenLightRadiusPx,
+    buildGameRouteUrl
   };
 }
 

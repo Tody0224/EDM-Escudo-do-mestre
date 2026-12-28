@@ -34,8 +34,11 @@ import {
   HttpError,
   isPlainObject,
   MAX_STREAMED_VIDEO_BYTES,
+  normalizeBoardDrawingsJson,
+  normalizeBoardFogJson,
   normalizeBoardLayer,
   normalizeBoardOffset,
+  normalizeBoardPingPayload,
   normalizeBoardRollPayload,
   normalizeBoolean,
   normalizeCampaignSystem,
@@ -58,6 +61,7 @@ import {
   normalizePropScale,
   normalizeSceneBranchTargets,
   normalizeSceneMedia,
+  normalizeTokenLightJson,
   validSoundSignature,
   validVideoSignature,
   VIDEO_CHUNK_BYTES,
@@ -100,6 +104,8 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
     'grid_size',
     'grid_meters',
     'snap_to_grid',
+    'drawings_json',
+    'fog_json',
   ]),
   scene_links: new Set(['campaign_id', 'from_scene_id', 'to_scene_id', 'label']),
   scene_branches: new Set(['campaign_id', 'from_scene_id', 'title', 'flow_x', 'flow_y', 'targets_json']),
@@ -153,7 +159,7 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
     'portrait_data',
     'data_json',
   ]),
-  board_tokens: new Set(['scene_id', 'entity_type', 'entity_id', 'x', 'y', 'image_data', 'locked', 'is_hidden', 'image_position']),
+  board_tokens: new Set(['scene_id', 'entity_type', 'entity_id', 'x', 'y', 'image_data', 'locked', 'is_hidden', 'image_position', 'light_json']),
   board_markers: new Set(['scene_id', 'target_type', 'target_id', 'x', 'y', 'label', 'locked', 'is_hidden']),
   board_props: new Set(['scene_id', 'media_id', 'label', 'layer', 'x', 'y', 'image_data', 'scale', 'facing_mode', 'locked', 'is_hidden']),
   media_folders: new Set(['scene_id', 'layer', 'name']),
@@ -600,6 +606,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
       locked: number;
       isHidden: number;
       imagePosition: string;
+      lightJson: string;
     }> = [];
     let markerRows: Array<typeof boardMarkers.$inferSelect> = [];
     let propRows: Array<{
@@ -681,6 +688,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
               locked: boardTokens.locked,
               isHidden: boardTokens.isHidden,
               imagePosition: boardTokens.imagePosition,
+              lightJson: boardTokens.lightJson,
             })
             .from(boardTokens)
             .where(inArray(boardTokens.sceneId, sceneIds))
@@ -797,6 +805,8 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
           grid_size: s.gridSize,
           grid_meters: Number.isFinite(Number(s.gridMeters)) && Number(s.gridMeters) > 0 ? Number(s.gridMeters) : 1,
           snap_to_grid: s.snapToGrid,
+          drawings_json: s.drawingsJson || '[]',
+          fog_json: s.fogJson || '{"enabled":false,"baseMode":"clear","ops":[]}',
           has_map: s.mapImageData ? 1 : 0,
         };
       }),
@@ -967,6 +977,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
           locked: t.locked,
           is_hidden: isGm ? t.isHidden : 0,
           image_position: t.imagePosition || 'center',
+          light_json: t.lightJson || '{}',
         };
       }),
       board_markers: visibleMarkers.map((m) => {
@@ -1298,6 +1309,282 @@ export async function fetchCampaignBoardRolls(
     return { status: 200, data: { latestId, rolls } };
   } catch (error) {
     wrapDbError('fetchCampaignBoardRolls', error);
+  }
+}
+
+interface EphemeralBoardPing {
+  id: number;
+  campaignId: number;
+  sceneId: number | null;
+  x: number;
+  y: number;
+  color: string;
+  senderName: string;
+  userId: number;
+  createdAt: number;
+}
+
+const EPHEMERAL_PING_TTL_MS = 8000;
+const EPHEMERAL_PING_LIMIT = 20;
+let nextEphemeralPingId = 1;
+const ephemeralPingsByCampaign = new Map<number, EphemeralBoardPing[]>();
+
+function pruneCampaignPings(campaignId: number): EphemeralBoardPing[] {
+  const cutoff = Date.now() - EPHEMERAL_PING_TTL_MS;
+  const active = (ephemeralPingsByCampaign.get(campaignId) || []).filter((p) => p.createdAt >= cutoff);
+  if (active.length) {
+    ephemeralPingsByCampaign.set(campaignId, active.slice(-EPHEMERAL_PING_LIMIT));
+  } else {
+    ephemeralPingsByCampaign.delete(campaignId);
+  }
+  return active;
+}
+
+export async function createCampaignBoardPing(
+  rawCampaignId: string,
+  body: unknown,
+  user: DbUser,
+) {
+  try {
+    const campaignId = normalizeId(rawCampaignId, 'Campanha');
+    await getCampaignAccess(campaignId, user);
+    const parsed = normalizeBoardPingPayload(body, user.diceColor || '#38bdf8');
+    if (parsed.sceneId !== null) {
+      const [sc] = await db.select().from(scenes).where(eq(scenes.id, parsed.sceneId)).limit(1);
+      if (!sc || sc.campaignId !== campaignId) {
+        throw new HttpError(400, 'A cena selecionada não pertence a esta campanha.');
+      }
+    }
+    const ping: EphemeralBoardPing = {
+      id: nextEphemeralPingId++,
+      campaignId,
+      sceneId: parsed.sceneId,
+      x: parsed.x,
+      y: parsed.y,
+      color: parsed.color,
+      senderName: (user.displayName || user.username || 'Jogador').slice(0, 60),
+      userId: user.id,
+      createdAt: Date.now(),
+    };
+    const list = pruneCampaignPings(campaignId);
+    list.push(ping);
+    ephemeralPingsByCampaign.set(campaignId, list.slice(-EPHEMERAL_PING_LIMIT));
+    return { status: 201, data: ping };
+  } catch (error) {
+    wrapDbError('createCampaignBoardPing', error);
+  }
+}
+
+export async function fetchCampaignBoardPings(
+  rawCampaignId: string,
+  rawSince: unknown,
+  user: DbUser,
+) {
+  try {
+    const campaignId = normalizeId(rawCampaignId, 'Campanha');
+    await getCampaignAccess(campaignId, user);
+    const active = pruneCampaignPings(campaignId);
+    const hasSince = rawSince !== undefined && rawSince !== null && rawSince !== '';
+    const latestId = active.length ? active[active.length - 1].id : (hasSince ? Math.max(0, normalizeInt(rawSince, 0)) : 0);
+    if (!hasSince) {
+      return { status: 200, data: { latestId, pings: [] } };
+    }
+    const sinceId = Math.max(0, normalizeInt(rawSince, 0));
+    const pings = active.filter((p) => p.id > sinceId);
+    return { status: 200, data: { latestId, pings } };
+  } catch (error) {
+    wrapDbError('fetchCampaignBoardPings', error);
+  }
+}
+
+export async function fetchGameScenePayload(rawSceneId: string, user: DbUser) {
+  try {
+    const sceneId = normalizeId(rawSceneId, 'Cena');
+    const scene = await getSceneWithAccess(sceneId, user, false);
+    const { isOwner, campaign } = await getCampaignAccess(scene.campaignId, user);
+    const [tokenRows, propRows, markerRows, agentRows, npcRows, poiRows, itemRows, mediaRows, soundRows, campScenes] = await Promise.all([
+      db
+        .select({
+          id: boardTokens.id,
+          sceneId: boardTokens.sceneId,
+          entityType: boardTokens.entityType,
+          entityId: boardTokens.entityId,
+          x: boardTokens.x,
+          y: boardTokens.y,
+          hasCustomImage: sql<number>`CASE WHEN ${boardTokens.imageData} <> '' THEN 1 ELSE 0 END`,
+          locked: boardTokens.locked,
+          isHidden: boardTokens.isHidden,
+          imagePosition: boardTokens.imagePosition,
+          lightJson: boardTokens.lightJson,
+        })
+        .from(boardTokens)
+        .where(eq(boardTokens.sceneId, sceneId))
+        .orderBy(asc(boardTokens.id)),
+      db
+        .select({
+          id: boardProps.id,
+          sceneId: boardProps.sceneId,
+          mediaId: boardProps.mediaId,
+          label: boardProps.label,
+          layer: boardProps.layer,
+          x: boardProps.x,
+          y: boardProps.y,
+          hasImage: sql<number>`CASE WHEN ${boardProps.imageData} <> '' THEN 1 ELSE 0 END`,
+          scale: boardProps.scale,
+          facingMode: boardProps.facingMode,
+          locked: boardProps.locked,
+          isHidden: boardProps.isHidden,
+        })
+        .from(boardProps)
+        .where(eq(boardProps.sceneId, sceneId))
+        .orderBy(asc(boardProps.id)),
+      db.select().from(boardMarkers).where(eq(boardMarkers.sceneId, sceneId)).orderBy(asc(boardMarkers.id)),
+      db.select().from(agents).where(eq(agents.campaignId, campaign.id)).orderBy(asc(agents.id)),
+      db.select({
+        id: npcs.id,
+        name: npcs.name,
+        role: npcs.role,
+        imagePosition: npcs.imagePosition,
+        hasImage: sql<number>`CASE WHEN ${npcs.imageData} <> '' THEN 1 ELSE 0 END`,
+      }).from(npcs).where(eq(npcs.campaignId, campaign.id)),
+      db.select({
+        id: pois.id,
+        sceneId: pois.sceneId,
+        title: pois.title,
+        info: pois.info,
+        discovered: pois.discovered,
+        isHidden: pois.isHidden,
+      }).from(pois).where(eq(pois.sceneId, sceneId)),
+      db.select({
+        id: items.id,
+        sceneId: items.sceneId,
+        name: items.name,
+        category: items.category,
+        description: items.description,
+        collected: items.collected,
+      }).from(items).where(eq(items.sceneId, sceneId)),
+      db.select({
+        id: sceneMedia.id,
+        sceneId: sceneMedia.sceneId,
+        title: sceneMedia.title,
+        kind: sceneMedia.kind,
+        layer: sceneMedia.layer,
+        videoMime: sceneMedia.videoMime,
+        videoSize: sceneMedia.videoSize,
+      }).from(sceneMedia).where(eq(sceneMedia.sceneId, sceneId)),
+      db.select({
+        id: campaignSounds.id,
+        title: campaignSounds.title,
+        mime: campaignSounds.mime,
+        size: campaignSounds.size,
+      }).from(campaignSounds).where(eq(campaignSounds.campaignId, campaign.id)),
+      db.select({ id: scenes.id, title: scenes.title }).from(scenes).where(eq(scenes.campaignId, campaign.id)),
+    ]);
+
+    const visibleTokens = tokenRows.filter((t) => isOwner || t.isHidden !== 1);
+    const visibleProps = propRows.filter((p) => isOwner || p.isHidden !== 1);
+    const visibleMarkers = markerRows.filter((m) => (isOwner || m.isHidden !== 1) && (isOwner || m.targetType !== 'poi'));
+
+    return {
+      status: 200,
+      data: {
+        user,
+        isOwner,
+        campaign: { id: campaign.id, name: campaign.name, system: campaign.system },
+        scene: {
+          id: scene.id,
+          campaign_id: scene.campaignId,
+          title: scene.title,
+          grid_enabled: scene.gridEnabled,
+          grid_size: scene.gridSize,
+          grid_meters: Number.isFinite(Number(scene.gridMeters)) && Number(scene.gridMeters) > 0 ? Number(scene.gridMeters) : 1,
+          snap_to_grid: scene.snapToGrid,
+          drawings_json: scene.drawingsJson || '[]',
+          fog_json: scene.fogJson || '{"enabled":false,"baseMode":"clear","ops":[]}',
+          has_map: scene.mapImageData ? 1 : 0,
+          map_image_url: scene.mapImageData ? `/api/scenes/${scene.id}/map?v=${Buffer.byteLength(scene.mapImageData, 'utf8')}` : '',
+        },
+        scenes: campScenes.map((sc) => ({ id: sc.id, title: sc.title })),
+        board_tokens: visibleTokens.map((t) => ({
+          id: t.id,
+          scene_id: t.sceneId,
+          entity_type: t.entityType,
+          entity_id: t.entityId,
+          x: t.x,
+          y: t.y,
+          has_custom_image: Number(t.hasCustomImage) || 0,
+          locked: t.locked,
+          is_hidden: isOwner ? t.isHidden : 0,
+          image_position: t.imagePosition || 'center',
+          light_json: t.lightJson || '{}',
+        })),
+        board_props: visibleProps.map((p) => ({
+          id: p.id,
+          scene_id: p.sceneId,
+          media_id: p.mediaId,
+          label: isOwner ? p.label : '',
+          layer: normalizeBoardLayer(p.layer, 'prop'),
+          x: p.x,
+          y: p.y,
+          has_image: Number(p.hasImage) || 0,
+          scale: Number(p.scale) || 1,
+          facing_mode: p.facingMode || 'auto',
+          locked: p.locked,
+          is_hidden: isOwner ? p.isHidden : 0,
+        })),
+        board_markers: visibleMarkers.map((m) => ({
+          id: m.id,
+          scene_id: m.sceneId,
+          target_type: m.targetType,
+          target_id: m.targetId,
+          x: m.x,
+          y: m.y,
+          label: m.label,
+          locked: m.locked,
+          is_hidden: isOwner ? m.isHidden : 0,
+        })),
+        agents: agentRows.map((a) => ({
+          id: a.id,
+          name: a.name,
+          accent_color: a.accentColor,
+          soft_color: a.softColor,
+          portrait_data: a.portraitData,
+          is_mine: isUserAssignedToAgent(a, user),
+          data_json: (isOwner || isUserAssignedToAgent(a, user)) ? a.dataJson : '{}',
+        })),
+        npcs: npcRows.map((n) => ({
+          id: n.id,
+          name: n.name,
+          role: n.role,
+          image_position: n.imagePosition || 'center',
+          has_image: Number(n.hasImage) || 0,
+        })),
+        pois: poiRows.filter((p) => isOwner || p.isHidden !== 1).map((p) => ({
+          id: p.id,
+          title: p.title,
+          info: isOwner || p.discovered === 1 ? p.info : '',
+          discovered: p.discovered,
+        })),
+        items: itemRows.filter((i) => isOwner || i.collected === 1).map((i) => ({
+          id: i.id,
+          name: i.name,
+          category: i.category,
+          description: i.description,
+          collected: i.collected,
+        })),
+        scene_media: mediaRows.map((m) => ({
+          id: m.id,
+          title: m.title,
+          kind: m.kind,
+          layer: m.layer,
+          video_mime: m.videoMime,
+          video_size: m.videoSize,
+        })),
+        campaign_sounds: soundRows,
+      },
+    };
+  } catch (error) {
+    wrapDbError('fetchGameScenePayload', error);
   }
 }
 
@@ -2705,6 +2992,8 @@ async function importCampaign(body: Record<string, unknown>, user: DbUser) {
           gridSize: normalizeGridSize(sc.grid_size ?? 48),
           gridMeters: normalizeGridMeters(sc.grid_meters ?? 1),
           snapToGrid: normalizeBoolean(sc.snap_to_grid ?? 0, 'Encaixe na grade'),
+          drawingsJson: normalizeBoardDrawingsJson(sc.drawings_json ?? '[]'),
+          fogJson: normalizeBoardFogJson(sc.fog_json ?? '{"enabled":false,"baseMode":"clear","ops":[]}'),
         })
         .returning({ id: scenes.id });
 
@@ -3476,6 +3765,8 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
       if (updates.snap_to_grid !== undefined) setPayload.snapToGrid = normalizeBoolean(updates.snap_to_grid, 'Encaixe na grade');
       if (updates.grid_size !== undefined) setPayload.gridSize = normalizeGridSize(updates.grid_size);
       if (updates.grid_meters !== undefined) setPayload.gridMeters = normalizeGridMeters(updates.grid_meters);
+      if (updates.drawings_json !== undefined) setPayload.drawingsJson = normalizeBoardDrawingsJson(updates.drawings_json);
+      if (updates.fog_json !== undefined) setPayload.fogJson = normalizeBoardFogJson(updates.fog_json);
       await db.update(scenes).set(setPayload).where(eq(scenes.id, recordId));
       const mapUrl =
         setPayload.mapImageData !== undefined
@@ -3890,6 +4181,7 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
           locked: nextLocked,
           isHidden: nextHidden,
           imagePosition: nextImagePos,
+          lightJson: updates.light_json !== undefined ? normalizeTokenLightJson(updates.light_json) : existing.lightJson,
         })
         .where(eq(boardTokens.id, recordId));
       return { data: { ok: true }, status: 200 };

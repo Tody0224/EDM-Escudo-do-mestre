@@ -14,7 +14,7 @@ O acesso é feito por **usuário e senha** em uma conta única:
 - **Investigação**: organização em árvore `Campanha → Cena → Etapa → Ponto de Interesse → Testes → Itens/pistas`, suporte a achados diretos, múltiplos testes por pista, painel lateral contextual e catálogo de NPCs da cena/etapa com rolagem rápida.
 - **Tabuleiro**:
   - **Visão Geral**: quadro investigativo da campanha com nós, ligações e **Mesa de som** com trilhas de ambiente.
-  - **Mapa da Cena**: modos **2D** e **Maquete 2.5D**, grade configurável, controle de opacidade/visibilidade (itens ocultos para jogadores), travamento de tokens, ajuste de enquadramento de retrato (`image_position`), marcadores de pontos/cenas, **Régua** de distância e **Modo jogo** em tempo real para jogadores.
+  - **Mapa da Cena**: modos **2D** e **Maquete 2.5D**, grade configurável com escala em metros, **Imagens de impacto** em tela cheia, biblioteca de camadas/objetos pelo dock inferior, controle de opacidade/visibilidade, travamento de tokens, enquadramento de retrato (`image_position`), **marcadores sem corte com card flutuante** ao passar o mouse ou clicar, **Desenho livre e formas geométricas**, **Névoa de guerra (Fog)** com **Lanterna dinâmica** (raio circular ou cone por personagem), **Régua** de distância, **Ponteiro/Ping temporário**, **dados 3D coloridos por usuário** e **transmissão isolada (`/jogo/:sceneId`)** para jogadores.
 - **Combate**: rastreador de iniciativa por cena com edição rápida de PV, PE, SAN, condições e ordem de turnos.
 - **Regras**: guia pesquisável de perícias, ações, condições e mecânicas do sistema.
 - **Notas do Caso**: caderno limpo para resumo, segredos, hipóteses e anotações de sessão.
@@ -90,7 +90,8 @@ npm run lint
 │   └── validation.ts            # Validação de payloads, coordenadas, grade e mídias
 ├── web/
 │   ├── index.html               # Shell principal, gavetas laterais e portal de acesso
+│   ├── jogo.html                # Página isolada de transmissão (/jogo e /jogo/:sceneId)
 │   ├── css/                     # Folhas de estilo temáticas, responsivas e A4 (@media print)
-│   └── js/                      # Módulos de UI, estado, tabuleiro e helpers puros
+│   └── js/                      # Módulos de UI, estado, tabuleiro, camadas (board_layers.js), jogo.js e helpers puros
 └── tests/                       # Testes automatizados do backend, tabuleiro e helpers
 ```

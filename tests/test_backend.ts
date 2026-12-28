@@ -19,9 +19,13 @@ import {
   getAgentDataSystem,
   HttpError,
   MAX_IMAGE_BYTES,
+  normalizeBoardDrawingsJson,
+  normalizeBoardFogJson,
   normalizeBoardLayer,
   normalizeBoardOffset,
+  normalizeBoardPingPayload,
   normalizeBoardRollPayload,
+  normalizeTokenLightJson,
   normalizeBoolean,
   normalizeCombatParticipantsJson,
   normalizeCombatStatus,
@@ -229,6 +233,27 @@ function makeFakeDeps(
       data: {
         latestId: 1,
         rolls: rawSince ? [] : [],
+      },
+    }),
+    createCampaignBoardPing: async (campaignId, payload, user) => {
+      const parsed = normalizeBoardPingPayload(payload, user.diceColor);
+      return {
+        status: 201,
+        data: { id: 1, campaign_id: Number(campaignId), ...parsed, userId: user.id, senderName: user.displayName, createdAt: Date.now() },
+      };
+    },
+    fetchCampaignBoardPings: async () => ({
+      status: 200,
+      data: { latestId: 0, pings: [] },
+    }),
+    fetchGameScenePayload: async (sceneId, user) => ({
+      status: 200,
+      data: {
+        user,
+        isOwner: true,
+        campaign: { id: 1, name: 'Campanha Teste', system: 'ordem_v2' },
+        scene: { id: Number(sceneId), campaign_id: 1, title: 'Cena Isolada', grid_enabled: 1, grid_size: 48, grid_meters: 1, snap_to_grid: 0, drawings_json: '[]', fog_json: '{"enabled":false,"baseMode":"clear","ops":[]}', has_map: 0, map_image_url: '' },
+        scenes: [], board_tokens: [], board_props: [], board_markers: [], agents: [], npcs: [], pois: [], items: [], scene_media: [], campaign_sounds: [],
       },
     }),
     fetchSceneMedia: async (id) => ({
@@ -1178,3 +1203,93 @@ test('dice color persistence and campaign board rolls validate and round-trip cl
     server.close();
   }
 });
+
+test('validators for drawings, fog, lantern light, and pings sanitize safely', () => {
+  const drawings = JSON.parse(normalizeBoardDrawingsJson(JSON.stringify([
+    { id: 'd1', kind: 'arrow', color: '#ef4444', width: 5, opacity: 0.8, points: [[10, 20], [50, 60]] },
+    { id: 'bad', kind: 'freehand', points: [[150, -20]] },
+  ])));
+  assert.equal(drawings.length, 2);
+  assert.equal(drawings[0].kind, 'arrow');
+  assert.equal(drawings[0].color, '#ef4444');
+  assert.deepEqual(drawings[1].points[0], [105, -5]);
+
+  const fog = JSON.parse(normalizeBoardFogJson(JSON.stringify({
+    enabled: true,
+    baseMode: 'covered',
+    ops: [{ id: 'f1', action: 'reveal', shape: 'circle', size: 12, points: [[25, 25], [45, 45]] }],
+  })));
+  assert.equal(fog.enabled, true);
+  assert.equal(fog.baseMode, 'covered');
+  assert.equal(fog.ops.length, 1);
+  assert.equal(fog.ops[0].action, 'reveal');
+
+  const light = JSON.parse(normalizeTokenLightJson(JSON.stringify({
+    enabled: true,
+    mode: 'cone',
+    rangeMeters: 12,
+    angleDeg: 70,
+    directionDeg: 180,
+    softness: 0.65,
+    color: '#fef08a',
+  })));
+  assert.equal(light.enabled, true);
+  assert.equal(light.mode, 'cone');
+  assert.equal(light.rangeMeters, 12);
+  assert.equal(light.angleDeg, 70);
+  assert.equal(light.directionDeg, 180);
+
+  const ping = normalizeBoardPingPayload({ scene_id: 3, x: 42.5, y: 61.2, color: '#10b981' });
+  assert.equal(ping.sceneId, 3);
+  assert.equal(ping.x, 42.5);
+  assert.equal(ping.y, 61.2);
+  assert.equal(ping.color, '#10b981');
+});
+
+test('isolated /jogo routes, /api/game/scene/:id, and /api/campaigns/:id/pings work end-to-end', async () => {
+  const playerUser: DbUser = { id: 12, uid: 'uid-lucas', email: 'lucas@example.com', username: 'lucas', displayName: 'Lucas', role: 'player', diceColor: '#22c55e' };
+  const pings: Array<Record<string, unknown>> = [];
+  const app = createApp(makeFakeDeps({
+    'jogo-tok': playerUser,
+  }, {
+    createCampaignBoardPing: async (campaignId, payload, user) => {
+      const parsed = normalizeBoardPingPayload(payload, user.diceColor);
+      const item = { id: pings.length + 1, campaignId: Number(campaignId), ...parsed, userId: user.id, senderName: user.displayName, createdAt: Date.now() };
+      pings.push(item);
+      return { status: 201, data: item };
+    },
+    fetchCampaignBoardPings: async (_campaignId, rawSince) => {
+      const since = Number(rawSince || 0);
+      return { status: 200, data: { latestId: pings.length, pings: pings.filter((p) => Number(p.id) > since) } };
+    },
+  }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  try {
+    const htmlRes = await request(server, 'GET', '/jogo/7', null, {});
+    const htmlText = htmlRes.body.toString('utf8');
+    assert.equal(htmlRes.status, 200);
+    assert.match(htmlText, /Transmissão · Escudo do Mestre/);
+    assert.doesNotMatch(htmlText, /js\/scene\.js/);
+
+    const sceneRes = await request(server, 'GET', '/api/game/scene/7', null, { Authorization: 'Bearer jogo-tok' });
+    assert.equal(sceneRes.status, 200);
+    assert.equal((sceneRes.json?.scene as { id: number }).id, 7);
+
+    const postPing = await request(server, 'POST', '/api/campaigns/5/pings', JSON.stringify({ scene_id: 7, x: 30, y: 40 }), {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer jogo-tok',
+    });
+    assert.equal(postPing.status, 201);
+    assert.equal(postPing.json?.color, '#22c55e');
+
+    const getPings = await request(server, 'GET', '/api/campaigns/5/pings?since=0', null, {
+      Authorization: 'Bearer jogo-tok',
+    });
+    assert.equal(getPings.status, 200);
+    assert.equal((getPings.json?.pings as unknown[]).length, 1);
+  } finally {
+    server.close();
+  }
+});
+

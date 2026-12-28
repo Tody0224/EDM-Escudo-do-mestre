@@ -30,6 +30,14 @@ export function createApp(deps?: Partial<ApiDependencies>) {
     res.sendFile(path.join(STATIC_DIR, 'index.html'));
   });
 
+  app.get('/jogo', (_req: Request, res: Response) => {
+    res.sendFile(path.join(STATIC_DIR, 'jogo.html'));
+  });
+
+  app.get('/jogo/:sceneId', (_req: Request, res: Response) => {
+    res.sendFile(path.join(STATIC_DIR, 'jogo.html'));
+  });
+
   for (const dir of ['assets', 'css', 'js']) {
     app.use(`/${dir}`, express.static(path.join(STATIC_DIR, dir), { fallthrough: false }));
   }

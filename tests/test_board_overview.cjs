@@ -116,11 +116,12 @@ test("keyboard navigation moves only the focused overview background", () => {
 
 test("toolbar tabs switch visible controls without rerendering the map", () => {
   const { context, state } = createOverview();
-  const buttons = ["map", "tools", "video", "image", "grid", "dice"].map((name) => ({
+  const tabs = ["map", "tools", "video", "image", "grid"];
+  const buttons = tabs.map((name) => ({
     dataset: { boardToolbarTab: name },
     setAttribute(_name, value) { this.pressed = value; }
   }));
-  const panels = ["map", "tools", "video", "image", "grid", "dice"].map((name) => ({
+  const panels = tabs.map((name) => ({
     dataset: { boardToolbarPanel: name }, hidden: false
   }));
   context.document.querySelector = () => ({
@@ -128,15 +129,15 @@ test("toolbar tabs switch visible controls without rerendering the map", () => {
   });
   context.setBoardToolbarTab("grid");
   assert.equal(state.boardToolbarTab, "grid");
-  assert.deepEqual(buttons.map((button) => button.pressed), ["false", "false", "false", "false", "true", "false"]);
-  assert.deepEqual(panels.map((panel) => panel.hidden), [true, true, true, true, false, true]);
-  context.setBoardToolbarTab("dice");
-  assert.equal(state.boardToolbarTab, "dice");
-  assert.equal(panels[5].hidden, false);
+  assert.deepEqual(buttons.map((button) => button.pressed), ["false", "false", "false", "false", "true"]);
+  assert.deepEqual(panels.map((panel) => panel.hidden), [true, true, true, true, false]);
+  context.setBoardToolbarTab("image");
+  assert.equal(state.boardToolbarTab, "image");
+  assert.equal(panels[3].hidden, false);
   assert.equal(panels[4].hidden, true);
   context.testVideoQuery = () => {};
   vm.runInContext("requestBoardVideoState = () => testVideoQuery()", context);
-  for (const [index, tab] of ["map", "tools", "video", "image", "grid", "dice"].entries()) {
+  for (const [index, tab] of tabs.entries()) {
     if (state.boardToolbarTab !== tab) context.setBoardToolbarTab(tab);
     assert.equal(panels[index].hidden, false);
     context.setBoardToolbarTab(tab);
@@ -144,9 +145,9 @@ test("toolbar tabs switch visible controls without rerendering the map", () => {
     assert.equal(panels.every((panel) => panel.hidden), true);
     assert.equal(buttons.every((button) => button.pressed === "false"), true);
   }
-  context.setBoardToolbarTab("dice");
-  assert.equal(panels[5].hidden, false);
-  assert.equal(buttons[5].pressed, "true");
+  context.setBoardToolbarTab("grid");
+  assert.equal(panels[4].hidden, false);
+  assert.equal(buttons[4].pressed, "true");
 });
 
 test("video toolbar tab requests the current playback state", () => {
@@ -221,19 +222,13 @@ test("video and image panels render only their own files and upload formats", ()
 
   context.renderSceneBoard(state.scenes[0]);
   assert.match(main.innerHTML, /data-board-toolbar-tab="tools"/);
-  assert.match(main.innerHTML, /data-board-toolbar-tab="dice"/);
+  assert.doesNotMatch(main.innerHTML, /data-board-toolbar-tab="dice"/);
   assert.doesNotMatch(main.innerHTML, /id="boardEntitySelect"/);
   assert.doesNotMatch(main.innerHTML, /Adicionar token/);
   assert.match(main.innerHTML, /id="boardMarkerSelect"/);
-  assert.match(main.innerHTML, /id="boardAttrDie"/);
+  assert.doesNotMatch(main.innerHTML, /id="boardAttrDie"/);
   assert.doesNotMatch(main.innerHTML, /board-add-panel|board-dice-panel|board-panel-reveal/);
   assert.doesNotMatch(main.innerHTML, /Transmitir cena|Apresentar cena/);
-
-  state.boardDice = { attribute: 8, skill: 10, target: 12 };
-  context.renderSceneBoard(state.scenes[0]);
-  assert.match(main.innerHTML, /value="8" selected>d8/);
-  assert.match(main.innerHTML, /value="10" selected>d10/);
-  assert.match(main.innerHTML, /id="boardTargetDt"[^>]*value="12"/);
 
   const video = context.renderBoardMediaPanel(1, "video", state.scene_media);
   const image = context.renderBoardMediaPanel(1, "image", state.scene_media);

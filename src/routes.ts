@@ -1,10 +1,13 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
+  createCampaignBoardPing,
   createCampaignBoardRoll,
   fetchAllDataForUser,
   fetchBoardSceneAssets,
   fetchCampaignBoardAssets,
+  fetchCampaignBoardPings,
   fetchCampaignBoardRolls,
+  fetchGameScenePayload,
   fetchSceneMedia,
   getBoardBinaryImage,
   getStreamMedia,
@@ -87,6 +90,9 @@ export interface ApiDependencies {
   unlinkAgentFromCampaign: (rawAgentId: string, user: DbUser) => Promise<ApiResult>;
   createCampaignBoardRoll: (rawCampaignId: string, body: unknown, user: DbUser) => Promise<ApiResult>;
   fetchCampaignBoardRolls: (rawCampaignId: string, rawSince: unknown, user: DbUser) => Promise<ApiResult>;
+  createCampaignBoardPing: (rawCampaignId: string, body: unknown, user: DbUser) => Promise<ApiResult>;
+  fetchCampaignBoardPings: (rawCampaignId: string, rawSince: unknown, user: DbUser) => Promise<ApiResult>;
+  fetchGameScenePayload: (rawSceneId: string, user: DbUser) => Promise<ApiResult>;
   fetchSceneMedia: (rawMediaId: string, user: DbUser) => Promise<ApiResult>;
   fetchBoardSceneAssets: (rawSceneId: string, user: DbUser) => Promise<ApiResult>;
   fetchCampaignBoardAssets: (rawCampaignId: string, user: DbUser) => Promise<ApiResult>;
@@ -133,6 +139,9 @@ const DEFAULT_DEPS: ApiDependencies = {
   unlinkAgentFromCampaign,
   createCampaignBoardRoll,
   fetchCampaignBoardRolls,
+  createCampaignBoardPing,
+  fetchCampaignBoardPings,
+  fetchGameScenePayload,
   fetchSceneMedia,
   fetchBoardSceneAssets,
   fetchCampaignBoardAssets,
@@ -550,6 +559,22 @@ export function createApiRouter(overrides: Partial<ApiDependencies> = {}) {
   router.get(
     '/campaigns/:id/rolls',
     wrap((req) => deps.fetchCampaignBoardRolls(String(req.params.id), req.query.since, req.dbUser!)),
+  );
+
+  router.post(
+    '/campaigns/:id/pings',
+    requireJsonBody,
+    wrap((req) => deps.createCampaignBoardPing(String(req.params.id), req.body, req.dbUser!)),
+  );
+
+  router.get(
+    '/campaigns/:id/pings',
+    wrap((req) => deps.fetchCampaignBoardPings(String(req.params.id), req.query.since, req.dbUser!)),
+  );
+
+  router.get(
+    '/game/scene/:id',
+    wrap((req) => deps.fetchGameScenePayload(String(req.params.id), req.dbUser!)),
   );
 
   router.get(

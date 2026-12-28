@@ -653,3 +653,134 @@ export function getAgentDataSystem(dataJson: unknown, fallbackCampaignSystem?: s
   return fallbackCampaignSystem === 'dnd_2024' ? 'dnd_2024' : 'ordem_v2';
 }
 
+const VALID_DRAWING_KINDS = new Set(['freehand', 'line', 'arrow', 'rect', 'circle']);
+const VALID_FOG_SHAPES = new Set(['brush', 'rect', 'circle']);
+const VALID_FOG_ACTIONS = new Set(['reveal', 'cover']);
+
+function clampPercentCoord(val: unknown): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(Math.max(-5, Math.min(105, num)) * 100) / 100;
+}
+
+export function normalizeBoardDrawingsJson(raw: unknown): string {
+  if (raw === null || raw === undefined || raw === '') return '[]';
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new HttpError(400, 'Os desenhos da cena estão em formato inválido.');
+    }
+  }
+  if (!Array.isArray(parsed)) {
+    throw new HttpError(400, 'Os desenhos da cena devem ser uma lista.');
+  }
+  const clean = parsed.slice(0, 400).map((entry) => {
+    if (!isPlainObject(entry)) return null;
+    const kind = VALID_DRAWING_KINDS.has(String(entry.kind || '')) ? String(entry.kind) : 'freehand';
+    const rawPoints = Array.isArray(entry.points) ? entry.points : [];
+    const points = rawPoints
+      .slice(0, 500)
+      .filter((pt): pt is [unknown, unknown] => Array.isArray(pt) && pt.length >= 2)
+      .map((pt) => [clampPercentCoord(pt[0]), clampPercentCoord(pt[1])]);
+    if (points.length < 1) return null;
+    const widthRaw = Number(entry.width);
+    const width = Number.isFinite(widthRaw) ? Math.max(1, Math.min(24, Math.round(widthRaw))) : 4;
+    const opacityRaw = Number(entry.opacity);
+    const opacity = Number.isFinite(opacityRaw) ? Math.round(Math.max(0.1, Math.min(1, opacityRaw)) * 100) / 100 : 1;
+    const idRaw = typeof entry.id === 'string' ? entry.id.trim() : '';
+    const id = /^[a-zA-Z0-9_-]{1,64}$/.test(idRaw) ? idRaw : `d_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
+    return {
+      id,
+      kind,
+      color: normalizeDiceColor(entry.color, '#f59e0b'),
+      width,
+      opacity,
+      points,
+    };
+  }).filter((item): item is NonNullable<typeof item> => item !== null);
+  return JSON.stringify(clean);
+}
+
+export function normalizeBoardFogJson(raw: unknown): string {
+  const empty = '{"enabled":false,"baseMode":"clear","ops":[]}';
+  if (raw === null || raw === undefined || raw === '') return empty;
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new HttpError(400, 'Os dados da névoa estão em formato inválido.');
+    }
+  }
+  if (!isPlainObject(parsed)) {
+    throw new HttpError(400, 'Os dados da névoa devem ser um objeto.');
+  }
+  const baseMode = parsed.baseMode === 'covered' ? 'covered' : 'clear';
+  const enabled = Boolean(parsed.enabled);
+  const rawOps = Array.isArray(parsed.ops) ? parsed.ops : [];
+  const ops = rawOps.slice(0, 400).map((entry) => {
+    if (!isPlainObject(entry)) return null;
+    const action = VALID_FOG_ACTIONS.has(String(entry.action || '')) ? String(entry.action) : 'reveal';
+    const shape = VALID_FOG_SHAPES.has(String(entry.shape || '')) ? String(entry.shape) : 'brush';
+    const rawPoints = Array.isArray(entry.points) ? entry.points : [];
+    const points = rawPoints
+      .slice(0, 400)
+      .filter((pt): pt is [unknown, unknown] => Array.isArray(pt) && pt.length >= 2)
+      .map((pt) => [clampPercentCoord(pt[0]), clampPercentCoord(pt[1])]);
+    if (points.length < 1) return null;
+    const sizeRaw = Number(entry.size);
+    const size = Number.isFinite(sizeRaw) ? Math.max(1, Math.min(40, Math.round(sizeRaw * 10) / 10)) : 8;
+    const idRaw = typeof entry.id === 'string' ? entry.id.trim() : '';
+    const id = /^[a-zA-Z0-9_-]{1,64}$/.test(idRaw) ? idRaw : `f_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
+    return { id, action, shape, size, points };
+  }).filter((item): item is NonNullable<typeof item> => item !== null);
+  return JSON.stringify({ enabled, baseMode, ops });
+}
+
+export function normalizeTokenLightJson(raw: unknown): string {
+  if (raw === null || raw === undefined || raw === '') return '{}';
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new HttpError(400, 'Configuração de luz inválida.');
+    }
+  }
+  if (!isPlainObject(parsed)) {
+    throw new HttpError(400, 'Configuração de luz deve ser um objeto.');
+  }
+  const mode = parsed.mode === 'cone' ? 'cone' : 'radius';
+  const rangeRaw = Number(parsed.rangeMeters);
+  const rangeMeters = Number.isFinite(rangeRaw) ? Math.round(Math.max(1, Math.min(60, rangeRaw)) * 10) / 10 : 9;
+  const angleRaw = Number(parsed.angleDeg);
+  const angleDeg = Number.isFinite(angleRaw) ? Math.round(Math.max(15, Math.min(180, angleRaw))) : 60;
+  const dirRaw = Number(parsed.directionDeg);
+  const directionDeg = Number.isFinite(dirRaw) ? Math.round(((dirRaw % 360) + 360) % 360) : 0;
+  const softRaw = Number(parsed.softness);
+  const softness = Number.isFinite(softRaw) ? Math.round(Math.max(0.1, Math.min(1, softRaw)) * 100) / 100 : 0.7;
+  return JSON.stringify({
+    enabled: Boolean(parsed.enabled),
+    mode,
+    rangeMeters,
+    angleDeg,
+    directionDeg,
+    color: normalizeDiceColor(parsed.color, '#fef08a'),
+    softness,
+  });
+}
+
+export function normalizeBoardPingPayload(raw: unknown, fallbackColor = '#38bdf8') {
+  if (!isPlainObject(raw)) {
+    throw new HttpError(400, 'Dados do ping inválidos.');
+  }
+  const x = normalizeCoordinate(raw.x, 'Posição horizontal do ping');
+  const y = normalizeCoordinate(raw.y, 'Posição vertical do ping');
+  const sceneId = raw.scene_id !== undefined && raw.scene_id !== null && raw.scene_id !== ''
+    ? normalizeId(raw.scene_id, 'Cena do ping')
+    : null;
+  const color = normalizeDiceColor(raw.color, fallbackColor);
+  return { x, y, sceneId, color };
+}

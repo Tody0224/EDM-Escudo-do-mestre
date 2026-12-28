@@ -103,155 +103,170 @@ function showHubMessage(message, tone = "info") {
 function renderCampaignsHubWorkspace() {
   const main = $("mainWorkspace");
   if (!main) return;
+  const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+  const restoreFilterFocus = activeEl && activeEl.classList?.contains("hub-search-input")
+    ? { start: activeEl.selectionStart, end: activeEl.selectionEnd }
+    : null;
 
-  const campaigns = getFilteredCampaigns();
-  const myChars = getPersonalAgents();
-  const campNameById = new Map((state.campaigns || []).map((c) => [c.id, c.name]));
+  preserveScrollAround(() => {
+    const campaigns = getFilteredCampaigns();
+    const myChars = getPersonalAgents();
+    const campNameById = new Map((state.campaigns || []).map((c) => [c.id, c.name]));
 
-  const renderCampCard = (camp) => {
-    const sysLabel = getCampaignSystemLabel(camp.system);
-    const sceneCount = (state.scenes || []).filter((s) => s.campaign_id === camp.id).length;
-    const roleLabel = camp.is_owner ? "Mestre" : "Jogador";
-    const isActive = camp.id === state.activeCampaignId;
-    return `
-      <article class="hub-camp-card ${isActive ? "is-active" : ""}">
-        <div class="hub-camp-head">
-          <div class="hub-camp-title-wrap">
-            <h3 class="hub-camp-title">${esc(camp.name)}</h3>
-            <div class="hub-camp-meta">
-              <span class="mono">${esc(sysLabel)}</span>
-              <span aria-hidden="true">·</span>
-              <span>${esc(roleLabel)}</span>
-              <span aria-hidden="true">·</span>
-              <span class="mono tabular">${sceneCount} ${sceneCount === 1 ? "cena" : "cenas"}</span>
+    const renderCampCard = (camp) => {
+      const sysLabel = getCampaignSystemLabel(camp.system);
+      const sceneCount = (state.scenes || []).filter((s) => s.campaign_id === camp.id).length;
+      const roleLabel = camp.is_owner ? "Mestre" : "Jogador";
+      const isActive = camp.id === state.activeCampaignId;
+      return `
+        <article class="hub-camp-card ${isActive ? "is-active" : ""}">
+          <div class="hub-camp-head">
+            <div class="hub-camp-title-wrap">
+              <h3 class="hub-camp-title">${esc(camp.name)}</h3>
+              <div class="hub-camp-meta">
+                <span class="mono">${esc(sysLabel)}</span>
+                <span aria-hidden="true">·</span>
+                <span>${esc(roleLabel)}</span>
+                <span aria-hidden="true">·</span>
+                <span class="mono tabular">${sceneCount} ${sceneCount === 1 ? "cena" : "cenas"}</span>
+              </div>
             </div>
-          </div>
-          ${camp.is_owner ? `
-            <button
-              type="button"
-              class="icon-btn"
-              title="Link e código de convite"
-              onclick="event.stopPropagation(); openCampaignShareModal(${camp.id})"
-            >Convite</button>
-          ` : ""}
-        </div>
-        <div class="hub-camp-actions">
-          <button type="button" class="primary" onclick="openCampaignWorkspace(${camp.id}, 'scene')">Abrir mesa</button>
-          <button type="button" class="icon-btn" onclick="openCampaignWorkspace(${camp.id}, 'board')">Tabuleiro</button>
-          ${camp.is_owner ? `
-            <button type="button" class="icon-btn" onclick="openCampaignWorkspace(${camp.id}, 'npcs')">NPCs</button>
-          ` : ""}
-        </div>
-      </article>
-    `;
-  };
-
-  const renderCharMini = (ag) => {
-    const sys = typeof getAgentSystemClient === "function"
-      ? getAgentSystemClient(ag, "ordem_v2")
-      : "ordem_v2";
-    const sysLabel = sys === "dnd_2024" ? "D&D 2024" : "Ordem II";
-    const campName = ag.campaign_id ? (campNameById.get(ag.campaign_id) || "Campanha") : "Sem campanha";
-    return `
-      <div class="hub-char-row" onclick="openPersonalCharacterSheet(${ag.id})">
-        <div class="hub-char-avatar" style="border-color:${esc(ag.accent_color || "var(--primary)")}">
-          ${ag.portrait_data
-            ? `<img src="${esc(ag.portrait_data)}" alt="${esc(ag.name)}" />`
-            : `<span class="mono">${esc(getAgentInitials(ag.name))}</span>`}
-        </div>
-        <div class="hub-char-info">
-          <strong>${esc(ag.name)}</strong>
-          <span class="mono">${esc(sysLabel)} · ${esc(campName)}</span>
-        </div>
-        <span class="hub-char-arrow" aria-hidden="true">→</span>
-      </div>
-    `;
-  };
-
-  main.innerHTML = `
-    <div class="hub-shell">
-      <header class="hub-topbar">
-        <div>
-          <h2 class="hub-heading">Campanhas</h2>
-          <p class="hub-subheading">Escolha uma mesa, entre com código ou link de convite ou prepare seus personagens.</p>
-        </div>
-        <div class="hub-top-actions">
-          <button type="button" class="icon-btn" onclick="openImportCampaignModal()">↓ Importar JSON</button>
-          <button type="button" class="primary" onclick="createCampaign()">+ Nova campanha</button>
-        </div>
-      </header>
-
-      <div class="hub-grid">
-        <section class="hub-main-col" aria-label="Minhas campanhas">
-          <div class="hub-section-head">
-            <h3>Suas mesas <span class="mono tabular">${campaigns.length}</span></h3>
-            ${state.campaigns.length > 3 ? `
-              <input
-                type="search"
-                class="hub-search-input"
-                placeholder="Filtrar mesas..."
-                aria-label="Filtrar mesas"
-                value="${esc(state.campaignFilter || "")}"
-                oninput="state.campaignFilter = this.value; renderCampaignsHubWorkspace();"
-              />
+            ${camp.is_owner ? `
+              <button
+                type="button"
+                class="icon-btn"
+                title="Link e código de convite"
+                onclick="event.stopPropagation(); openCampaignShareModal(${camp.id})"
+              >Convite</button>
             ` : ""}
           </div>
+          <div class="hub-camp-actions">
+            <button type="button" class="primary" onclick="openCampaignWorkspace(${camp.id}, 'scene')">Abrir mesa</button>
+            <button type="button" class="icon-btn" onclick="openCampaignWorkspace(${camp.id}, 'board')">Tabuleiro</button>
+            ${camp.is_owner ? `
+              <button type="button" class="icon-btn" onclick="openCampaignWorkspace(${camp.id}, 'npcs')">NPCs</button>
+            ` : ""}
+          </div>
+        </article>
+      `;
+    };
 
-          ${campaigns.length === 0 ? `
-            <div class="hub-empty-card">
-              <strong>Nenhuma campanha ainda</strong>
-              <p>Crie sua primeira mesa como Mestre ou cole um código/link de convite ao lado para entrar como Jogador.</p>
-              <button type="button" class="primary" onclick="createCampaign()">+ Criar campanha</button>
-            </div>
-          ` : `
-            <div class="hub-camp-grid">
-              ${campaigns.map(renderCampCard).join("")}
-            </div>
-          `}
-        </section>
+    const renderCharMini = (ag) => {
+      const sys = typeof getAgentSystemClient === "function"
+        ? getAgentSystemClient(ag, "ordem_v2")
+        : "ordem_v2";
+      const sysLabel = sys === "dnd_2024" ? "D&D 2024" : "Ordem II";
+      const campName = ag.campaign_id ? (campNameById.get(ag.campaign_id) || "Campanha") : "Sem campanha";
+      return `
+        <div class="hub-char-row" onclick="openPersonalCharacterSheet(${ag.id})">
+          <div class="hub-char-avatar" style="border-color:${esc(ag.accent_color || "var(--primary)")}">
+            ${ag.portrait_data
+              ? `<img src="${esc(ag.portrait_data)}" alt="${esc(ag.name)}" />`
+              : `<span class="mono">${esc(getAgentInitials(ag.name))}</span>`}
+          </div>
+          <div class="hub-char-info">
+            <strong>${esc(ag.name)}</strong>
+            <span class="mono">${esc(sysLabel)} · ${esc(campName)}</span>
+          </div>
+          <span class="hub-char-arrow" aria-hidden="true">→</span>
+        </div>
+      `;
+    };
 
-        <aside class="hub-side-col" aria-label="Entrar e Personagens">
-          <section class="hub-card hub-join-card">
-            <div class="hub-card-head">
-              <h3>Entrar por convite</h3>
-              <span class="hub-card-hint">Código ou link</span>
-            </div>
-            <p class="hub-card-desc">Cole o código de 8 caracteres ou o link completo enviado pelo Mestre.</p>
-            <form class="hub-join-form" onsubmit="submitHubInvitePreview(event)">
-              <input
-                id="hubInviteCodeInput"
-                type="text"
-                class="mono"
-                placeholder="AB12CD34 ou https://..."
-                aria-label="Código ou link de convite da campanha"
-                value="${esc(readPendingInviteCode())}"
-              />
-              <button type="submit" class="primary">Entrar</button>
-            </form>
-            <div id="hubJoinFeedback" class="hub-inline-feedback hidden" role="alert"></div>
-          </section>
+    main.innerHTML = `
+      <div class="hub-shell">
+        <header class="hub-topbar">
+          <div>
+            <h2 class="hub-heading">Campanhas</h2>
+            <p class="hub-subheading">Escolha uma mesa, entre com código ou link de convite ou prepare seus personagens.</p>
+          </div>
+          <div class="hub-top-actions">
+            <button type="button" class="icon-btn" onclick="openImportCampaignModal()">↓ Importar JSON</button>
+            <button type="button" class="primary" onclick="createCampaign()">+ Nova campanha</button>
+          </div>
+        </header>
 
-          <section class="hub-card hub-chars-card">
-            <div class="hub-card-head">
-              <h3>Meus personagens <span class="mono tabular">${myChars.length}</span></h3>
-              <button type="button" class="icon-btn" onclick="setMainView('characters')">Ver todos</button>
+        <div class="hub-grid">
+          <section class="hub-main-col" aria-label="Minhas campanhas">
+            <div class="hub-section-head">
+              <h3>Suas mesas <span class="mono tabular">${campaigns.length}</span></h3>
+              ${state.campaigns.length > 3 ? `
+                <input
+                  type="search"
+                  class="hub-search-input"
+                  placeholder="Filtrar mesas..."
+                  aria-label="Filtrar mesas"
+                  value="${esc(state.campaignFilter || "")}"
+                  oninput="state.campaignFilter = this.value; renderCampaignsHubWorkspace();"
+                />
+              ` : ""}
             </div>
-            ${myChars.length === 0 ? `
-              <p class="hub-card-desc">Crie um personagem avulso antes de entrar em uma mesa e vincule quando aceitar o convite.</p>
+
+            ${campaigns.length === 0 ? `
+              <div class="hub-empty-card">
+                <strong>Nenhuma campanha ainda</strong>
+                <p>Crie sua primeira mesa como Mestre ou cole um código/link de convite ao lado para entrar como Jogador.</p>
+                <button type="button" class="primary" onclick="createCampaign()">+ Criar campanha</button>
+              </div>
             ` : `
-              <div class="hub-char-list">
-                ${myChars.slice(0, 4).map(renderCharMini).join("")}
+              <div class="hub-camp-grid">
+                ${campaigns.map(renderCampCard).join("")}
               </div>
             `}
-            <div class="hub-chars-footer">
-              <button type="button" class="icon-btn" onclick="startPersonalCharacterWizard('ordem_v2')">+ Ordem II</button>
-              <button type="button" class="icon-btn" onclick="startPersonalCharacterWizard('dnd_2024')">+ D&amp;D 2024</button>
-            </div>
           </section>
-        </aside>
+
+          <aside class="hub-side-col" aria-label="Entrar e Personagens">
+            <section class="hub-card hub-join-card">
+              <div class="hub-card-head">
+                <h3>Entrar por convite</h3>
+                <span class="hub-card-hint">Código ou link</span>
+              </div>
+              <p class="hub-card-desc">Cole o código de 8 caracteres ou o link completo enviado pelo Mestre.</p>
+              <form class="hub-join-form" onsubmit="submitHubInvitePreview(event)">
+                <input
+                  id="hubInviteCodeInput"
+                  type="text"
+                  class="mono"
+                  placeholder="AB12CD34 ou https://..."
+                  aria-label="Código ou link de convite da campanha"
+                  value="${esc(readPendingInviteCode())}"
+                />
+                <button type="submit" class="primary">Entrar</button>
+              </form>
+              <div id="hubJoinFeedback" class="hub-inline-feedback hidden" role="alert"></div>
+            </section>
+
+            <section class="hub-card hub-chars-card">
+              <div class="hub-card-head">
+                <h3>Meus personagens <span class="mono tabular">${myChars.length}</span></h3>
+                <button type="button" class="icon-btn" onclick="setMainView('characters')">Ver todos</button>
+              </div>
+              ${myChars.length === 0 ? `
+                <p class="hub-card-desc">Crie um personagem avulso antes de entrar em uma mesa e vincule quando aceitar o convite.</p>
+              ` : `
+                <div class="hub-char-list">
+                  ${myChars.slice(0, 4).map(renderCharMini).join("")}
+                </div>
+              `}
+              <div class="hub-chars-footer">
+                <button type="button" class="icon-btn" onclick="startPersonalCharacterWizard('ordem_v2')">+ Ordem II</button>
+                <button type="button" class="icon-btn" onclick="startPersonalCharacterWizard('dnd_2024')">+ D&amp;D 2024</button>
+              </div>
+            </section>
+          </aside>
+        </div>
       </div>
-    </div>
-  `;
+    `;
+    if (restoreFilterFocus) {
+      const nextInput = main.querySelector(".hub-search-input");
+      if (nextInput) {
+        nextInput.focus();
+        try {
+          nextInput.setSelectionRange(restoreFilterFocus.start ?? nextInput.value.length, restoreFilterFocus.end ?? nextInput.value.length);
+        } catch {}
+      }
+    }
+  }, { keepSceneScroll: true, keepSheetsScroll: true, keepSidebarScroll: false, keepDiceScroll: false });
 }
 
 async function submitHubInvitePreview(event) {
@@ -532,7 +547,7 @@ async function linkCharacterToCampaign(agentId, campaignId) {
     await api(`/api/agents/${agentId}/link_campaign`, "POST", { campaign_id: numericCampId });
     await loadAllData();
   } catch (error) {
-    alert(error?.message || "Não foi possível vincular o personagem.");
+    notifyUser?.(error?.message || "Não foi possível vincular o personagem.", "error");
   }
 }
 
@@ -546,7 +561,7 @@ async function unlinkCharacterFromCampaign(agentId) {
     await api(`/api/agents/${agentId}/unlink_campaign`, "POST", {});
     await loadAllData();
   } catch (error) {
-    alert(error?.message || "Não foi possível desvincular o personagem.");
+    notifyUser?.(error?.message || "Não foi possível desvincular o personagem.", "error");
   }
 }
 
@@ -569,145 +584,147 @@ function renderPersonalCharactersWorkspace() {
   if (!main) return;
   state.sheetContextMode = "personal";
 
-  const route = state.sheetRoute || { mode: "list", agentId: null, step: null };
-  if (route.mode === "wizard") {
-    renderSheetWizardView(main, route.step || "conceito");
-    return;
-  }
-  if (route.mode === "print") {
-    const agent = getPersonalAgents().find((a) => a.id === route.agentId)
-      || (state.agents || []).find((a) => a.id === route.agentId);
-    if (!agent) {
-      renderSheetNotFound(main);
+  preserveScrollAround(() => {
+    const route = state.sheetRoute || { mode: "list", agentId: null, step: null };
+    if (route.mode === "wizard") {
+      renderSheetWizardView(main, route.step || "conceito");
       return;
     }
-    renderSheetPrintView(main, agent);
-    return;
-  }
-  if (route.mode === "edit") {
-    const agent = getPersonalAgents().find((a) => a.id === route.agentId)
-      || (state.agents || []).find((a) => a.id === route.agentId);
-    if (!agent) {
-      renderSheetNotFound(main);
+    if (route.mode === "print") {
+      const agent = getPersonalAgents().find((a) => a.id === route.agentId)
+        || (state.agents || []).find((a) => a.id === route.agentId);
+      if (!agent) {
+        renderSheetNotFound(main);
+        return;
+      }
+      renderSheetPrintView(main, agent);
       return;
     }
-    renderSheetEditorView(main, agent);
-    return;
-  }
+    if (route.mode === "edit") {
+      const agent = getPersonalAgents().find((a) => a.id === route.agentId)
+        || (state.agents || []).find((a) => a.id === route.agentId);
+      if (!agent) {
+        renderSheetNotFound(main);
+        return;
+      }
+      renderSheetEditorView(main, agent);
+      return;
+    }
 
-  const myChars = getPersonalAgents();
-  const campById = new Map((state.campaigns || []).map((c) => [c.id, c]));
+    const myChars = getPersonalAgents();
+    const campById = new Map((state.campaigns || []).map((c) => [c.id, c]));
 
-  main.innerHTML = `
-    <div class="sheets-shell hub-personal-chars">
-      <header class="sheets-topbar">
-        <div class="sheets-title-group">
-          <h2 class="sheets-heading">Meus Personagens</h2>
-          <span class="sheets-sys-meta mono"><span class="tabular">${myChars.length}</span> ${myChars.length === 1 ? "ficha" : "fichas"}</span>
-        </div>
-        <div class="sheets-top-actions">
-          <button type="button" class="icon-btn" onclick="createQuickPersonalBlankSheet('ordem_v2')">+ Rápido Ordem II</button>
-          <button type="button" class="icon-btn" onclick="createQuickPersonalBlankSheet('dnd_2024')">+ Rápido D&amp;D 2024</button>
-          <button type="button" class="primary" onclick="startPersonalCharacterWizard('ordem_v2')">+ Assistente Ordem II</button>
-          <button type="button" class="primary" onclick="startPersonalCharacterWizard('dnd_2024')">+ Assistente D&amp;D 2024</button>
-        </div>
-      </header>
-
-      <div class="sheets-scroll-body">
-        ${myChars.length === 0 ? `
-          <div class="empty-state sheets-empty-state">
-            <h2>Nenhum personagem ainda</h2>
-            <p>Crie fichas desassociadas de campanha para preparar seus personagens antes de aceitar um convite. Você pode vinculá-los a uma mesa por vez.</p>
-            <div class="sheets-empty-actions">
-              <button type="button" class="primary" onclick="startPersonalCharacterWizard('ordem_v2')">+ Criar de Ordem II</button>
-              <button type="button" class="primary" onclick="startPersonalCharacterWizard('dnd_2024')">+ Criar de D&amp;D 2024</button>
-            </div>
+    main.innerHTML = `
+      <div class="sheets-shell hub-personal-chars">
+        <header class="sheets-topbar">
+          <div class="sheets-title-group">
+            <h2 class="sheets-heading">Meus Personagens</h2>
+            <span class="sheets-sys-meta mono"><span class="tabular">${myChars.length}</span> ${myChars.length === 1 ? "ficha" : "fichas"}</span>
           </div>
-        ` : `
-          <div class="sheets-roster-grid">
-            ${myChars.map((agent) => {
-              const d = parseAgentData(agent.data_json);
-              const isDnd = d.system === "dnd_2024";
-              const sysKey = isDnd ? "dnd_2024" : "ordem_v2";
-              const cat = getDndCatalogObject();
-              const dndDerived = isDnd ? computeDndSheetDerived(d, cat) : null;
-              const stat1Val = isDnd
-                ? `${d.hpCurrent || d.hpMax || dndDerived.suggestedMaxHp}/${d.hpMax || dndDerived.suggestedMaxHp}`
-                : `${d.pvAtual || d.pvMax || "12"}/${d.pvMax || "12"}`;
-              const stat2Label = isDnd ? "CA" : "PD";
-              const stat2Val = isDnd
-                ? `${d.ac || dndDerived.suggestedAc}`
-                : `${d.pdAtual || d.pdMax || "10"}/${d.pdMax || "10"}`;
-              const linkedCamp = agent.campaign_id ? campById.get(agent.campaign_id) : null;
-              const compatibleCampaigns = (state.campaigns || []).filter(
-                (c) => normalizeClientCampaignSystem(c.system) === sysKey
-              );
+          <div class="sheets-top-actions">
+            <button type="button" class="icon-btn" onclick="createQuickPersonalBlankSheet('ordem_v2')">+ Rápido Ordem II</button>
+            <button type="button" class="icon-btn" onclick="createQuickPersonalBlankSheet('dnd_2024')">+ Rápido D&amp;D 2024</button>
+            <button type="button" class="primary" onclick="startPersonalCharacterWizard('ordem_v2')">+ Assistente Ordem II</button>
+            <button type="button" class="primary" onclick="startPersonalCharacterWizard('dnd_2024')">+ Assistente D&amp;D 2024</button>
+          </div>
+        </header>
 
-              return `
-                <article class="sheet-roster-card">
-                  <div class="sheet-roster-head">
-                    <div class="sheet-roster-avatar" style="border-color:${esc(agent.accent_color || "var(--primary)")}">
-                      ${agent.portrait_data
-                        ? `<img src="${esc(agent.portrait_data)}" alt="Retrato de ${esc(agent.name)}" />`
-                        : `<span class="mono">${esc(getAgentInitials(agent.name))}</span>`}
-                    </div>
-                    <div class="sheet-roster-info">
-                      <h3 class="sheet-roster-name">${esc(agent.name)}</h3>
-                      <div class="sheet-roster-sub">${esc(getAgentSummarySubtitle(agent))}</div>
-                      <div class="sheet-roster-owner mono">
-                        ${linkedCamp ? `Mesa: ${esc(linkedCamp.name)}` : "Avulso (sem campanha)"}
+        <div class="sheets-scroll-body">
+          ${myChars.length === 0 ? `
+            <div class="empty-state sheets-empty-state">
+              <h2>Nenhum personagem ainda</h2>
+              <p>Crie fichas desassociadas de campanha para preparar seus personagens antes de aceitar um convite. Você pode vinculá-los a uma mesa por vez.</p>
+              <div class="sheets-empty-actions">
+                <button type="button" class="primary" onclick="startPersonalCharacterWizard('ordem_v2')">+ Criar de Ordem II</button>
+                <button type="button" class="primary" onclick="startPersonalCharacterWizard('dnd_2024')">+ Criar de D&amp;D 2024</button>
+              </div>
+            </div>
+          ` : `
+            <div class="sheets-roster-grid">
+              ${myChars.map((agent) => {
+                const d = parseAgentData(agent.data_json);
+                const isDnd = d.system === "dnd_2024";
+                const sysKey = isDnd ? "dnd_2024" : "ordem_v2";
+                const cat = getDndCatalogObject();
+                const dndDerived = isDnd ? computeDndSheetDerived(d, cat) : null;
+                const stat1Val = isDnd
+                  ? `${d.hpCurrent || d.hpMax || dndDerived.suggestedMaxHp}/${d.hpMax || dndDerived.suggestedMaxHp}`
+                  : `${d.pvAtual || d.pvMax || "12"}/${d.pvMax || "12"}`;
+                const stat2Label = isDnd ? "CA" : "PD";
+                const stat2Val = isDnd
+                  ? `${d.ac || dndDerived.suggestedAc}`
+                  : `${d.pdAtual || d.pdMax || "10"}/${d.pdMax || "10"}`;
+                const linkedCamp = agent.campaign_id ? campById.get(agent.campaign_id) : null;
+                const compatibleCampaigns = (state.campaigns || []).filter(
+                  (c) => normalizeClientCampaignSystem(c.system) === sysKey
+                );
+
+                return `
+                  <article class="sheet-roster-card">
+                    <div class="sheet-roster-head">
+                      <div class="sheet-roster-avatar" style="border-color:${esc(agent.accent_color || "var(--primary)")}">
+                        ${agent.portrait_data
+                          ? `<img src="${esc(agent.portrait_data)}" alt="Retrato de ${esc(agent.name)}" />`
+                          : `<span class="mono">${esc(getAgentInitials(agent.name))}</span>`}
+                      </div>
+                      <div class="sheet-roster-info">
+                        <h3 class="sheet-roster-name">${esc(agent.name)}</h3>
+                        <div class="sheet-roster-sub">${esc(getAgentSummarySubtitle(agent))}</div>
+                        <div class="sheet-roster-owner mono">
+                          ${linkedCamp ? `Mesa: ${esc(linkedCamp.name)}` : "Avulso (sem campanha)"}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div class="sheet-roster-stats tabular">
-                    <div class="sheet-roster-stat">
-                      <span>PV</span>
-                      <strong>${esc(stat1Val)}</strong>
+                    <div class="sheet-roster-stats tabular">
+                      <div class="sheet-roster-stat">
+                        <span>PV</span>
+                        <strong>${esc(stat1Val)}</strong>
+                      </div>
+                      <div class="sheet-roster-stat">
+                        <span>${stat2Label}</span>
+                        <strong>${esc(stat2Val)}</strong>
+                      </div>
+                      <div class="sheet-roster-stat">
+                        <span>Sistema</span>
+                        <strong>${isDnd ? "D&amp;D 2024" : "Ordem II"}</strong>
+                      </div>
                     </div>
-                    <div class="sheet-roster-stat">
-                      <span>${stat2Label}</span>
-                      <strong>${esc(stat2Val)}</strong>
-                    </div>
-                    <div class="sheet-roster-stat">
-                      <span>Sistema</span>
-                      <strong>${isDnd ? "D&amp;D 2024" : "Ordem II"}</strong>
-                    </div>
-                  </div>
 
-                  <div class="char-link-bar">
-                    ${linkedCamp ? `
-                      <button type="button" class="icon-btn" onclick="openCampaignWorkspace(${linkedCamp.id}, 'sheets')">Abrir mesa</button>
-                      <button type="button" class="icon-btn danger" onclick="unlinkCharacterFromCampaign(${agent.id})">Desvincular</button>
-                    ` : compatibleCampaigns.length > 0 ? `
-                      <select
-                        class="char-link-select"
-                        aria-label="Vincular ${esc(agent.name)} a uma campanha"
-                        onchange="if (this.value) linkCharacterToCampaign(${agent.id}, this.value)"
-                      >
-                        <option value="">Vincular a uma campanha...</option>
-                        ${compatibleCampaigns.map((c) => `
-                          <option value="${c.id}">${esc(c.name)}</option>
-                        `).join("")}
-                      </select>
-                    ` : `
-                      <span class="char-link-hint">Entre em uma mesa de ${isDnd ? "D&amp;D 2024" : "Ordem II"} para vincular</span>
-                    `}
-                  </div>
+                    <div class="char-link-bar">
+                      ${linkedCamp ? `
+                        <button type="button" class="icon-btn" onclick="openCampaignWorkspace(${linkedCamp.id}, 'sheets')">Abrir mesa</button>
+                        <button type="button" class="icon-btn danger" onclick="unlinkCharacterFromCampaign(${agent.id})">Desvincular</button>
+                      ` : compatibleCampaigns.length > 0 ? `
+                        <select
+                          class="char-link-select"
+                          aria-label="Vincular ${esc(agent.name)} a uma campanha"
+                          onchange="if (this.value) linkCharacterToCampaign(${agent.id}, this.value)"
+                        >
+                          <option value="">Vincular a uma campanha...</option>
+                          ${compatibleCampaigns.map((c) => `
+                            <option value="${c.id}">${esc(c.name)}</option>
+                          `).join("")}
+                        </select>
+                      ` : `
+                        <span class="char-link-hint">Entre em uma mesa de ${isDnd ? "D&amp;D 2024" : "Ordem II"} para vincular</span>
+                      `}
+                    </div>
 
-                  <div class="sheet-roster-actions">
-                    <button type="button" class="primary" onclick="openPersonalCharacterSheet(${agent.id})">Editar</button>
-                    <button type="button" class="icon-btn" onclick="state.sheetContextMode='personal'; navigateSheetHash('#ficha/${agent.id}/imprimir')">PDF A4</button>
-                    <button type="button" class="icon-btn danger" onclick="deleteAgentSheet(${agent.id})">Excluir</button>
-                  </div>
-                </article>
-              `;
-            }).join("")}
-          </div>
-        `}
+                    <div class="sheet-roster-actions">
+                      <button type="button" class="primary" onclick="openPersonalCharacterSheet(${agent.id})">Editar</button>
+                      <button type="button" class="icon-btn" onclick="state.sheetContextMode='personal'; navigateSheetHash('#ficha/${agent.id}/imprimir')">PDF A4</button>
+                      <button type="button" class="icon-btn danger" onclick="deleteAgentSheet(${agent.id})">Excluir</button>
+                    </div>
+                  </article>
+                `;
+              }).join("")}
+            </div>
+          `}
+        </div>
       </div>
-    </div>
-  `;
+    `;
+  }, { keepSceneScroll: true, keepSheetsScroll: true, keepSidebarScroll: false, keepDiceScroll: false });
 }
 
 async function createQuickPersonalBlankSheet(system) {

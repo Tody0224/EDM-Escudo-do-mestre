@@ -851,7 +851,8 @@ test("diorama mode, yaw/tilt, ruler, and 3D dice rolls sync silently from master
   await game.context.handleBoardPresentation(diceMsg);
   assert.equal(game.state.boardActiveDiceRoll.rollId, "r-sync");
   const diceHtml = game.context.renderBoardStageDiceLayer();
-  assert.match(diceHtml, /board-3d-die-anchor/);
+  assert.match(diceHtml, /boardDice3dCanvas/);
+  assert.match(diceHtml, /d6: 4/);
   assert.match(diceHtml, /PASSOU \(DT 8\)/);
 
   master.context.clearBoardStageDice(true);
@@ -958,10 +959,56 @@ test("player game mode can roll colored 3D dice with throw physics and sync back
   await master.context.handleBoardPresentation(sent);
   assert.equal(master.state.boardActiveDiceRoll.rollId, "player-roll-1");
   const html = master.context.renderBoardStageDiceLayer();
-  assert.match(html, /--die-start-x:/);
-  assert.match(html, /--die-spin-x:/);
-  assert.match(html, /--die-dur:/);
-  assert.match(html, /--die-face-bg:#ec4899/);
+  assert.match(html, /id="boardDice3dCanvas"/);
+  assert.match(html, /class="board-dice3d-canvas"/);
+  assert.match(html, /background:#ec4899/);
   assert.match(html, /board-stage-dice-roller/);
+  assert.match(html, /d20: 19/);
   assert.match(html, /Mia/);
 });
+
+test("BoardDice3D builds distinct convex polyhedra for d4, d6, d8, d10, d12, d20 and d100", () => {
+  const ctx = vm.createContext({ window: {}, globalThis: {} });
+  ctx.globalThis = ctx;
+  ctx.window = ctx;
+  vm.runInContext(
+    fs.readFileSync(path.join(__dirname, "..", "web", "js", "board_dice3d.js"), "utf8"),
+    ctx
+  );
+  const dice3d = ctx.BoardDice3D;
+  const expected = [
+    { sides: 4, kind: "tetrahedron", faces: 4, vertsPerFace: 3 },
+    { sides: 6, kind: "cube", faces: 6, vertsPerFace: 4 },
+    { sides: 8, kind: "octahedron", faces: 8, vertsPerFace: 3 },
+    { sides: 10, kind: "trapezohedron", faces: 10, vertsPerFace: 4 },
+    { sides: 12, kind: "dodecahedron", faces: 12, vertsPerFace: 5 },
+    { sides: 20, kind: "icosahedron", faces: 20, vertsPerFace: 3 },
+    { sides: 100, kind: "percentile", faces: 10, vertsPerFace: 4 }
+  ];
+  for (const item of expected) {
+    const spec = dice3d.getPolyhedronSpec(item.sides);
+    assert.equal(spec.kind, item.kind);
+    assert.equal(spec.faces.length, item.faces);
+    for (const face of spec.faces) {
+      assert.equal(face.indices.length, item.vertsPerFace);
+      const dotOut =
+        face.normal[0] * face.center[0] +
+        face.normal[1] * face.center[1] +
+        face.normal[2] * face.center[2];
+      assert.ok(dotOut > 0, `Normal da face em d${item.sides} deve apontar para fora`);
+    }
+  }
+  const expanded = dice3d.expandRenderDice({
+    dice: [
+      { sides: 100, value: 42, role: "single" },
+      { sides: 8, value: 6, role: "attr" },
+      { sides: 12, value: 9, role: "skill" }
+    ]
+  });
+  assert.equal(expanded.length, 4);
+  assert.equal(expanded[0].displayLabel, "40");
+  assert.equal(expanded[1].displayLabel, "2");
+  assert.equal(expanded[2].sides, 8);
+  assert.equal(expanded[3].sides, 12);
+});
+
