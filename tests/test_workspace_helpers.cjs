@@ -88,7 +88,16 @@ const {
   snapPercentToBoardGridCell,
   resolveKeyboardTokenMoveDirection,
   stepPercentByBoardGrid,
-  unprojectDioramaClientPoint
+  unprojectDioramaClientPoint,
+  normalizeLibrarySystemClient,
+  normalizeLibraryKindClient,
+  normalizeSheetItemEntry,
+  normalizeSheetSpellEntry,
+  getSheetEquipmentItems,
+  syncLegacyInventoryFields,
+  getSheetRitualsOrSpells,
+  addLibraryEntryToSheetData,
+  filterLibraryEntries
 } = loadWorkspaceHelpers();
 
 test("computeBoardRulerMetrics calculates grid squares, meters, midpoint, and pt-BR label", () => {
@@ -1373,3 +1382,97 @@ test("character-layer board_props act as lantern/lampião emitters, have right-c
   assert.match(schemaTs, /lightJson:\s*text\('light_json'\)\.notNull\(\)\.default\('\{\}'\)/);
   assert.match(repoTs, /board_props:[\s\S]*?'light_json'/);
 });
+
+test("Biblioteca catalogs (D&D 2024 and Ordem II), filterLibraryEntries, and sheet integration with descriptions", () => {
+  const catalogCtx = vm.createContext({ Math, Number, String, Array, Boolean, Object, Set, JSON });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "js", "constants.js"), "utf8"), catalogCtx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "js", "dnd_catalog.js"), "utf8"), catalogCtx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "js", "workspace_helpers.js"), "utf8"), catalogCtx);
+  const catalogs = vm.runInContext("({ ORDEM_ITEMS, ORDEM_RITUALS, DND_ITEMS, DND_SPELLS })", catalogCtx);
+
+  assert.ok(Array.isArray(catalogs.ORDEM_ITEMS) && catalogs.ORDEM_ITEMS.length >= 20);
+  assert.ok(Array.isArray(catalogs.ORDEM_RITUALS) && catalogs.ORDEM_RITUALS.length >= 20);
+  assert.ok(Array.isArray(catalogs.DND_ITEMS) && catalogs.DND_ITEMS.length >= 20);
+  assert.ok(Array.isArray(catalogs.DND_SPELLS) && catalogs.DND_SPELLS.length >= 25);
+
+  for (const it of catalogs.ORDEM_ITEMS) {
+    assert.ok(it.name && it.summary && it.summary.length > 10, `Ordem item missing summary: ${it.name}`);
+  }
+  for (const rt of catalogs.ORDEM_RITUALS) {
+    assert.ok(rt.name && rt.element && rt.circle >= 1 && rt.summary && rt.summary.length > 10, `Ordem ritual missing fields: ${rt.name}`);
+  }
+  for (const it of catalogs.DND_ITEMS) {
+    assert.ok(it.name && it.summary && it.summary.length > 10, `D&D item missing summary: ${it.name}`);
+  }
+
+  // Filtering test across accents and attributes
+  const allOrdem = [
+    ...catalogs.ORDEM_ITEMS.map((x) => ({ ...x, system: "ordem_v2", kind: "item" })),
+    ...catalogs.ORDEM_RITUALS.map((x) => ({ ...x, system: "ordem_v2", kind: "spell", category: x.element }))
+  ];
+  const sangueCircle2 = filterLibraryEntries(allOrdem, {
+    system: "ordem_v2",
+    kind: "spell",
+    category: "Sangue",
+    level: "2"
+  });
+  assert.ok(sangueCircle2.length >= 1);
+  assert.ok(sangueCircle2.every((r) => r.element === "Sangue" && r.circle === 2));
+
+  const searchDecadencia = filterLibraryEntries(allOrdem, {
+    system: "ordem_v2",
+    query: "decadencia"
+  });
+  assert.ok(searchDecadencia.some((r) => r.name === "Decadência"));
+
+  // Adding items & spells to D&D 2024 sheet preserves description and syncs legacy equipment lines
+  const baseDnd = { system: "dnd_2024", equipment: ["Corda"], spells: [] };
+  const dndSword = { ...catalogs.DND_ITEMS[0], system: "dnd_2024", kind: "item" };
+  let updatedDnd = addLibraryEntryToSheetData(baseDnd, dndSword, "dnd_2024");
+  updatedDnd = addLibraryEntryToSheetData(updatedDnd, dndSword, "dnd_2024");
+  const dndEquip = getSheetEquipmentItems(updatedDnd, "dnd_2024");
+  assert.equal(dndEquip.length, 2);
+  assert.equal(dndEquip[1].name, dndSword.name);
+  assert.equal(dndEquip[1].qty, 2);
+  assert.equal(dndEquip[1].summary, dndSword.summary);
+  assert.ok(updatedDnd.equipment.includes(`${dndSword.name} (2x)`));
+
+  const fireball = { ...catalogs.DND_SPELLS.find((s) => s.id === "bola_fogo"), system: "dnd_2024", kind: "spell" };
+  assert.ok(fireball && fireball.name === "Bola de Fogo");
+  updatedDnd = addLibraryEntryToSheetData(updatedDnd, fireball, "dnd_2024");
+  const dndSpells = getSheetRitualsOrSpells(updatedDnd, "dnd_2024");
+  assert.equal(dndSpells.length, 1);
+  assert.equal(dndSpells[0].name, fireball.name);
+  assert.equal(dndSpells[0].summary, fireball.summary);
+
+  // Adding items & rituals to Ordem II sheet preserves description and syncs legacy inventoryLines
+  const baseOrdem = { system: "ordem_v2", inventoryLines: ["Lanterna", "", ""] };
+  const ordemItem = { ...catalogs.ORDEM_ITEMS[0], system: "ordem_v2", kind: "item" };
+  const ordemRitual = { ...catalogs.ORDEM_RITUALS[0], system: "ordem_v2", kind: "spell" };
+  let updatedOrdem = addLibraryEntryToSheetData(baseOrdem, ordemItem, "ordem_v2");
+  updatedOrdem = addLibraryEntryToSheetData(updatedOrdem, ordemRitual, "ordem_v2");
+  const ordemItems = getSheetEquipmentItems(updatedOrdem, "ordem_v2");
+  const ordemRituals = getSheetRitualsOrSpells(updatedOrdem, "ordem_v2");
+  assert.equal(ordemItems.length, 2);
+  assert.equal(ordemItems[1].summary, ordemItem.summary);
+  assert.equal(updatedOrdem.inventoryLines.length, 18);
+  assert.equal(updatedOrdem.inventoryLines[1], ordemItem.name);
+  assert.equal(ordemRituals.length, 1);
+  assert.equal(ordemRituals[0].name, ordemRitual.name);
+  assert.equal(ordemRituals[0].summary, ordemRitual.summary);
+
+  // Source wiring checks
+  const indexHtml = fs.readFileSync(path.join(__dirname, "..", "web", "index.html"), "utf8");
+  const navJs = fs.readFileSync(path.join(__dirname, "..", "web", "js", "navigation.js"), "utf8");
+  const sheetsJs = fs.readFileSync(path.join(__dirname, "..", "web", "js", "sheets.js"), "utf8");
+  const schemaTs = fs.readFileSync(path.join(__dirname, "..", "src", "db", "schema.ts"), "utf8");
+  const repoTs = fs.readFileSync(path.join(__dirname, "..", "src", "db", "repository.ts"), "utf8");
+
+  assert.match(indexHtml, /id="navLibraryBtn"/);
+  assert.match(indexHtml, /src="js\/library\.js"/);
+  assert.match(navJs, /renderLibraryWorkspace\(\)/);
+  assert.match(sheetsJs, /openSheetLibraryPickerModal\(/);
+  assert.match(schemaTs, /pgTable\('library_entries'/);
+  assert.match(repoTs, /routePath === '\/api\/library_entries'/);
+});
+

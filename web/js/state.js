@@ -32,6 +32,7 @@ const state = {
   board_props: [],
   campaign_note_items: [],
   campaign_combats: [],
+  library_entries: [],
 
   authMode: "login",
   authReady: false,
@@ -101,6 +102,17 @@ const state = {
   rulesSpellRitual: false,
   rulesSpellSchool: "all",
   rulesSystemOverride: null,
+
+  librarySystem: null,
+  libraryKind: "all",
+  libraryCategory: "all",
+  libraryLevel: "all",
+  librarySearchQuery: "",
+  libraryOnlyCustom: false,
+  libraryExpandedIds: {},
+  libraryPickerModal: null,
+  libraryCreateModal: null,
+  libraryAssignModal: null,
 
   diceColor: readInitialDiceColor(),
   diceMode: "dual",
@@ -518,6 +530,7 @@ async function loadAllData() {
   state.board_props = Array.isArray(data.board_props) ? data.board_props : [];
   state.campaign_note_items = Array.isArray(data.campaign_note_items) ? data.campaign_note_items : [];
   state.campaign_combats = Array.isArray(data.campaign_combats) ? data.campaign_combats : [];
+  state.library_entries = Array.isArray(data.library_entries) ? data.library_entries : [];
 
   if (!state.campaigns.some((c) => c.id === state.activeCampaignId)) {
     state.activeCampaignId = state.campaigns.length ? state.campaigns[0].id : null;
@@ -664,6 +677,8 @@ function createDefaultAgentData() {
     dejavuDesc: "",
     dejavuPoints: ["○", "○", "○"],
     inventoryLines: Array(18).fill(""),
+    inventoryItems: [],
+    rituals: [],
     playerNotes: "",
     allies: "",
     clues: "",
@@ -694,6 +709,7 @@ function createDefaultDndAgentData() {
     tools: "",
     attacks: [],
     equipment: [],
+    equipmentItems: [],
     features: [],
     spells: [],
     coins: { pc: 0, pp: 0, po: 0, pl: 0 },
@@ -718,6 +734,17 @@ function parseAgentData(raw) {
   }
   if (parsed.system === "dnd_2024") {
     const base = createDefaultDndAgentData();
+    const rawEquipment = Array.isArray(parsed.equipment) ? parsed.equipment : [];
+    const rawEqItems = Array.isArray(parsed.equipmentItems) && parsed.equipmentItems.length
+      ? parsed.equipmentItems
+      : rawEquipment;
+    const eqItems = typeof normalizeSheetItemEntry === "function"
+      ? rawEqItems.map(normalizeSheetItemEntry).filter(Boolean)
+      : (Array.isArray(parsed.equipmentItems) ? parsed.equipmentItems : []);
+    const rawSpells = Array.isArray(parsed.spells) ? parsed.spells : [];
+    const normSpells = typeof normalizeSheetSpellEntry === "function"
+      ? rawSpells.map((s) => normalizeSheetSpellEntry(s, "dnd_2024")).filter(Boolean)
+      : rawSpells;
     return {
       ...base,
       ...parsed,
@@ -727,16 +754,30 @@ function parseAgentData(raw) {
       savingThrowProfs: Array.isArray(parsed.savingThrowProfs) ? parsed.savingThrowProfs : base.savingThrowProfs,
       skillProfs: Array.isArray(parsed.skillProfs) ? parsed.skillProfs : [],
       attacks: Array.isArray(parsed.attacks) ? parsed.attacks : [],
-      equipment: Array.isArray(parsed.equipment) ? parsed.equipment : [],
+      equipment: eqItems.length ? eqItems.map((i) => (i.qty > 1 ? `${i.name} (${i.qty}x)` : i.name)) : rawEquipment,
+      equipmentItems: eqItems,
       features: Array.isArray(parsed.features) ? parsed.features : [],
-      spells: Array.isArray(parsed.spells) ? parsed.spells : [],
+      spells: normSpells,
       coins: { ...base.coins, ...(parsed.coins || {}) }
     };
   }
   const base = createDefaultAgentData();
   const mergedSkills = { ...base.skills, ...(parsed.skills && typeof parsed.skills === "object" ? parsed.skills : {}) };
   const inv = Array.isArray(parsed.inventoryLines) ? [...parsed.inventoryLines] : [...base.inventoryLines];
-  while (inv.length < 18) inv.push("");
+  const rawInvItems = Array.isArray(parsed.inventoryItems) && parsed.inventoryItems.length
+    ? parsed.inventoryItems
+    : inv.filter((line) => typeof line === "string" && line.trim());
+  const invItems = typeof normalizeSheetItemEntry === "function"
+    ? rawInvItems.map(normalizeSheetItemEntry).filter(Boolean)
+    : (Array.isArray(parsed.inventoryItems) ? parsed.inventoryItems : []);
+  const normInvLines = invItems.length
+    ? invItems.map((i) => (i.qty > 1 ? `${i.name} (${i.qty}x)` : i.name))
+    : inv;
+  while (normInvLines.length < 18) normInvLines.push("");
+  const rawRituals = Array.isArray(parsed.rituals) ? parsed.rituals : [];
+  const normRituals = typeof normalizeSheetSpellEntry === "function"
+    ? rawRituals.map((r) => normalizeSheetSpellEntry(r, "ordem_v2")).filter(Boolean)
+    : rawRituals;
   return {
     ...base,
     ...parsed,
@@ -744,7 +785,9 @@ function parseAgentData(raw) {
     skills: mergedSkills,
     abilities: Array.isArray(parsed.abilities) && parsed.abilities.length ? parsed.abilities : base.abilities,
     dejavuPoints: Array.isArray(parsed.dejavuPoints) && parsed.dejavuPoints.length ? parsed.dejavuPoints : base.dejavuPoints,
-    inventoryLines: inv
+    inventoryLines: normInvLines,
+    inventoryItems: invItems,
+    rituals: normRituals
   };
 }
 

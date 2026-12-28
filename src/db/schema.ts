@@ -396,9 +396,25 @@ export const boardRolls = pgTable('board_rolls', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export const libraryEntries = pgTable('library_entries', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  system: text('system').notNull().default('ordem_v2'), // 'ordem_v2' | 'dnd_2024'
+  kind: text('kind').notNull().default('item'), // 'item' | 'spell'
+  name: text('name').notNull(),
+  category: text('category').notNull().default(''),
+  metaJson: text('meta_json').notNull().default('{}'),
+  summary: text('summary').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const usersRelations = relations(users, ({ many }) => ({
   ownedCampaigns: many(campaigns),
   memberships: many(campaignMembers),
+  libraryEntries: many(libraryEntries),
 }));
 
 export const campaignsRelations = relations(campaigns, ({ one, many }) => ({

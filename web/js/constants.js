@@ -439,3 +439,629 @@ const COMBAT_CONDITIONS = [
   { key: "Envenenado", tone: "danger", desc: "Sofre efeitos contínuos de toxina ou substância nociva." },
   { key: "Inconsciente", tone: "danger", desc: "Indefeso e incapaz de perceber o ambiente ou agir." }
 ];
+
+// =========================================================================
+// BIBLIOTECA: ITENS & RITUAIS DE ORDEM PARANORMAL II
+// =========================================================================
+const ORDEM_RITUAL_ELEMENTS = ["Sangue", "Morte", "Conhecimento", "Energia", "Medo"];
+
+const ORDEM_ITEMS = [
+  // Armas Corpo a Corpo
+  {
+    id: "ordem_faca_tatica",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Faca Tática / Punhal",
+    category: "Armas Corpo a Corpo",
+    meta: "Dano RA + 1 (Cortante/Perf.) · Leve · Arremesso Curto",
+    weight: "1 espaço",
+    summary: "Lâmina leve ocultável sob roupas. Pode ser usada com Luta ou arremessada em alcance curto com Pontaria, causando RA + 1 de dano."
+  },
+  {
+    id: "ordem_bastao",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Bastão / Pé de Cabra",
+    category: "Armas Corpo a Corpo",
+    meta: "Dano RA + 2 (Impacto) · 1 ou 2 mãos",
+    weight: "1 espaço",
+    summary: "Arma contundente versátil. Também concede +1 passo em testes de Atletismo para arrombar portas, tampas e caixotes."
+  },
+  {
+    id: "ordem_machete",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Machete / Facão",
+    category: "Armas Corpo a Corpo",
+    meta: "Dano RA + 2 (Cortante) · Uma mão",
+    weight: "1 espaço",
+    summary: "Lâmina pesada de campo útil tanto em combate próximo quanto para abrir caminho em vegetação densa."
+  },
+  {
+    id: "ordem_espada",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Espada / Katana",
+    category: "Armas Corpo a Corpo",
+    meta: "Dano RA + 3 (Cortante) · Versátil (+1 em 2 mãos)",
+    weight: "2 espaços",
+    summary: "Lâmina longa balanceada para golpes precisos. Em duas mãos aumenta o bônus de dano para RA + 4."
+  },
+  {
+    id: "ordem_machado_bombeiro",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Machado de Bombeiro",
+    category: "Armas Corpo a Corpo",
+    meta: "Dano RA + 4 (Cortante) · Duas mãos · Quebra objetos",
+    weight: "2 espaços",
+    summary: "Ferramenta pesada de resgate. Causa dano dobrado contra portas, barreiras de madeira e objetos estruturais."
+  },
+  {
+    id: "ordem_motosserra",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Motosserra",
+    category: "Armas Corpo a Corpo",
+    meta: "Dano RA + 6 (Cortante) · Duas mãos · Ruidosa",
+    weight: "3 espaços",
+    summary: "Arma brutal que dilacera alvos em críticos (soma RB extra). Emite ruído alto constante que denuncia a posição do usuário."
+  },
+
+  // Armas à Distância
+  {
+    id: "ordem_revolver_38",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Revólver Calibre .38",
+    category: "Armas à Distância",
+    meta: "Dano RA + 2 (Balístico) · Alcance Curto · 6 tiros",
+    weight: "1 espaço",
+    summary: "Arma de fogo confiável e discreta, difícil de travar. Ideal para defesa pessoal e investigações urbanas."
+  },
+  {
+    id: "ordem_pistola_9mm",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Pistola Semiautomática",
+    category: "Armas à Distância",
+    meta: "Dano RA + 3 (Balístico) · Alcance Curto · 15 tiros",
+    weight: "1 espaço",
+    summary: "Pistola tática padrão de agentes. Permite recarga rápida (1 ação livre com treino) e acoplamento de lanterna ou mira."
+  },
+  {
+    id: "ordem_espingarda_12",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Espingarda Calibre 12",
+    category: "Armas à Distância",
+    meta: "Dano RA + 5 (Balístico) · Alcance Curto · Duas mãos",
+    weight: "2 espaços",
+    summary: "Poder de parada devastador à queima-roupa. Em alcance curto empurra alvos médios em falhas de Vigor."
+  },
+  {
+    id: "ordem_submetralhadora",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Submetralhadora",
+    category: "Armas à Distância",
+    meta: "Dano RA + 3 (Balístico) · Rajada · Alcance Curto",
+    weight: "2 espaços",
+    summary: "Pode disparar rajada (-1 passo no teste para causar +1d6 de dano extra ou suprimir cobertura inimiga)."
+  },
+  {
+    id: "ordem_rifle_precisao",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Rifle de Caça / Precisão",
+    category: "Armas à Distância",
+    meta: "Dano RA + 5 (Balístico) · Alcance Longo · Duas mãos",
+    weight: "2 espaços",
+    summary: "Arma de longo alcance equipada com luneta. Ao usar a ação Mirar, reduz a penalidade de alcance longo e ignora cobertura leve."
+  },
+  {
+    id: "ordem_arco_composto",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Arco Composto / Besta Tática",
+    category: "Armas à Distância",
+    meta: "Dano RA + 3 (Perfurante) · Silenciosa · Alcance Médio",
+    weight: "2 espaços",
+    summary: "Disparo silencioso que não revela posição em cenas de furtividade. Flechas e virotes podem ser recuperados após o combate."
+  },
+
+  // Proteções
+  {
+    id: "ordem_jaqueta_pesada",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Jaqueta de Couro Reforçada",
+    category: "Proteções",
+    meta: "1 Ponto de Armadura (PA) · Leve · Sem penalidade",
+    weight: "1 espaço",
+    summary: "Vestimenta discreta que absorve cortes e impactos leves. Gastar 1 PA (ação livre) reduz um dano recebido em 1d10."
+  },
+  {
+    id: "ordem_colete_leve",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Colete Balístico Leve",
+    category: "Proteções",
+    meta: "2 Pontos de Armadura (PA) · Ocultável",
+    weight: "2 espaços",
+    summary: "Proteção padrão da Ordem usada sob casacos. Cada Ponto de Armadura gasto reduz um ataque sofrido em 1d10."
+  },
+  {
+    id: "ordem_colete_tatico",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Colete Tático Pesado",
+    category: "Proteções",
+    meta: "4 Pontos de Armadura (PA) · -1 passo em Furtividade/Acrobacia",
+    weight: "3 espaços",
+    summary: "Placa balística militar de alta resistência contra tiroteios intensos e garras de criaturas."
+  },
+  {
+    id: "ordem_escudo_balistico",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Escudo Balístico",
+    category: "Proteções",
+    meta: "2 PA extras · Cobertura Leve (DT +3 contra disparos)",
+    weight: "2 espaços",
+    summary: "Ocupa uma mão. Concede cobertura contra ataques à distância enquanto empunhado à frente do corpo."
+  },
+
+  // Equipamentos Gerais & Kits
+  {
+    id: "ordem_kit_medico",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Maleta de Primeiros Socorros",
+    category: "Equipamentos & Kits",
+    meta: "3 usos · Medicina sem penalidade",
+    weight: "1 espaço",
+    summary: "Contém ataduras, antissépticos, soro e analgésicos. Indispensável para estabilizar aliados Moribundos sem sofrer -2 passos em Medicina."
+  },
+  {
+    id: "ordem_kit_crime",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Kit de Arrombamento (Gazuas)",
+    category: "Equipamentos & Kits",
+    meta: "Crime +1 passo em fechaduras",
+    weight: "1 espaço",
+    summary: "Jogo completo de gazuas, tensores e chaves-mestras. Evita penalidade ao Destrancar trancas mecânicas e cofres."
+  },
+  {
+    id: "ordem_kit_investigacao",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Kit Forense / Lupa e Luminol",
+    category: "Equipamentos & Kits",
+    meta: "+1 passo em Inspecionar / Percepção (evidências)",
+    weight: "1 espaço",
+    summary: "Lanterna UV, pós reveladores, pinças e frascos de coleta para detectar vestígios ocultos e sangue lavado."
+  },
+  {
+    id: "ordem_lanterna_tatica",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Lanterna Tática Potente",
+    category: "Equipamentos & Kits",
+    meta: "Cone de luz 15 m · Ofuscamento breve",
+    weight: "1 espaço",
+    summary: "Ilumina áreas escuras em cone longo e pode dissipar escuridão mundana, permitindo enxergar perigos ocultos."
+  },
+  {
+    id: "ordem_radio",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Rádio Comunicador Criptografado",
+    category: "Equipamentos & Kits",
+    meta: "Alcance 2 km · Canal fechado",
+    weight: "0,5 espaço",
+    summary: "Mantém a equipe coordenada entre zonas distantes. Pode sofrer interferência na presença de entidades de Energia."
+  },
+  {
+    id: "ordem_componente_ritual",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Componentes Ritualísticos",
+    category: "Equipamentos & Kits",
+    meta: "Elemento específico · Foco de conjuração",
+    weight: "1 espaço",
+    summary: "Cinzas, fios de cobre, sangue seco, páginas antigas ou cristais usados para canalizar rituais sem penalidade de improviso."
+  },
+
+  // Objetos Paranormais & Amaldiçoados
+  {
+    id: "ordem_amuleto_sangue",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Medalhão Pulsante (Sangue)",
+    category: "Objetos Paranormais",
+    meta: "Sangue · +1 passo em Luta/Vigor · Custo: 2 PD",
+    weight: "0,5 espaço",
+    summary: "Um pingente quente que bate como um coração. Ao gastar 2 PD na Fase Geral, concede +1 passo em testes físicos na cena, mas desperta fúria."
+  },
+  {
+    id: "ordem_ampulheta_morte",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Ampulheta de Cinza Negra (Morte)",
+    category: "Objetos Paranormais",
+    meta: "Morte · 1×/cena reage fora de ordem · Custo: 3 PD",
+    weight: "1 espaço",
+    summary: "Areia preta escorre para cima. Gastando 3 PD, permite realizar uma ação defensiva extra mesmo após ter agido na rodada."
+  },
+  {
+    id: "ordem_monoculo_conhecimento",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Monóculo Dourado (Conhecimento)",
+    category: "Objetos Paranormais",
+    meta: "Conhecimento · Lê selos e mentiras · Custo: 2 PD",
+    weight: "0,5 espaço",
+    summary: "Sigilos brilhantes aparecem na lente. Ao gastar 2 PD, recebe +1 passo em Inspecionar e Intuição contra mentiras ou textos ocultistas."
+  },
+  {
+    id: "ordem_bateria_energia",
+    system: "ordem_v2",
+    kind: "item",
+    name: "Bateria Caótica (Energia)",
+    category: "Objetos Paranormais",
+    meta: "Energia · Sobrecarga elétrica · 2d6 dano em toque",
+    weight: "1 espaço",
+    summary: "Dispositivo instável com faíscas violetas. Pode recarregar aparelhos mortos ou ser descarregado em contato causando 2d6 de energia."
+  }
+];
+
+const ORDEM_RITUALS = [
+  // SANGUE
+  {
+    id: "ritual_odio_incontrolavel",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Ódio Incontrolável",
+    category: "Sangue",
+    element: "Sangue",
+    circle: 1,
+    cost: "2 PD",
+    exec: "1 Ação",
+    range: "Toque",
+    duration: "Cena",
+    summary: "O alvo entra em frenesi brutal: recebe +1 passo em Luta e +2 de dano corpo a corpo, mas não pode usar perícias de Mente ou defender-se passivamente."
+  },
+  {
+    id: "ritual_armadura_sangue",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Armadura de Sangue",
+    category: "Sangue",
+    element: "Sangue",
+    circle: 1,
+    cost: "2 PD",
+    exec: "1 Ação",
+    range: "Pessoal",
+    duration: "Cena",
+    summary: "O sangue do conjurador endurece em carapaça rubra, concedendo 2 Pontos de Armadura temporários (PA) e +1 passo em Intimidar."
+  },
+  {
+    id: "ritual_descarnar",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Descarnar",
+    category: "Sangue",
+    element: "Sangue",
+    circle: 2,
+    cost: "4 PD",
+    exec: "1 Ação",
+    range: "Toque",
+    duration: "Instantânea",
+    summary: "Cortes invisíveis rasgam a carne do alvo ao toque. Causa 3d8 de dano de Sangue e deixa o alvo Sangrando (1d6 por rodada)."
+  },
+  {
+    id: "ritual_hemofagia",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Hemofagia",
+    category: "Sangue",
+    element: "Sangue",
+    circle: 2,
+    cost: "4 PD",
+    exec: "1 Ação",
+    range: "Toque",
+    duration: "Instantânea",
+    summary: "Drena a vitalidade de uma criatura ferida: causa 3d6 de dano de Sangue e recupera PV igual à metade do dano causado."
+  },
+  {
+    id: "ritual_forma_monstruosa",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Forma Monstruosa",
+    category: "Sangue",
+    element: "Sangue",
+    circle: 3,
+    cost: "6 PD",
+    exec: "1 Ação",
+    range: "Pessoal",
+    duration: "Cena",
+    summary: "Transforma o corpo em uma aberração de ossos e músculos: +2 passos em Físico/Luta, +12 PV temporários e ataques naturais com RA + 5."
+  },
+
+  // MORTE
+  {
+    id: "ritual_cicatrizacao",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Cicatrização",
+    category: "Morte",
+    element: "Morte",
+    circle: 1,
+    cost: "2 PD",
+    exec: "1 Ação",
+    range: "Toque",
+    duration: "Instantânea",
+    summary: "Acelera o tempo biológico ao redor da ferida: recupera 2d6 + 2 PV imediatamente e estanca sangramento, mas deixa cicatrizes cinzentas permanentes."
+  },
+  {
+    id: "ritual_decadencia",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Decadência",
+    category: "Morte",
+    element: "Morte",
+    circle: 1,
+    cost: "2 PD",
+    exec: "1 Ação",
+    range: "Toque",
+    duration: "Instantânea",
+    summary: "Esporões de Lodo Preto consomem o alvo, causando 2d8 + 2 de dano de Morte e envelhecendo objetos tocados."
+  },
+  {
+    id: "ritual_espirais_perdicao",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Espirais da Perdição",
+    category: "Morte",
+    element: "Morte",
+    circle: 1,
+    cost: "2 PD",
+    exec: "1 Ação",
+    range: "Curto (9 m)",
+    duration: "Cena",
+    summary: "Espirais sombrias distorcem a percepção temporal do alvo, impondo -1 passo em todos os ataques e testes físicos até o fim da cena."
+  },
+  {
+    id: "ritual_velocidade_mortal",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Velocidade Mortal",
+    category: "Morte",
+    element: "Morte",
+    circle: 2,
+    cost: "4 PD",
+    exec: "1 Ação",
+    range: "Pessoal / Toque",
+    duration: "Cena",
+    summary: "Distorce o fluxo temporal do aliado: permite agir em uma fase adicional ou realizar um deslocamento/ação extra por rodada."
+  },
+  {
+    id: "ritual_poeira_podridao",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Poeira da Podridão",
+    category: "Morte",
+    element: "Morte",
+    circle: 3,
+    cost: "6 PD",
+    exec: "1 Ação",
+    range: "Médio (18 m)",
+    duration: "Sustentada",
+    summary: "Uma nuvem de cinzas de Morte corrói tudo na zona: criaturas dentro sofrem 3d8 de dano de Morte por rodada (Vigor DT 10 reduz à metade)."
+  },
+
+  // CONHECIMENTO
+  {
+    id: "ritual_compreensao",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Compreensão Paranormal",
+    category: "Conhecimento",
+    element: "Conhecimento",
+    circle: 1,
+    cost: "2 PD",
+    exec: "1 Ação",
+    range: "Toque / Pessoal",
+    duration: "Cena",
+    summary: "Sigilos dourados permitem decifrar qualquer idioma morto, cifra ocultista ou compreender intenções superficiais de criaturas falantes."
+  },
+  {
+    id: "ritual_perturbacao",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Perturbação",
+    category: "Conhecimento",
+    element: "Conhecimento",
+    circle: 1,
+    cost: "2 PD",
+    exec: "1 Ação",
+    range: "Curto (9 m)",
+    duration: "1 Rodada",
+    summary: "Sussurros da Outra Realidade dão uma ordem imperativa (Fuja, Largue, Caia, Pare). Se o alvo falhar em Disciplina DT 10, obedece."
+  },
+  {
+    id: "ritual_terceiro_olho",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Terceiro Olho",
+    category: "Conhecimento",
+    element: "Conhecimento",
+    circle: 1,
+    cost: "2 PD",
+    exec: "1 Ação",
+    range: "Pessoal",
+    duration: "Cena",
+    summary: "Seus olhos brilham em ouro: revela auras paranormais, objetos amaldiçoados e concede +1 passo em Bruxaria e Inspecionar na cena."
+  },
+  {
+    id: "ritual_inexistir",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Inexistir",
+    category: "Conhecimento",
+    element: "Conhecimento",
+    circle: 2,
+    cost: "4 PD",
+    exec: "1 Ação",
+    range: "Toque",
+    duration: "Instantânea",
+    summary: "Apaga parte da existência do alvo com luz dourada ofuscante, causando 4d6 de dano de Conhecimento (Disciplina DT 10 reduz metade)."
+  },
+  {
+    id: "ritual_alterar_memoria",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Alterar Memória",
+    category: "Conhecimento",
+    element: "Conhecimento",
+    circle: 3,
+    cost: "6 PD",
+    exec: "1 Ação",
+    range: "Toque",
+    duration: "Permanente",
+    summary: "Reescreve ou apaga até 1 hora de lembranças recentes de um alvo que falhe em Disciplina DT 12."
+  },
+
+  // ENERGIA
+  {
+    id: "ritual_chama_caos",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Chamas do Caos",
+    category: "Energia",
+    element: "Energia",
+    circle: 1,
+    cost: "2 PD",
+    exec: "1 Ação",
+    range: "Curto (9 m)",
+    duration: "Cena",
+    summary: "Conjura chamas violetas maleáveis que iluminam o ambiente, aquecem/derretem trancas ou podem ser arremessadas (2d6 de Energia)."
+  },
+  {
+    id: "ritual_eletrocussao",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Eletrocussão",
+    category: "Energia",
+    element: "Energia",
+    circle: 1,
+    cost: "2 PD",
+    exec: "1 Ação",
+    range: "Curto (9 m)",
+    duration: "Instantânea",
+    summary: "Um arco voltaico atinge o alvo causando 2d8 de dano de Energia e deixando equipamentos eletrônicos inoperantes por 1 rodada."
+  },
+  {
+    id: "ritual_tela_ruido",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Tela de Ruído",
+    category: "Energia",
+    element: "Energia",
+    circle: 2,
+    cost: "3 PD",
+    exec: "Reação",
+    range: "Pessoal",
+    duration: "Instantânea / Cena",
+    summary: "Cria um escudo de estática cintilante como reação que reduz um dano sofrido em 2d10 ou concede 15 PV temporários contra energia."
+  },
+  {
+    id: "ritual_salto_fantasma",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Salto Fantasma",
+    category: "Energia",
+    element: "Energia",
+    circle: 2,
+    cost: "4 PD",
+    exec: "1 Ação",
+    range: "Médio (18 m)",
+    duration: "Instantânea",
+    summary: "Seu corpo se desfaz em estática e reaparece instantaneamente em outro ponto visível da cena, atravessando grades e barreiras."
+  },
+  {
+    id: "ritual_tempestade_caotica",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Tempestade Caótica",
+    category: "Energia",
+    element: "Energia",
+    circle: 3,
+    cost: "6 PD",
+    exec: "1 Ação",
+    range: "Médio (18 m)",
+    duration: "Instantânea",
+    summary: "Raios, vento e estilhaços de luz atingem toda uma zona, causando 4d8 de dano de Energia e arremessando objetos soltos."
+  },
+
+  // MEDO
+  {
+    id: "ritual_cineraria",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Cinerária",
+    category: "Medo",
+    element: "Medo",
+    circle: 1,
+    cost: "3 PD",
+    exec: "1 Ação",
+    range: "Curto (9 m)",
+    duration: "Cena",
+    summary: "Invoca uma névoa espessa da Membrana: rituais conjurados dentro dela ganham +2 de dano/cura, mas aumentam o risco de Pavor."
+  },
+  {
+    id: "ritual_rejeitar_nevoa",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Rejeitar Névoa",
+    category: "Medo",
+    element: "Medo",
+    circle: 2,
+    cost: "4 PD",
+    exec: "1 Ação",
+    range: "Curto (9 m)",
+    duration: "Cena",
+    summary: "Fortalece a Realidade ao redor, impondo -1 passo em rituais inimigos e reduzindo em 1 o efeito da Membrana na área."
+  },
+  {
+    id: "ritual_dissipar_ritual",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Dissipar Ritual",
+    category: "Medo",
+    element: "Medo",
+    circle: 2,
+    cost: "4 PD",
+    exec: "1 Ação",
+    range: "Curto (9 m)",
+    duration: "Instantânea",
+    summary: "Testa Bruxaria contra a DT de um ritual ativo ou maldição temporária para romper imediatamente sua conexão com o Outro Lado."
+  },
+  {
+    id: "ritual_lamina_medo",
+    system: "ordem_v2",
+    kind: "spell",
+    name: "Lâmina do Medo",
+    category: "Medo",
+    element: "Medo",
+    circle: 4,
+    cost: "8 PD",
+    exec: "1 Ação",
+    range: "Toque",
+    duration: "Instantânea",
+    summary: "Uma lâmina de pura escuridão rasga o impossível (6d10 de dano de Medo direto; reduz criaturas mundanas ou vulneráveis a 0 PV em falha crítica)."
+  }
+];
+

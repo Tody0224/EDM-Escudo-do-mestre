@@ -35,6 +35,8 @@ import {
   normalizeId,
   normalizeImageData,
   normalizeImagePosition,
+  normalizeLibraryEntryInput,
+  normalizeLibraryMetaJson,
   normalizeNpcSheetJson,
   normalizeOptionalId,
   normalizeSceneBranchTargets,
@@ -1337,5 +1339,34 @@ test('isolated /jogo routes, /api/game/scene/:id, and /api/campaigns/:id/pings w
     server.close();
   }
 });
+
+test('normalizeLibraryEntryInput validates system, kind, metadata and rejects missing name', () => {
+  assert.throws(
+    () => normalizeLibraryEntryInput({ system: 'dnd_2024', kind: 'spell', name: '   ' }),
+    (err: unknown) => err instanceof HttpError && err.status === 400,
+  );
+
+  const normalized = normalizeLibraryEntryInput({
+    system: 'dnd_2024',
+    kind: 'spell',
+    name: 'Raio Solar',
+    category: 'Evocação',
+    meta_json: JSON.stringify({ level: 6, school: 'Evocação', time: '1 ação', range: '18 m', duration: '1 min', conc: true }),
+    summary: 'Um feixe de luz radiante que causa dano e cegueira.',
+  });
+
+  assert.equal(normalized.system, 'dnd_2024');
+  assert.equal(normalized.kind, 'spell');
+  assert.equal(normalized.name, 'Raio Solar');
+  assert.equal(normalized.category, 'Evocação');
+  const parsedMeta = JSON.parse(normalized.metaJson);
+  assert.equal(parsedMeta.level, 6);
+  assert.equal(parsedMeta.conc, true);
+
+  const clampedCircle = JSON.parse(normalizeLibraryMetaJson({ circle: 9, element: 'Sangue' }));
+  assert.equal(clampedCircle.circle, 4);
+  assert.equal(clampedCircle.element, 'Sangue');
+});
+
 
 

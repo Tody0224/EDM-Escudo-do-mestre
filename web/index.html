@@ -297,6 +297,7 @@
       <div class="topbar-actions" role="navigation" aria-label="Seções principais">
         <button id="navCampaignsBtn" class="icon-btn primary" onclick="setMainView('campaigns')">Campanhas</button>
         <button id="navCharactersBtn" class="icon-btn" onclick="setMainView('characters')">Personagens</button>
+        <button id="navLibraryBtn" class="icon-btn" onclick="setMainView('library')">Biblioteca</button>
         <button id="navRulesBtn" class="icon-btn" onclick="setMainView('rules')">Regras</button>
       </div>
       <div class="topbar-utility">
@@ -330,6 +331,7 @@
   </main>
 
   <div id="inviteJoinModal" class="hub-modal-overlay hidden" aria-hidden="true" onclick="if (event.target === this) closeInviteJoinModal()"></div>
+  <div id="libraryModalOverlay" class="hub-modal-overlay hidden" aria-hidden="true" onclick="if (event.target === this) closeLibraryModal()"></div>
 
   <!-- =======================================================================
        PAINEL DIREITO: CENTRAL DE DADOS
@@ -362,6 +364,7 @@
   <script src="js/npcs_catalog.js"></script>
   <script src="js/combat.js"></script>
   <script src="js/campaign_notes.js"></script>
+  <script src="js/library.js"></script>
   <script src="js/rules_reference.js"></script>
   <script src="js/board_dice3d.js"></script>
   <script src="js/dice.js"></script>

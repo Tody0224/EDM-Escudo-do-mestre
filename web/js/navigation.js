@@ -191,6 +191,8 @@ function renderAll() {
     renderNpcsCatalogWorkspace();
   } else if (state.viewMode === "board") {
     renderBoardWorkspace();
+  } else if (state.viewMode === "library") {
+    if (typeof renderLibraryWorkspace === "function") renderLibraryWorkspace();
   } else if (state.viewMode === "rules") {
     renderRulesReferenceWorkspace();
   } else if (state.viewMode === "mechanics") {
@@ -213,6 +215,9 @@ function updateTopNavButtons() {
   }
   if ($("navCharactersBtn")) {
     $("navCharactersBtn").classList.toggle("primary", state.viewMode === "characters");
+  }
+  if ($("navLibraryBtn")) {
+    $("navLibraryBtn").classList.toggle("primary", state.viewMode === "library");
   }
   if ($("navRulesBtn")) {
     $("navRulesBtn").classList.toggle("primary", state.viewMode === "rules");
@@ -258,6 +263,12 @@ function updateTopBreadcrumb() {
   }
   if (state.viewMode === "characters") {
     el.textContent = "Meus Personagens";
+    return;
+  }
+  if (state.viewMode === "library") {
+    const activeLibSys = state.librarySystem || getActiveCampaignSystem();
+    const sysLabel = typeof getCampaignSystemLabel === "function" ? getCampaignSystemLabel(activeLibSys) : "Ordem Paranormal II";
+    el.textContent = `Biblioteca · ${sysLabel}`;
     return;
   }
   if (state.viewMode === "rules") {

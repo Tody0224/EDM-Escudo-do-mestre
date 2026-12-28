@@ -6093,5 +6093,66 @@ body.jogo-hud-hidden .jogo-sheet-drawer,
   }
 }
 
+.jogo-sheet-subblock {
+  display: grid;
+  gap: 6px;
+}
+
+.jogo-sheet-comp-list {
+  display: grid;
+  gap: 5px;
+}
+
+.jogo-sheet-comp-item {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  overflow: hidden;
+}
+
+.jogo-sheet-comp-item summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.jogo-sheet-comp-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.jogo-sheet-comp-item summary small {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  color: #38bdf8;
+  flex: none;
+}
+
+.jogo-sheet-comp-body {
+  padding: 0 9px 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+.jogo-sheet-comp-meta {
+  margin-top: 6px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.jogo-sheet-comp-body p {
+  margin: 4px 0 0;
+}
+
+
 
 

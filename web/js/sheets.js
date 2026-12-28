@@ -1063,9 +1063,10 @@ function cancelSheetWizard() {
 }
 
 async function finalizeSheetWizard() {
-  if (!state.activeCampaignId) return;
   const draft = ensureSheetWizardDraft();
-  const count = getCampaignAgents().length;
+  const isPersonal = Boolean(draft.isPersonal || state.sheetContextMode === "personal");
+  if (!isPersonal && !state.activeCampaignId) return;
+  const count = isPersonal ? (typeof getPersonalAgents === "function" ? getPersonalAgents().length : 0) : getCampaignAgents().length;
   let finalData;
   let finalName = draft.name.trim();
 
@@ -1080,13 +1081,34 @@ async function finalizeSheetWizard() {
     const spellIds = [...(draft.cantripPicks || []), ...(draft.spellPicks || [])];
     const pickedSpells = spellIds.map((id) => {
       const s = cat.spells.find((x) => x.id === id);
-      return s ? { name: s.name, level: s.level, school: s.school, summary: s.summary } : null;
+      return s
+        ? {
+            id: s.id,
+            name: s.name,
+            level: s.level,
+            school: s.school,
+            time: s.time || "",
+            range: s.range || "",
+            duration: s.duration || "",
+            conc: Boolean(s.conc),
+            ritual: Boolean(s.ritual),
+            classes: Array.isArray(s.classes) ? [...s.classes] : [],
+            summary: s.summary || ""
+          }
+        : null;
     }).filter(Boolean);
     const equipLines = String(draft.equipmentText || "")
       .split(/[\n,;]+/)
       .map((s) => s.trim())
       .filter(Boolean);
-    finalData = {
+    const dndCatalogItems = typeof DND_ITEMS !== "undefined" ? DND_ITEMS : [];
+    const richItems = equipLines.map((line) => {
+      const matched = dndCatalogItems.find((it) => normalizeLibraryTextToken(it.name) === normalizeLibraryTextToken(line));
+      return matched
+        ? normalizeSheetItemEntry({ ...matched, qty: 1 })
+        : normalizeSheetItemEntry(line);
+    }).filter(Boolean);
+    finalData = syncLegacyInventoryFields({
       ...draft.data,
       system: "dnd_2024",
       hpMax: String(derived.suggestedMaxHp),
@@ -1095,8 +1117,9 @@ async function finalizeSheetWizard() {
       speed: sp?.speed || "9 m",
       features: cls ? [...cls.features] : [],
       spells: pickedSpells,
+      equipmentItems: richItems,
       equipment: equipLines
-    };
+    }, "dnd_2024");
   } else {
     const derived = computeOrdemSheetDerived(draft.data);
     if (!finalName) finalName = `Agente ${count + 1}`;
@@ -1107,11 +1130,12 @@ async function finalizeSheetWizard() {
       pvMax: String(derived.suggestedPvMax),
       pvAtual: String(derived.suggestedPvMax),
       pdMax: String(derived.suggestedPdMax),
-      pdAtual: String(derived.suggestedPdMax)
+      pdAtual: String(derived.suggestedPdMax),
+      inventoryItems: Array.isArray(draft.data.inventoryItems) ? draft.data.inventoryItems : [],
+      rituals: Array.isArray(draft.data.rituals) ? draft.data.rituals : []
     };
   }
 
-  const isPersonal = Boolean(draft.isPersonal || state.sheetContextMode === "personal");
   const res = await api("/api/agents", "POST", {
     campaign_id: isPersonal ? null : state.activeCampaignId,
     name: finalName,
@@ -1384,8 +1408,14 @@ function renderDndOnlineEditorBody(agent, d, canEdit) {
         <div class="editor-section">
           <div class="editor-section-head">
             <h3>Equipamento e Moedas</h3>
+            ${canEdit ? `
+              <div class="editor-section-actions">
+                <button type="button" class="primary" onclick="openSheetLibraryPickerModal(${agent.id}, 'item')">+ Da Biblioteca</button>
+                <button type="button" class="icon-btn" onclick="addCustomSheetItem(${agent.id}, 'dnd_2024')">+ Item manual</button>
+              </div>
+            ` : ""}
           </div>
-          <textarea rows="5" ${dis} placeholder="Um item por linha" onblur="saveAgentDndLines(${agent.id}, 'equipment', this.value)">${esc((d.equipment || []).join("\n"))}</textarea>
+          ${renderRichSheetItemsList(agent.id, "dnd_2024", getSheetEquipmentItems(d, "dnd_2024"), canEdit)}
           <div class="editor-coins-row tabular">
             ${["pc", "pp", "po", "pl"].map((c) => `
               <label>
@@ -1397,7 +1427,15 @@ function renderDndOnlineEditorBody(agent, d, canEdit) {
         </div>
 
         <div class="editor-section">
-          <div class="editor-section-head"><h3>Características e Magias</h3></div>
+          <div class="editor-section-head">
+            <h3>Características e Magias</h3>
+            ${canEdit ? `
+              <div class="editor-section-actions">
+                <button type="button" class="primary" onclick="openSheetLibraryPickerModal(${agent.id}, 'spell')">+ Da Biblioteca</button>
+                <button type="button" class="icon-btn" onclick="addCustomSheetSpell(${agent.id}, 'dnd_2024')">+ Magia manual</button>
+              </div>
+            ` : ""}
+          </div>
           <div class="wizard-field">
             <label>Características de classe / raça (uma por linha)</label>
             <textarea rows="3" ${dis} onblur="saveAgentDndLines(${agent.id}, 'features', this.value)">${esc((d.features || []).join("\n"))}</textarea>
@@ -1410,8 +1448,8 @@ function renderDndOnlineEditorBody(agent, d, canEdit) {
             </div>
           ` : ""}
           <div class="wizard-field" style="margin-top:8px;">
-            <label>Magias conhecidas / preparadas (${(d.spells || []).length})</label>
-            <textarea rows="3" ${dis} placeholder="Uma por linha (ex: Bola de Fogo)" onblur="saveAgentDndSpellsText(${agent.id}, this.value)">${esc((d.spells || []).map((s) => s.name).join("\n"))}</textarea>
+            <label>Magias conhecidas / preparadas (${getSheetRitualsOrSpells(d, "dnd_2024").length})</label>
+            ${renderRichSheetSpellsList(agent.id, "dnd_2024", getSheetRitualsOrSpells(d, "dnd_2024"), canEdit)}
           </div>
         </div>
       </div>
@@ -1525,8 +1563,29 @@ function renderOrdemOnlineEditorBody(agent, d, canEdit) {
         </div>
 
         <div class="editor-section">
-          <div class="editor-section-head"><h3>Inventário &amp; Equipamento</h3></div>
-          <textarea rows="6" ${dis} placeholder="Um item por linha" onblur="saveAgentOrdemInventory(${agent.id}, this.value)">${esc((d.inventoryLines || []).filter(Boolean).join("\n"))}</textarea>
+          <div class="editor-section-head">
+            <h3>Inventário &amp; Equipamento (${getSheetEquipmentItems(d, "ordem_v2").length})</h3>
+            ${canEdit ? `
+              <div class="editor-section-actions">
+                <button type="button" class="primary" onclick="openSheetLibraryPickerModal(${agent.id}, 'item')">+ Da Biblioteca</button>
+                <button type="button" class="icon-btn" onclick="addCustomSheetItem(${agent.id}, 'ordem_v2')">+ Item manual</button>
+              </div>
+            ` : ""}
+          </div>
+          ${renderRichSheetItemsList(agent.id, "ordem_v2", getSheetEquipmentItems(d, "ordem_v2"), canEdit)}
+        </div>
+
+        <div class="editor-section">
+          <div class="editor-section-head">
+            <h3>Rituais &amp; Magias (${getSheetRitualsOrSpells(d, "ordem_v2").length})</h3>
+            ${canEdit ? `
+              <div class="editor-section-actions">
+                <button type="button" class="primary" onclick="openSheetLibraryPickerModal(${agent.id}, 'spell')">+ Da Biblioteca</button>
+                <button type="button" class="icon-btn" onclick="addCustomSheetSpell(${agent.id}, 'ordem_v2')">+ Ritual manual</button>
+              </div>
+            ` : ""}
+          </div>
+          ${renderRichSheetSpellsList(agent.id, "ordem_v2", getSheetRitualsOrSpells(d, "ordem_v2"), canEdit)}
         </div>
       </div>
     </section>
@@ -1776,3 +1835,317 @@ async function removeSheetPortrait(event, agentId) {
   await api(`/api/agents/${agentId}`, "PUT", { portrait_data: "" });
   renderSheetsWorkspace();
 }
+
+// =========================================================================
+// 5. ITENS, EQUIPAMENTOS, MAGIAS E RITUAIS COM DESCRIÇÃO NAS FICHAS
+// =========================================================================
+function renderRichSheetItemsList(agentId, system, items, canEdit) {
+  if (!items.length) {
+    return `<div class="sheet-rich-empty">Nenhum item registrado ainda. Use <strong>+ Da Biblioteca</strong> ou <strong>+ Item manual</strong>.</div>`;
+  }
+  const sys = normalizeLibrarySystemClient(system);
+  const weightPlaceholder = sys === "ordem_v2" ? "Espaços (ex: 1 esp.)" : "Peso (ex: 1,5 kg)";
+  const costPlaceholder = sys === "ordem_v2" ? "Categoria (ex: Cat. I)" : "Preço (ex: 15 po)";
+
+  return `
+    <div class="sheet-rich-list">
+      ${items.map((item, idx) => {
+        const editKey = `item_${agentId}_${idx}`;
+        const isEditing = canEdit && state.sheetInlineEditKey === editKey;
+        const specs = [
+          item.category && item.category !== "Equipamento" ? item.category : "",
+          item.meta || "",
+          item.cost ? `Custo: ${item.cost}` : "",
+          item.weight ? `${sys === "ordem_v2" ? "Esp." : "Peso"}: ${item.weight}` : ""
+        ].filter(Boolean).join(" · ");
+
+        if (isEditing) {
+          return `
+            <div class="sheet-rich-card is-editing">
+              <div class="sheet-rich-edit-grid">
+                <input type="text" value="${esc(item.name)}" placeholder="Nome do item" onchange="saveSheetRichItemField(${agentId}, '${sys}', ${idx}, 'name', this.value)" />
+                <input type="text" value="${esc(item.category)}" placeholder="Categoria" onchange="saveSheetRichItemField(${agentId}, '${sys}', ${idx}, 'category', this.value)" />
+                <input type="text" value="${esc(item.meta)}" placeholder="Dano, bônus ou stats" onchange="saveSheetRichItemField(${agentId}, '${sys}', ${idx}, 'meta', this.value)" />
+                <div class="sheet-rich-edit-pair">
+                  <input type="text" value="${esc(item.cost)}" placeholder="${costPlaceholder}" onchange="saveSheetRichItemField(${agentId}, '${sys}', ${idx}, 'cost', this.value)" />
+                  <input type="text" value="${esc(item.weight)}" placeholder="${weightPlaceholder}" onchange="saveSheetRichItemField(${agentId}, '${sys}', ${idx}, 'weight', this.value)" />
+                </div>
+                <textarea rows="3" placeholder="Descrição, efeitos, propriedades..." onchange="saveSheetRichItemField(${agentId}, '${sys}', ${idx}, 'summary', this.value)">${esc(item.summary || "")}</textarea>
+              </div>
+              <div class="sheet-rich-edit-foot">
+                <button type="button" class="primary" onclick="toggleSheetRichEdit(null)">Concluir</button>
+                <button type="button" class="icon-btn danger" onclick="removeSheetRichItem(${agentId}, '${sys}', ${idx})">Excluir</button>
+              </div>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="sheet-rich-card">
+            <div class="sheet-rich-head">
+              <div class="sheet-rich-title-col">
+                <strong>${esc(item.name)}${item.qty > 1 ? ` <span class="mono sheet-rich-qty">(${item.qty}x)</span>` : ""}</strong>
+                ${specs ? `<span class="sheet-rich-specs mono">${esc(specs)}</span>` : ""}
+              </div>
+              ${canEdit ? `
+                <div class="sheet-rich-controls">
+                  <div class="sheet-qty-stepper" aria-label="Quantidade">
+                    <button type="button" class="icon-btn" onclick="adjustSheetRichItemQty(${agentId}, '${sys}', ${idx}, -1)" title="Diminuir quantidade">−</button>
+                    <span class="mono">${item.qty || 1}</span>
+                    <button type="button" class="icon-btn" onclick="adjustSheetRichItemQty(${agentId}, '${sys}', ${idx}, 1)" title="Aumentar quantidade">+</button>
+                  </div>
+                  <button type="button" class="icon-btn" onclick="toggleSheetRichEdit('${editKey}')">Editar</button>
+                  <button type="button" class="icon-btn danger" onclick="removeSheetRichItem(${agentId}, '${sys}', ${idx})" aria-label="Remover item">×</button>
+                </div>
+              ` : ""}
+            </div>
+            ${item.summary
+              ? `<p class="sheet-rich-summary">${esc(item.summary)}</p>`
+              : `<p class="sheet-rich-summary is-empty">Sem descrição detalhada.</p>`}
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+function renderRichSheetSpellsList(agentId, system, spells, canEdit) {
+  const sys = normalizeLibrarySystemClient(system);
+  const noun = sys === "ordem_v2" ? "ritual" : "magia";
+  if (!spells.length) {
+    return `<div class="sheet-rich-empty">Nenhum ${noun} registrado ainda. Use <strong>+ Da Biblioteca</strong> ou <strong>+ ${sys === "ordem_v2" ? "Ritual" : "Magia"} manual</strong>.</div>`;
+  }
+
+  return `
+    <div class="sheet-rich-list">
+      ${spells.map((sp, idx) => {
+        const editKey = `spell_${agentId}_${idx}`;
+        const isEditing = canEdit && state.sheetInlineEditKey === editKey;
+
+        if (isEditing) {
+          if (sys === "ordem_v2") {
+            return `
+              <div class="sheet-rich-card is-editing">
+                <div class="sheet-rich-edit-grid">
+                  <input type="text" value="${esc(sp.name)}" placeholder="Nome do ritual" onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'name', this.value)" />
+                  <div class="sheet-rich-edit-pair">
+                    <select onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'element', this.value)">
+                      ${(typeof ORDEM_RITUAL_ELEMENTS !== "undefined" ? ORDEM_RITUAL_ELEMENTS : ["Sangue", "Morte", "Conhecimento", "Energia", "Medo"]).map((el) => `
+                        <option value="${esc(el)}" ${sp.element === el ? "selected" : ""}>${esc(el)}</option>
+                      `).join("")}
+                    </select>
+                    <select onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'circle', Number(this.value))">
+                      ${[1, 2, 3, 4].map((c) => `<option value="${c}" ${Number(sp.circle) === c ? "selected" : ""}>${c}º Círculo</option>`).join("")}
+                    </select>
+                  </div>
+                  <div class="sheet-rich-edit-pair">
+                    <input type="text" value="${esc(sp.cost || "")}" placeholder="Custo (ex: 2 PD)" onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'cost', this.value)" />
+                    <input type="text" value="${esc(sp.exec || "")}" placeholder="Execução (ex: 1 Ação)" onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'exec', this.value)" />
+                  </div>
+                  <div class="sheet-rich-edit-pair">
+                    <input type="text" value="${esc(sp.range || "")}" placeholder="Alcance (ex: Curto)" onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'range', this.value)" />
+                    <input type="text" value="${esc(sp.duration || "")}" placeholder="Duração (ex: Cena)" onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'duration', this.value)" />
+                  </div>
+                  <textarea rows="3" placeholder="Descrição e efeito do ritual..." onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'summary', this.value)">${esc(sp.summary || "")}</textarea>
+                </div>
+                <div class="sheet-rich-edit-foot">
+                  <button type="button" class="primary" onclick="toggleSheetRichEdit(null)">Concluir</button>
+                  <button type="button" class="icon-btn danger" onclick="removeSheetRichSpell(${agentId}, '${sys}', ${idx})">Excluir</button>
+                </div>
+              </div>
+            `;
+          }
+
+          return `
+            <div class="sheet-rich-card is-editing">
+              <div class="sheet-rich-edit-grid">
+                <input type="text" value="${esc(sp.name)}" placeholder="Nome da magia" onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'name', this.value)" />
+                <div class="sheet-rich-edit-pair">
+                  <select onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'level', Number(this.value))">
+                    ${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((l) => `<option value="${l}" ${Number(sp.level) === l ? "selected" : ""}>${l === 0 ? "Truque" : `${l}º nível`}</option>`).join("")}
+                  </select>
+                  <input type="text" value="${esc(sp.school || "")}" placeholder="Escola (ex: Evocação)" onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'school', this.value)" />
+                </div>
+                <div class="sheet-rich-edit-pair">
+                  <input type="text" value="${esc(sp.time || "")}" placeholder="Conjuração (ex: 1 ação)" onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'time', this.value)" />
+                  <input type="text" value="${esc(sp.range || "")}" placeholder="Alcance (ex: 18 m)" onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'range', this.value)" />
+                </div>
+                <input type="text" value="${esc(sp.duration || "")}" placeholder="Duração (ex: Instantânea)" onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'duration', this.value)" />
+                <textarea rows="3" placeholder="Descrição completa, dano, teste de resistência..." onchange="saveSheetRichSpellField(${agentId}, '${sys}', ${idx}, 'summary', this.value)">${esc(sp.summary || "")}</textarea>
+              </div>
+              <div class="sheet-rich-edit-foot">
+                <button type="button" class="primary" onclick="toggleSheetRichEdit(null)">Concluir</button>
+                <button type="button" class="icon-btn danger" onclick="removeSheetRichSpell(${agentId}, '${sys}', ${idx})">Excluir</button>
+              </div>
+            </div>
+          `;
+        }
+
+        const badge = sys === "ordem_v2"
+          ? `${sp.circle || 1}º Círculo · ${sp.element || "Medo"}`
+          : `${Number(sp.level) === 0 ? "Truque" : `${sp.level || 1}º nível`}${sp.school ? ` · ${sp.school}` : ""}`;
+        const specs = sys === "ordem_v2"
+          ? [sp.cost ? `Custo: ${sp.cost}` : "", sp.exec ? `Exec.: ${sp.exec}` : "", sp.range ? `Alcance: ${sp.range}` : "", sp.duration ? `Duração: ${sp.duration}` : ""].filter(Boolean).join(" · ")
+          : [sp.time ? `Conj.: ${sp.time}` : "", sp.range ? `Alcance: ${sp.range}` : "", sp.duration ? `Duração: ${sp.duration}` : "", sp.conc ? "Conc." : "", sp.ritual ? "Ritual" : ""].filter(Boolean).join(" · ");
+
+        return `
+          <div class="sheet-rich-card">
+            <div class="sheet-rich-head">
+              <div class="sheet-rich-title-col">
+                <strong>${esc(sp.name)} <span class="mono sheet-rich-badge">${esc(badge)}</span></strong>
+                ${specs ? `<span class="sheet-rich-specs mono">${esc(specs)}</span>` : ""}
+              </div>
+              ${canEdit ? `
+                <div class="sheet-rich-controls">
+                  <button type="button" class="icon-btn" onclick="toggleSheetRichEdit('${editKey}')">Editar</button>
+                  <button type="button" class="icon-btn danger" onclick="removeSheetRichSpell(${agentId}, '${sys}', ${idx})" aria-label="Remover">×</button>
+                </div>
+              ` : ""}
+            </div>
+            ${sp.summary
+              ? `<p class="sheet-rich-summary">${esc(sp.summary)}</p>`
+              : `<p class="sheet-rich-summary is-empty">Sem descrição detalhada.</p>`}
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+function toggleSheetRichEdit(editKey) {
+  state.sheetInlineEditKey = state.sheetInlineEditKey === editKey ? null : editKey;
+  renderSheetsWorkspace();
+}
+
+async function persistSheetRichItems(agentId, sys, items, rerender = true) {
+  const ag = state.agents.find((a) => a.id === Number(agentId));
+  if (!ag) return;
+  const parsed = parseAgentData(ag.data_json);
+  const key = sys === "dnd_2024" ? "equipmentItems" : "inventoryItems";
+  parsed[key] = items;
+  const synced = syncLegacyInventoryFields(parsed, sys);
+  ag.data_json = JSON.stringify(synced);
+  await api(`/api/agents/${ag.id}`, "PUT", { data_json: synced });
+  if (rerender) renderSheetsWorkspace();
+}
+
+async function adjustSheetRichItemQty(agentId, sys, idx, delta) {
+  const ag = state.agents.find((a) => a.id === Number(agentId));
+  if (!ag) return;
+  const parsed = parseAgentData(ag.data_json);
+  const list = getSheetEquipmentItems(parsed, sys);
+  if (!list[idx]) return;
+  list[idx].qty = Math.max(1, Math.min(999, (list[idx].qty || 1) + Number(delta || 0)));
+  await persistSheetRichItems(agentId, sys, list, true);
+}
+
+async function saveSheetRichItemField(agentId, sys, idx, field, value) {
+  const ag = state.agents.find((a) => a.id === Number(agentId));
+  if (!ag) return;
+  const parsed = parseAgentData(ag.data_json);
+  const list = getSheetEquipmentItems(parsed, sys);
+  if (!list[idx]) return;
+  const cleanVal = String(value || "").trim();
+  if (field === "name" && !cleanVal) return;
+  list[idx][field] = cleanVal;
+  await persistSheetRichItems(agentId, sys, list, false);
+}
+
+async function addCustomSheetItem(agentId, sys) {
+  const ag = state.agents.find((a) => a.id === Number(agentId));
+  if (!ag) return;
+  const parsed = parseAgentData(ag.data_json);
+  const list = getSheetEquipmentItems(parsed, sys);
+  list.push(normalizeSheetItemEntry({
+    name: `Novo item ${list.length + 1}`,
+    category: "Equipamento",
+    meta: "",
+    cost: "",
+    weight: "",
+    qty: 1,
+    summary: ""
+  }));
+  state.sheetInlineEditKey = `item_${agentId}_${list.length - 1}`;
+  await persistSheetRichItems(agentId, sys, list, true);
+}
+
+async function removeSheetRichItem(agentId, sys, idx) {
+  const ag = state.agents.find((a) => a.id === Number(agentId));
+  if (!ag) return;
+  const parsed = parseAgentData(ag.data_json);
+  const list = getSheetEquipmentItems(parsed, sys);
+  list.splice(idx, 1);
+  if (state.sheetInlineEditKey === `item_${agentId}_${idx}`) {
+    state.sheetInlineEditKey = null;
+  }
+  await persistSheetRichItems(agentId, sys, list, true);
+}
+
+async function persistSheetRichSpells(agentId, sys, list, rerender = true) {
+  const ag = state.agents.find((a) => a.id === Number(agentId));
+  if (!ag) return;
+  const parsed = parseAgentData(ag.data_json);
+  const key = sys === "dnd_2024" ? "spells" : "rituals";
+  parsed[key] = list;
+  ag.data_json = JSON.stringify(parsed);
+  await api(`/api/agents/${ag.id}`, "PUT", { data_json: parsed });
+  if (rerender) renderSheetsWorkspace();
+}
+
+async function saveSheetRichSpellField(agentId, sys, idx, field, value) {
+  const ag = state.agents.find((a) => a.id === Number(agentId));
+  if (!ag) return;
+  const parsed = parseAgentData(ag.data_json);
+  const list = getSheetRitualsOrSpells(parsed, sys);
+  if (!list[idx]) return;
+  if (field === "name" && !String(value || "").trim()) return;
+  if (field === "circle" || field === "level") {
+    list[idx][field] = Number(value) || 0;
+  } else {
+    list[idx][field] = String(value || "").trim();
+  }
+  await persistSheetRichSpells(agentId, sys, list, false);
+}
+
+async function addCustomSheetSpell(agentId, sys) {
+  const ag = state.agents.find((a) => a.id === Number(agentId));
+  if (!ag) return;
+  const parsed = parseAgentData(ag.data_json);
+  const list = getSheetRitualsOrSpells(parsed, sys);
+  const newEntry = sys === "ordem_v2"
+    ? normalizeSheetSpellEntry({
+        name: `Novo ritual ${list.length + 1}`,
+        element: "Medo",
+        circle: 1,
+        cost: "2 PD",
+        exec: "1 Ação",
+        range: "Curto",
+        duration: "Cena",
+        summary: ""
+      }, "ordem_v2")
+    : normalizeSheetSpellEntry({
+        name: `Nova magia ${list.length + 1}`,
+        level: 1,
+        school: "Evocação",
+        time: "1 ação",
+        range: "18 m",
+        duration: "Instantânea",
+        summary: ""
+      }, "dnd_2024");
+  list.push(newEntry);
+  state.sheetInlineEditKey = `spell_${agentId}_${list.length - 1}`;
+  await persistSheetRichSpells(agentId, sys, list, true);
+}
+
+async function removeSheetRichSpell(agentId, sys, idx) {
+  const ag = state.agents.find((a) => a.id === Number(agentId));
+  if (!ag) return;
+  const parsed = parseAgentData(ag.data_json);
+  const list = getSheetRitualsOrSpells(parsed, sys);
+  list.splice(idx, 1);
+  if (state.sheetInlineEditKey === `spell_${agentId}_${idx}`) {
+    state.sheetInlineEditKey = null;
+  }
+  await persistSheetRichSpells(agentId, sys, list, true);
+}
+

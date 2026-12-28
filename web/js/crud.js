@@ -1355,6 +1355,10 @@ function resetClientDataOnSignOut() {
   state.board_props = [];
   state.campaign_note_items = [];
   state.campaign_combats = [];
+  state.library_entries = [];
+  state.libraryPickerModal = null;
+  state.libraryAssignModal = null;
+  state.libraryCreateModal = null;
   state.activeCombatIdByCampaign = {};
   state.npcCatalogEditorMode = null;
   state.npcCatalogSelectedId = null;

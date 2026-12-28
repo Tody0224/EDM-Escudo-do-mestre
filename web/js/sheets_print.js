@@ -134,9 +134,19 @@ function renderA4FrontDnd(agent, d) {
         <div class="a4-box">
           <div class="a4-box-title">EQUIPAMENTO &amp; MOEDAS</div>
           <div class="a4-text-block">
-            ${(d.equipment || []).length
-              ? `<p>${esc((d.equipment || []).join(" · "))}</p>`
-              : `<div class="a4-mini-lines"><div></div><div></div><div></div></div>`}
+            ${(() => {
+              const richItems = typeof getSheetEquipmentItems === "function" ? getSheetEquipmentItems(d, "dnd_2024") : [];
+              if (richItems.length) {
+                return richItems.map((it) => {
+                  const qtyText = it.qty > 1 ? ` (${it.qty}x)` : "";
+                  const detail = [it.meta, it.summary].filter(Boolean).join(" — ");
+                  return `<p>• <strong>${esc(it.name)}${qtyText}</strong>${detail ? ` — ${esc(detail)}` : ""}</p>`;
+                }).join("");
+              }
+              return (d.equipment || []).length
+                ? `<p>${esc((d.equipment || []).join(" · "))}</p>`
+                : `<div class="a4-mini-lines"><div></div><div></div><div></div></div>`;
+            })()}
             <div class="a4-coins-bar tabular">
               <span>PC: ${Number(d.coins?.pc) || 0}</span>
               <span>PP: ${Number(d.coins?.pp) || 0}</span>
@@ -213,11 +223,43 @@ function renderA4FrontOrdem(agent, d) {
           </div>
         </div>
 
+        ${(() => {
+          const rituals = typeof getSheetRitualsOrSpells === "function" ? getSheetRitualsOrSpells(d, "ordem_v2") : [];
+          if (!rituals.length) return "";
+          return `
+            <div class="a4-box">
+              <div class="a4-box-title">RITUAIS &amp; MAGIAS</div>
+              <div class="a4-text-block">
+                ${rituals.map((rt) => {
+                  const meta = [rt.circle ? `${rt.circle}º C.` : "", rt.element, rt.cost].filter(Boolean).join(" · ");
+                  return `<p>• <strong>${esc(rt.name)}</strong>${meta ? ` (${esc(meta)})` : ""}${rt.summary ? ` — ${esc(rt.summary)}` : ""}</p>`;
+                }).join("")}
+              </div>
+            </div>
+          `;
+        })()}
+
         <div class="a4-box a4-box-grow">
           <div class="a4-box-title">INVENTÁRIO &amp; EQUIPAMENTO</div>
-          <div class="a4-ruled-block">
-            ${Array.from({ length: 14 }, (_, i) => `<div class="a4-ruled-line">${esc((d.inventoryLines || [])[i] || "")}</div>`).join("")}
-          </div>
+          ${(() => {
+            const richInv = typeof getSheetEquipmentItems === "function" ? getSheetEquipmentItems(d, "ordem_v2") : [];
+            if (richInv.some((it) => it.summary || it.meta)) {
+              return `
+                <div class="a4-text-block">
+                  ${richInv.map((it) => {
+                    const qtyText = it.qty > 1 ? ` (${it.qty}x)` : "";
+                    const detail = [it.meta, it.summary].filter(Boolean).join(" — ");
+                    return `<p>• <strong>${esc(it.name)}${qtyText}</strong>${detail ? ` — ${esc(detail)}` : ""}</p>`;
+                  }).join("")}
+                </div>
+              `;
+            }
+            return `
+              <div class="a4-ruled-block">
+                ${Array.from({ length: 14 }, (_, i) => `<div class="a4-ruled-line">${esc((d.inventoryLines || [])[i] || "")}</div>`).join("")}
+              </div>
+            `;
+          })()}
         </div>
       </div>
     </div>

@@ -308,12 +308,326 @@ const DND_SPELLS = [
   { id: "desintegrar", name: "Desintegrar", level: 6, school: "Transmutação", classes: ["Feiticeiro", "Mago"], time: "1 Ação", range: "18 m", conc: false, ritual: false, summary: "Salvaguarda de DES; 10d6 + 40 de dano de força; reduz a pó se chegar a 0 PV." },
   { id: "teletransporte", name: "Teletransporte", level: 7, school: "Conjuração", classes: ["Bardo", "Feiticeiro", "Mago"], time: "1 Ação", range: "3 m", conc: false, ritual: false, summary: "Transporta você e até 8 aliados para um destino conhecido no mesmo plano." },
   { id: "palavra_poder_matar", name: "Palavra de Poder: Matar", level: 9, school: "Encantamento", classes: ["Bardo", "Bruxo", "Feiticeiro", "Mago"], time: "1 Ação", range: "18 m", conc: false, ritual: false, summary: "Mata instantaneamente uma criatura visível com 100 PV ou menos." },
-  { id: "desejo", name: "Desejo", level: 9, school: "Conjuração", classes: ["Feiticeiro", "Mago"], time: "1 Ação", range: "Pessoal", conc: false, ritual: false, summary: "Reproduz qualquer magia de até 8º círculo ou altera a realidade." }
+  { id: "desejo", name: "Desejo", level: 9, school: "Conjuração", classes: ["Feiticeiro", "Mago"], time: "1 Ação", range: "Pessoal", conc: false, ritual: false, summary: "Reproduz qualquer magia de até 8º círculo ou altera a realidade." },
+  { id: "escudo_da_fe", name: "Escudo da Fé", level: 1, school: "Abjuração", classes: ["Clérigo", "Paladino"], time: "1 Ação Bônus", range: "18 m", conc: true, ritual: false, summary: "Campo cintilante concede +2 na CA de uma criatura por até 10 minutos." },
+  { id: "maos_flamejantes", name: "Mãos Flamejantes", level: 1, school: "Evocação", classes: ["Feiticeiro", "Mago"], time: "1 Ação", range: "Cone 4,5 m", conc: false, ritual: false, summary: "Leque de chamas (salvaguarda de DES; 3d6 de dano ígneo)." },
+  { id: "sono", name: "Sono", level: 1, school: "Encantamento", classes: ["Bardo", "Feiticeiro", "Mago"], time: "1 Ação", range: "18 m", conc: true, ritual: false, summary: "Em 2024 criaturas na esfera de 1,5 m fazem salvaguarda de SAB ou ficam Incapacitadas e Inconscientes." },
+  { id: "arma_espiritual_ajuda", name: "Auxílio", level: 2, school: "Abjuração", classes: ["Bardo", "Clérigo", "Druida", "Guardião", "Paladino"], time: "1 Ação", range: "9 m", conc: false, ritual: false, summary: "Aumenta os PV atuais e máximos de até 3 aliados em +5 por 8 horas." },
+  { id: "velocidade", name: "Velocidade (Haste)", level: 3, school: "Transmutação", classes: ["Feiticeiro", "Mago"], time: "1 Ação", range: "9 m", conc: true, ritual: false, summary: "Dobra deslocamento, +2 CA, vantagem em DES e concede 1 ação adicional limitada por turno." },
+  { id: "muralha_fogo", name: "Muralha de Fogo", level: 4, school: "Evocação", classes: ["Druida", "Feiticeiro", "Mago"], time: "1 Ação", range: "36 m", conc: true, ritual: false, summary: "Erigue parede de chamas (5d8 ígneo ao atravessar ou terminar perto)." },
+  { id: "metamorfose", name: "Metamorfose", level: 4, school: "Transmutação", classes: ["Bardo", "Druida", "Feiticeiro", "Mago"], time: "1 Ação", range: "18 m", conc: true, ritual: false, summary: "Transforma uma criatura em outra fera com seus PV e ataques temporários." }
 ];
 
 const DND_SPELL_SCHOOLS = [
   "Abjuração", "Adivinhação", "Conjuração", "Encantamento",
   "Evocação", "Ilusão", "Necromancia", "Transmutação"
+];
+
+const DND_ITEMS = [
+  // Armas
+  {
+    id: "dnd_adaga",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Adaga",
+    category: "Armas",
+    meta: "1d4 perfurante · Acuidade, Leve, Arremesso (6/18 m) · Maestria: Cortar",
+    cost: "2 PO",
+    weight: "0,5 kg",
+    summary: "Lâmina ágil e fácil de ocultar. Maestria Cortar (Nick): o ataque extra de duas armas pode ser feito na própria ação Atacar."
+  },
+  {
+    id: "dnd_espada_curta",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Espada Curta",
+    category: "Armas",
+    meta: "1d6 perfurante · Acuidade, Leve · Maestria: Perturbar",
+    cost: "10 PO",
+    weight: "1 kg",
+    summary: "Arma marcial leve e rápida. Maestria Perturbar (Vex): ao acertar e causar dano, concede Vantagem no próximo ataque contra o mesmo alvo."
+  },
+  {
+    id: "dnd_espada_longa",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Espada Longa",
+    category: "Armas",
+    meta: "1d8 cortante (Versátil 1d10) · Maestria: Abrandar",
+    cost: "15 PO",
+    weight: "1,5 kg",
+    summary: "Clássica arma marcial de cavaleiros. Maestria Abrandar (Slow): reduz em 3 m o deslocamento do alvo atingido até seu próximo turno."
+  },
+  {
+    id: "dnd_espada_grande",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Espada Grande (Montante)",
+    category: "Armas",
+    meta: "2d6 cortante · Pesada, Duas Mãos · Maestria: Raspar",
+    cost: "50 PO",
+    weight: "3 kg",
+    summary: "Lâmina colossal de duas mãos. Maestria Raspar (Graze): mesmo ao errar o ataque, causa dano igual ao mod. do atributo usado."
+  },
+  {
+    id: "dnd_machado_grande",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Machado Grande",
+    category: "Armas",
+    meta: "1d12 cortante · Pesada, Duas Mãos · Maestria: Cutilar",
+    cost: "30 PO",
+    weight: "3,5 kg",
+    summary: "Machado brutal. Maestria Cutilar (Cleave): ao acertar, realiza 1 ataque corpo a corpo extra contra outra criatura adjacente ao alvo."
+  },
+  {
+    id: "dnd_rapieira",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Rapieira",
+    category: "Armas",
+    meta: "1d8 perfurante · Acuidade · Maestria: Perturbar",
+    cost: "25 PO",
+    weight: "1 kg",
+    summary: "Espada de esgrima de alta precisão baseada em Destreza. Maestria Perturbar (Vex): acertos preparam o próximo golpe com Vantagem."
+  },
+  {
+    id: "dnd_martelo_guerra",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Martelo de Guerra",
+    category: "Armas",
+    meta: "1d8 contundente (Versátil 1d10) · Maestria: Empurrar",
+    cost: "15 PO",
+    weight: "1 kg",
+    summary: "Martelo marcial pesado. Maestria Empurrar (Push): ao acertar, empurra criatura Grande ou menor até 3 m para longe."
+  },
+  {
+    id: "dnd_arco_longo",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Arco Longo",
+    category: "Armas",
+    meta: "1d8 perfurante · Alcance 45/180 m, Pesada, Duas Mãos · Maestria: Abrandar",
+    cost: "50 PO",
+    weight: "1 kg",
+    summary: "Arco de guerra de altíssimo alcance. Maestria Abrandar (Slow): flechas reduzem em 3 m o deslocamento do alvo atingido."
+  },
+  {
+    id: "dnd_besta_leve",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Besta Leve",
+    category: "Armas",
+    meta: "1d8 perfurante · Alcance 24/96 m, Recarga, Duas Mãos · Maestria: Abrandar",
+    cost: "25 PO",
+    weight: "2,5 kg",
+    summary: "Arma simples prática para conjuradores e batedores. Aplica Maestria Abrandar ao atingir o alvo."
+  },
+  {
+    id: "dnd_cajado",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Bordão / Cajado",
+    category: "Armas",
+    meta: "1d6 contundente (Versátil 1d8) · Maestria: Derrubar",
+    cost: "2 PP",
+    weight: "2 kg",
+    summary: "Arma simples versátil de monges e magos. Maestria Derrubar (Topple): força salvaguarda de CON ou deixa o alvo Caído."
+  },
+
+  // Armaduras & Escudos
+  {
+    id: "dnd_couro",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Armadura de Couro",
+    category: "Armaduras & Escudos",
+    meta: "CA 11 + mod. DES · Armadura Leve",
+    cost: "10 PO",
+    weight: "5 kg",
+    summary: "Peitoral e ombreiras de couro curtido flexível. Não impõe desvantagem em testes de Furtividade."
+  },
+  {
+    id: "dnd_couro_batido",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Armadura de Couro Batido",
+    category: "Armaduras & Escudos",
+    meta: "CA 12 + mod. DES · Armadura Leve",
+    cost: "45 PO",
+    weight: "6,5 kg",
+    summary: "Couro reforçado com rebites metálicos. A melhor proteção leve sem penalidade furtiva."
+  },
+  {
+    id: "dnd_peitoral",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Peitoral de Aço",
+    category: "Armaduras & Escudos",
+    meta: "CA 14 + DES (máx. 2) · Armadura Média",
+    cost: "400 PO",
+    weight: "10 kg",
+    summary: "Placa peitoral ajustada sobre couro macio. Proteção média robusta que preserva Furtividade sem desvantagem."
+  },
+  {
+    id: "dnd_cota_malha",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Cota de Malha",
+    category: "Armaduras & Escudos",
+    meta: "CA 16 · Armadura Pesada (FOR 13+) · Desv. Furtividade",
+    cost: "75 PO",
+    weight: "27,5 kg",
+    summary: "Malha metálica entrelaçada completa. Dispensa modificador de Destreza na CA; ideal para guerreiros e paladinos."
+  },
+  {
+    id: "dnd_placas",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Armadura de Placas",
+    category: "Armaduras & Escudos",
+    meta: "CA 18 · Armadura Pesada (FOR 15+) · Desv. Furtividade",
+    cost: "1.500 PO",
+    weight: "32,5 kg",
+    summary: "O ápice da proteção marcial mundana, oferecendo Classe de Armadura 18 contra ataques físicos."
+  },
+  {
+    id: "dnd_escudo",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Escudo",
+    category: "Armaduras & Escudos",
+    meta: "+2 na CA · Ocupa 1 mão",
+    cost: "10 PO",
+    weight: "3 kg",
+    summary: "Escudo de madeira ou metal empunhado para aumentar sua Classe de Armadura em +2 enquanto equipado."
+  },
+
+  // Equipamentos & Ferramentas
+  {
+    id: "dnd_pacote_aventureiro",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Mochila de Aventureiro",
+    category: "Equipamentos & Ferramentas",
+    meta: "Kit de exploração · Corda, tochas, rações, cantil",
+    cost: "12 PO",
+    weight: "20 kg",
+    summary: "Inclui mochila, saco de dormir, caixa de fogo, 10 tochas, 10 dias de rações, cantil e 15 m de corda de cânhamo."
+  },
+  {
+    id: "dnd_kit_curandeiro",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Kit de Curandeiro",
+    category: "Equipamentos & Ferramentas",
+    meta: "10 usos · Estabiliza criatura (0 PV) sem teste",
+    cost: "5 PO",
+    weight: "1,5 kg",
+    summary: "Bandagens, pomadas e talas. Gastar 1 uso estabiliza criatura com 0 PV automaticamente; com talento Curandeiro, restaura PV."
+  },
+  {
+    id: "dnd_ferramentas_ladrao",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Ferramentas de Ladrão",
+    category: "Equipamentos & Ferramentas",
+    meta: "DES (Prestidigitação/Furtividade) CD 15 · Fechaduras e armadilhas",
+    cost: "25 PO",
+    weight: "0,5 kg",
+    summary: "Conjunto de limas, gazuas, espelho pequeno e pinças necessário para destrancar portas e desarmar armadilhas mecânicas."
+  },
+  {
+    id: "dnd_foco_arcano",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Foco Arcano (Orbe / Varinha)",
+    category: "Equipamentos & Ferramentas",
+    meta: "Substitui componentes materiais sem custo em PO",
+    cost: "10–20 PO",
+    weight: "0,5 kg",
+    summary: "Canalizador encantado para bruxos, feiticeiros e magos conjurarem magias dispensando bolsa de componentes."
+  },
+  {
+    id: "dnd_simbolo_sagrado",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Símbolo Sagrado (Amuleto / Escudo)",
+    category: "Equipamentos & Ferramentas",
+    meta: "Foco divino · Clérigo e Paladino",
+    cost: "5 PO",
+    weight: "0,5 kg",
+    summary: "Insígnia divina usada como foco de conjuração e para Canalizar Divindade em combate."
+  },
+
+  // Poções & Itens Mágicos
+  {
+    id: "dnd_pocao_cura",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Poção de Cura",
+    category: "Poções & Itens Mágicos",
+    meta: "Comum · Ação Bônus (2024) · Cura 2d4 + 2 PV",
+    cost: "50 PO",
+    weight: "0,25 kg",
+    summary: "Líquido rubi mágico. Em D&D 2024 pode ser bebido como Ação Bônus ou administrado a um aliado adjacente, recuperando 2d4 + 2 PV."
+  },
+  {
+    id: "dnd_pocao_cura_maior",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Poção de Cura Maior",
+    category: "Poções & Itens Mágicos",
+    meta: "Incomum · Ação Bônus (2024) · Cura 4d4 + 4 PV",
+    cost: "150 PO",
+    weight: "0,25 kg",
+    summary: "Frasco alquímico concentrado que restaura 4d4 + 4 Pontos de Vida instantaneamente."
+  },
+  {
+    id: "dnd_bolsa_carga",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Bolsa de Carga (Bag of Holding)",
+    category: "Poções & Itens Mágicos",
+    meta: "Incomum · Espaço extradimensional (250 kg) · Pesa sempre 7,5 kg",
+    cost: "400 PO",
+    weight: "7,5 kg",
+    summary: "Espaço interno muito maior que o exterior, comportando até 250 kg de tesouros e equipamentos. Recuperar um item leva 1 Ação Bônus."
+  },
+  {
+    id: "dnd_capa_protecao",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Capa da Proteção",
+    category: "Poções & Itens Mágicos",
+    meta: "Incomum · Sintonia · +1 na CA e em todas as Salvaguardas",
+    cost: "400 PO",
+    weight: "0,5 kg",
+    summary: "Manto tecido com fios arcanos. Enquanto sintonizado e vestido, concede bônus de +1 na CA e em todos os testes de resistência."
+  },
+  {
+    id: "dnd_arma_mais_1",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Arma +1 (Encantada)",
+    category: "Poções & Itens Mágicos",
+    meta: "Incomum · +1 nas jogadas de ataque e dano",
+    cost: "400 PO",
+    weight: "Variável",
+    summary: "Arma mágica imbuída de runas permanentes que supera resistências a dano não mágico e garante +1 de ataque e dano."
+  },
+  {
+    id: "dnd_botas_elficas",
+    system: "dnd_2024",
+    kind: "item",
+    name: "Botas Élficas",
+    category: "Poções & Itens Mágicos",
+    meta: "Incomum · Vantagem em Furtividade (passos silenciosos)",
+    cost: "400 PO",
+    weight: "0,5 kg",
+    summary: "Seus passos não produzem som em qualquer superfície, garantindo Vantagem em testes de Destreza (Furtividade) baseados em mover-se em silêncio."
+  }
 ];
 
 const DND_RULES_COMPENDIUM = [

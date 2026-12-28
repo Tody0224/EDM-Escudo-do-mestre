@@ -1762,6 +1762,260 @@ function resolveBoardStagePercentCoords(eventOrPoint, stageEl) {
   };
 }
 
+function normalizeLibrarySystemClient(system) {
+  return system === "dnd_2024" ? "dnd_2024" : "ordem_v2";
+}
+
+function normalizeLibraryKindClient(kind) {
+  return kind === "spell" ? "spell" : "item";
+}
+
+function normalizeLibraryTextToken(str) {
+  return String(str ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function normalizeSheetItemEntry(raw) {
+  if (typeof raw === "string") {
+    const clean = raw.trim();
+    if (!clean) return null;
+    const qtyMatch = clean.match(/^(.*?)\s*\((\d+)x\)$/i);
+    return {
+      id: "",
+      name: qtyMatch ? qtyMatch[1].trim() : clean,
+      category: "Equipamento",
+      meta: "",
+      cost: "",
+      weight: "",
+      qty: qtyMatch ? Math.max(1, Number(qtyMatch[2]) || 1) : 1,
+      summary: ""
+    };
+  }
+  if (!raw || typeof raw !== "object") return null;
+  const name = String(raw.name || raw.title || "").trim();
+  if (!name) return null;
+  return {
+    id: String(raw.id || "").trim(),
+    name: name.slice(0, 120),
+    category: String(raw.category || "Equipamento").trim().slice(0, 80),
+    meta: String(raw.meta || raw.stats || "").trim().slice(0, 180),
+    cost: String(raw.cost || "").trim().slice(0, 60),
+    weight: String(raw.weight || "").trim().slice(0, 60),
+    qty: Math.max(1, Math.min(999, Math.trunc(Number(raw.qty) || 1))),
+    summary: String(raw.summary || raw.description || "").trim().slice(0, 2000)
+  };
+}
+
+function normalizeSheetSpellEntry(raw, system = "dnd_2024") {
+  const sys = normalizeLibrarySystemClient(system);
+  if (typeof raw === "string") {
+    const clean = raw.trim();
+    if (!clean) return null;
+    if (sys === "ordem_v2") {
+      return {
+        id: "",
+        name: clean.slice(0, 120),
+        element: "Medo",
+        circle: 1,
+        cost: "2 PD",
+        exec: "1 Ação",
+        range: "Curto",
+        duration: "Cena",
+        summary: ""
+      };
+    }
+    return {
+      id: "",
+      name: clean.slice(0, 120),
+      level: 0,
+      school: "",
+      time: "",
+      range: "",
+      duration: "",
+      conc: false,
+      ritual: false,
+      classes: [],
+      summary: ""
+    };
+  }
+  if (!raw || typeof raw !== "object") return null;
+  const name = String(raw.name || raw.title || "").trim();
+  if (!name) return null;
+  if (sys === "ordem_v2") {
+    const circleRaw = Number(raw.circle ?? raw.level);
+    return {
+      id: String(raw.id || "").trim(),
+      name: name.slice(0, 120),
+      element: String(raw.element || raw.category || "Medo").trim().slice(0, 40),
+      circle: Number.isFinite(circleRaw) ? Math.max(1, Math.min(4, Math.trunc(circleRaw))) : 1,
+      cost: String(raw.cost || "2 PD").trim().slice(0, 40),
+      exec: String(raw.exec || raw.time || "1 Ação").trim().slice(0, 60),
+      range: String(raw.range || "Curto").trim().slice(0, 60),
+      duration: String(raw.duration || "Cena").trim().slice(0, 60),
+      summary: String(raw.summary || raw.description || "").trim().slice(0, 2000)
+    };
+  }
+  const lvlRaw = Number(raw.level);
+  return {
+    id: String(raw.id || "").trim(),
+    name: name.slice(0, 120),
+    level: Number.isFinite(lvlRaw) ? Math.max(0, Math.min(9, Math.trunc(lvlRaw))) : 0,
+    school: String(raw.school || raw.category || "").trim().slice(0, 60),
+    time: String(raw.time || "").trim().slice(0, 60),
+    range: String(raw.range || "").trim().slice(0, 60),
+    duration: String(raw.duration || "").trim().slice(0, 60),
+    conc: Boolean(raw.conc),
+    ritual: Boolean(raw.ritual),
+    classes: Array.isArray(raw.classes) ? raw.classes.map((c) => String(c).trim()).filter(Boolean) : [],
+    summary: String(raw.summary || raw.description || "").trim().slice(0, 2000)
+  };
+}
+
+function getSheetEquipmentItems(sheetData, system) {
+  const sys = normalizeLibrarySystemClient(system || sheetData?.system);
+  const richKey = sys === "dnd_2024" ? "equipmentItems" : "inventoryItems";
+  const legacyKey = sys === "dnd_2024" ? "equipment" : "inventoryLines";
+  const rich = Array.isArray(sheetData?.[richKey])
+    ? sheetData[richKey].map(normalizeSheetItemEntry).filter(Boolean)
+    : [];
+  if (rich.length > 0) return rich;
+  const legacy = Array.isArray(sheetData?.[legacyKey]) ? sheetData[legacyKey] : [];
+  return legacy
+    .map((line) => normalizeSheetItemEntry(line))
+    .filter(Boolean);
+}
+
+function formatLegacyEquipmentLine(item) {
+  if (!item || !item.name) return "";
+  return item.qty > 1 ? `${item.name} (${item.qty}x)` : item.name;
+}
+
+function syncLegacyInventoryFields(sheetData, system) {
+  const next = sheetData && typeof sheetData === "object" ? { ...sheetData } : {};
+  const sys = normalizeLibrarySystemClient(system || next.system);
+  const richItems = getSheetEquipmentItems(next, sys);
+  if (sys === "dnd_2024") {
+    next.equipmentItems = richItems;
+    next.equipment = richItems.map(formatLegacyEquipmentLine).filter(Boolean);
+  } else {
+    next.inventoryItems = richItems;
+    const lines = richItems.map(formatLegacyEquipmentLine).filter(Boolean);
+    while (lines.length < 18) lines.push("");
+    next.inventoryLines = lines;
+  }
+  return next;
+}
+
+function getSheetRitualsOrSpells(sheetData, system) {
+  const sys = normalizeLibrarySystemClient(system || sheetData?.system);
+  const key = sys === "dnd_2024" ? "spells" : "rituals";
+  const rawList = Array.isArray(sheetData?.[key]) ? sheetData[key] : [];
+  return rawList.map((entry) => normalizeSheetSpellEntry(entry, sys)).filter(Boolean);
+}
+
+function addLibraryEntryToSheetData(sheetData, entry, system) {
+  const sys = normalizeLibrarySystemClient(system || entry?.system || sheetData?.system);
+  const kind = normalizeLibraryKindClient(entry?.kind);
+  const next = { ...(sheetData && typeof sheetData === "object" ? sheetData : {}), system: sys };
+
+  if (kind === "item") {
+    const incoming = normalizeSheetItemEntry(entry);
+    if (!incoming) return next;
+    const existing = getSheetEquipmentItems(next, sys);
+    const matchIdx = existing.findIndex(
+      (it) => normalizeLibraryTextToken(it.name) === normalizeLibraryTextToken(incoming.name)
+    );
+    if (matchIdx >= 0) {
+      const prev = existing[matchIdx];
+      existing[matchIdx] = {
+        ...prev,
+        category: prev.category && prev.category !== "Equipamento" ? prev.category : incoming.category,
+        meta: prev.meta || incoming.meta,
+        cost: prev.cost || incoming.cost,
+        weight: prev.weight || incoming.weight,
+        summary: prev.summary || incoming.summary,
+        qty: Math.min(999, (prev.qty || 1) + (incoming.qty || 1))
+      };
+    } else {
+      existing.push(incoming);
+    }
+    if (sys === "dnd_2024") {
+      next.equipmentItems = existing;
+    } else {
+      next.inventoryItems = existing;
+    }
+    return syncLegacyInventoryFields(next, sys);
+  }
+
+  const incomingSpell = normalizeSheetSpellEntry(entry, sys);
+  if (!incomingSpell) return next;
+  const fieldKey = sys === "dnd_2024" ? "spells" : "rituals";
+  const existingSpells = getSheetRitualsOrSpells(next, sys);
+  const idx = existingSpells.findIndex(
+    (sp) => normalizeLibraryTextToken(sp.name) === normalizeLibraryTextToken(incomingSpell.name)
+  );
+  if (idx >= 0) {
+    existingSpells[idx] = {
+      ...existingSpells[idx],
+      ...incomingSpell,
+      summary: incomingSpell.summary || existingSpells[idx].summary
+    };
+  } else {
+    existingSpells.push(incomingSpell);
+  }
+  next[fieldKey] = existingSpells;
+  return next;
+}
+
+function filterLibraryEntries(entries, filters = {}) {
+  const list = Array.isArray(entries) ? entries : [];
+  const q = normalizeLibraryTextToken(filters.query);
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+  const sysFilter = filters.system && filters.system !== "all" ? normalizeLibrarySystemClient(filters.system) : null;
+  const kindFilter = filters.kind && filters.kind !== "all" ? normalizeLibraryKindClient(filters.kind) : null;
+  const catFilter = filters.category && filters.category !== "all" ? normalizeLibraryTextToken(filters.category) : null;
+  const levelFilter = filters.level !== undefined && filters.level !== null && filters.level !== "all"
+    ? String(filters.level)
+    : null;
+  const onlyCustom = Boolean(filters.onlyCustom);
+
+  return list.filter((entry) => {
+    if (!entry || typeof entry !== "object") return false;
+    const entrySys = normalizeLibrarySystemClient(entry.system);
+    const entryKind = normalizeLibraryKindClient(entry.kind);
+    if (sysFilter && entrySys !== sysFilter) return false;
+    if (kindFilter && entryKind !== kindFilter) return false;
+    if (onlyCustom && !entry.isCustom) return false;
+    if (catFilter) {
+      const catHay = normalizeLibraryTextToken(entry.category || entry.element || entry.school || "");
+      if (catHay !== catFilter) return false;
+    }
+    if (levelFilter !== null) {
+      const lvlVal = entry.circle !== undefined ? entry.circle : entry.level;
+      if (lvlVal === undefined || lvlVal === null || String(lvlVal) !== levelFilter) return false;
+    }
+    if (tokens.length > 0) {
+      const hay = normalizeLibraryTextToken([
+        entry.name,
+        entry.category,
+        entry.element,
+        entry.school,
+        entry.meta,
+        entry.cost,
+        entry.range,
+        entry.time,
+        entry.summary,
+        Array.isArray(entry.classes) ? entry.classes.join(" ") : ""
+      ].filter(Boolean).join(" "));
+      if (!tokens.every((tok) => hay.includes(tok))) return false;
+    }
+    return true;
+  });
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     computeBoardRulerMetrics,
@@ -1845,7 +2099,16 @@ if (typeof module !== "undefined" && module.exports) {
     resolveKeyboardTokenMoveDirection,
     stepPercentByBoardGrid,
     unprojectDioramaClientPoint,
-    resolveBoardStagePercentCoords
+    resolveBoardStagePercentCoords,
+    normalizeLibrarySystemClient,
+    normalizeLibraryKindClient,
+    normalizeSheetItemEntry,
+    normalizeSheetSpellEntry,
+    getSheetEquipmentItems,
+    syncLegacyInventoryFields,
+    getSheetRitualsOrSpells,
+    addLibraryEntryToSheetData,
+    filterLibraryEntries
   };
 }
 

@@ -916,3 +916,93 @@ export function normalizeCampaignLiveStatePatch(
   return next;
 }
 
+export function normalizeLibrarySystem(raw: unknown): 'ordem_v2' | 'dnd_2024' {
+  return raw === 'dnd_2024' ? 'dnd_2024' : 'ordem_v2';
+}
+
+export function normalizeLibraryKind(raw: unknown): 'item' | 'spell' {
+  return raw === 'spell' ? 'spell' : 'item';
+}
+
+export function normalizeLibraryMetaJson(raw: unknown): string {
+  let parsed: Record<string, unknown> = {};
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return '{}';
+    try {
+      const obj = JSON.parse(trimmed);
+      if (isPlainObject(obj)) parsed = obj;
+    } catch {
+      throw new HttpError(400, 'Metadados da biblioteca inválidos.');
+    }
+  } else if (isPlainObject(raw)) {
+    parsed = raw;
+  } else if (raw !== undefined && raw !== null) {
+    throw new HttpError(400, 'Metadados da biblioteca inválidos.');
+  }
+
+  const strField = (key: string, maxLen = 120) => {
+    const v = parsed[key];
+    return typeof v === 'string' ? v.trim().slice(0, maxLen) : '';
+  };
+
+  const out: Record<string, unknown> = {};
+  const meta = strField('meta', 160);
+  const cost = strField('cost', 64);
+  const weight = strField('weight', 64);
+  const element = strField('element', 48);
+  const exec = strField('exec', 64);
+  const range = strField('range', 64);
+  const duration = strField('duration', 64);
+  const school = strField('school', 64);
+  const time = strField('time', 64);
+
+  if (meta) out.meta = meta;
+  if (cost) out.cost = cost;
+  if (weight) out.weight = weight;
+  if (element) out.element = element;
+  if (exec) out.exec = exec;
+  if (range) out.range = range;
+  if (duration) out.duration = duration;
+  if (school) out.school = school;
+  if (time) out.time = time;
+
+  if (parsed.circle !== undefined && parsed.circle !== null && parsed.circle !== '') {
+    const num = Number(parsed.circle);
+    if (Number.isFinite(num)) {
+      out.circle = Math.max(1, Math.min(4, Math.trunc(num)));
+    }
+  }
+  if (parsed.level !== undefined && parsed.level !== null && parsed.level !== '') {
+    const num = Number(parsed.level);
+    if (Number.isFinite(num)) {
+      out.level = Math.max(0, Math.min(9, Math.trunc(num)));
+    }
+  }
+  if (typeof parsed.conc === 'boolean') out.conc = parsed.conc;
+  if (typeof parsed.ritual === 'boolean') out.ritual = parsed.ritual;
+  if (Array.isArray(parsed.classes)) {
+    out.classes = parsed.classes
+      .map((c) => String(c || '').trim().slice(0, 40))
+      .filter(Boolean)
+      .slice(0, 16);
+  }
+  return JSON.stringify(out);
+}
+
+export function normalizeLibraryEntryInput(raw: unknown) {
+  if (!isPlainObject(raw)) {
+    throw new HttpError(400, 'Dados inválidos para entrada da biblioteca.');
+  }
+  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 140) : '';
+  if (!name) {
+    throw new HttpError(400, 'Informe o nome do item ou magia.');
+  }
+  const system = normalizeLibrarySystem(raw.system);
+  const kind = normalizeLibraryKind(raw.kind);
+  const category = typeof raw.category === 'string' ? raw.category.trim().slice(0, 80) : '';
+  const summary = typeof raw.summary === 'string' ? raw.summary.trim().slice(0, 4000) : '';
+  const metaJson = normalizeLibraryMetaJson(raw.meta_json ?? raw.metaJson ?? {});
+  return { system, kind, name, category, metaJson, summary };
+}
+

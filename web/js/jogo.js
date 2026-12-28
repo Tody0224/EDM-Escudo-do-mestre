@@ -670,6 +670,63 @@
     return mine.length ? mine : (game.isOwner ? game.agents : []);
   }
 
+  function renderJogoCompendiumHtml(data, sys) {
+    const items = typeof getSheetEquipmentItems === "function" ? getSheetEquipmentItems(data, sys) : [];
+    const spells = typeof getSheetRitualsOrSpells === "function" ? getSheetRitualsOrSpells(data, sys) : [];
+    const spellHeading = sys === "ordem_v2" ? "Rituais & Magias" : "Magias";
+    const invHeading = sys === "ordem_v2" ? "Inventário" : "Equipamentos";
+    const parts = [];
+    if (spells.length) {
+      parts.push(`
+        <div class="jogo-sheet-subblock">
+          <div class="jogo-sheet-skills-head"><span>${esc(spellHeading)} (${spells.length})</span><small>Clique para ler</small></div>
+          <div class="jogo-sheet-comp-list">
+            ${spells.map((sp) => {
+              const sub = sys === "ordem_v2"
+                ? `${sp.circle || 1}º C. · ${sp.element || "Medo"}${sp.cost ? ` · ${sp.cost}` : ""}`
+                : `${Number(sp.level) === 0 ? "Truque" : `${sp.level || 1}º`}${sp.school ? ` · ${sp.school}` : ""}`;
+              const extra = sys === "ordem_v2"
+                ? [sp.exec, sp.range, sp.duration].filter(Boolean).join(" · ")
+                : [sp.time, sp.range, sp.duration].filter(Boolean).join(" · ");
+              return `
+                <details class="jogo-sheet-comp-item">
+                  <summary><span>${esc(sp.name)}</span><small>${esc(sub)}</small></summary>
+                  <div class="jogo-sheet-comp-body">
+                    ${extra ? `<div class="jogo-sheet-comp-meta">${esc(extra)}</div>` : ""}
+                    <p>${esc(sp.summary || "Sem descrição cadastrada.")}</p>
+                  </div>
+                </details>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      `);
+    }
+    if (items.length) {
+      parts.push(`
+        <div class="jogo-sheet-subblock">
+          <div class="jogo-sheet-skills-head"><span>${esc(invHeading)} (${items.length})</span><small>Clique para ler</small></div>
+          <div class="jogo-sheet-comp-list">
+            ${items.map((it) => {
+              const qtyLabel = it.qty > 1 ? `${it.qty}x` : (it.category || "");
+              const extra = [it.meta, it.cost, it.weight].filter(Boolean).join(" · ");
+              return `
+                <details class="jogo-sheet-comp-item">
+                  <summary><span>${esc(it.name)}</span>${qtyLabel ? `<small>${esc(qtyLabel)}</small>` : ""}</summary>
+                  <div class="jogo-sheet-comp-body">
+                    ${extra ? `<div class="jogo-sheet-comp-meta">${esc(extra)}</div>` : ""}
+                    <p>${esc(it.summary || "Sem descrição cadastrada.")}</p>
+                  </div>
+                </details>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      `);
+    }
+    return parts.join("");
+  }
+
   function renderSheetDrawerHtml() {
     if (!game.sheetDrawerOpen) return "";
     const candidates = getJogoSheetAgents();
@@ -752,6 +809,7 @@
             }).join("")}
           </div>
         </div>
+        ${renderJogoCompendiumHtml(data, "dnd_2024")}
       `;
     } else {
       const attrMap = {
@@ -810,6 +868,7 @@
             }).join("")}
           </div>
         </div>
+        ${renderJogoCompendiumHtml(data, "ordem_v2")}
       `;
     }
 

@@ -15,6 +15,7 @@ import {
   campaigns,
   items,
   itemTests,
+  libraryEntries,
   mediaFolders,
   npcs,
   npcStepAppearances,
@@ -56,6 +57,10 @@ import {
   normalizeImageData,
   normalizeImagePosition,
   normalizeInt,
+  normalizeLibraryEntryInput,
+  normalizeLibraryKind,
+  normalizeLibraryMetaJson,
+  normalizeLibrarySystem,
   normalizeNoteCategory,
   normalizeNoteStatus,
   normalizeNpcSheetJson,
@@ -88,6 +93,7 @@ export const ALLOWED_TABLES = new Set([
   'scene_media',
   'campaign_note_items',
   'campaign_combats',
+  'library_entries',
 ]);
 
 const TABLE_COLUMNS: Record<string, Set<string>> = {
@@ -167,6 +173,7 @@ const TABLE_COLUMNS: Record<string, Set<string>> = {
   board_props: new Set(['scene_id', 'media_id', 'label', 'layer', 'x', 'y', 'image_data', 'scale', 'facing_mode', 'locked', 'is_hidden', 'light_json']),
   media_folders: new Set(['scene_id', 'layer', 'name']),
   scene_media: new Set(['title', 'layer', 'folder', 'data_url']),
+  library_entries: new Set(['system', 'kind', 'name', 'category', 'meta_json', 'summary']),
 };
 
 function generateInviteCode(): string {
@@ -496,11 +503,29 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
         : [];
 
     const allAccessibleCampaigns = [...ownedCampaigns, ...joinedCampaigns];
-    const personalAgentRows = await db
-      .select()
-      .from(agents)
-      .where(eq(agents.playerUserId, user.id))
-      .orderBy(asc(agents.id));
+    const [personalAgentRows, libraryRows] = await Promise.all([
+      db
+        .select()
+        .from(agents)
+        .where(eq(agents.playerUserId, user.id))
+        .orderBy(asc(agents.id)),
+      db
+        .select()
+        .from(libraryEntries)
+        .where(eq(libraryEntries.userId, user.id))
+        .orderBy(asc(libraryEntries.id)),
+    ]);
+
+    const serializedLibraryEntries = libraryRows.map((entry) => ({
+      id: entry.id,
+      system: normalizeLibrarySystem(entry.system),
+      kind: normalizeLibraryKind(entry.kind),
+      name: entry.name,
+      category: entry.category,
+      meta_json: entry.metaJson || '{}',
+      summary: entry.summary,
+      is_custom: true,
+    }));
 
     if (allAccessibleCampaigns.length === 0) {
       return {
@@ -535,6 +560,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
         board_props: [],
         campaign_note_items: [],
         campaign_combats: [],
+        library_entries: serializedLibraryEntries,
       };
     }
 
@@ -1048,6 +1074,7 @@ export async function fetchAllDataForUser(user: DbUser, viewAs?: PortalRole) {
           created_at: c.createdAt.toISOString(),
           updated_at: c.updatedAt.toISOString(),
         })),
+      library_entries: serializedLibraryEntries,
     };
   } catch (error) {
     wrapDbError('fetchAllDataForUser', error);
@@ -2988,6 +3015,35 @@ export async function handlePost(routePath: string, body: unknown, user: DbUser)
       return { data: { id: created.id }, status: 201 };
     }
 
+    if (routePath === '/api/library_entries') {
+      const normalized = normalizeLibraryEntryInput(body);
+      const [created] = await db
+        .insert(libraryEntries)
+        .values({
+          userId: user.id,
+          system: normalized.system,
+          kind: normalized.kind,
+          name: normalized.name,
+          category: normalized.category,
+          metaJson: normalized.metaJson,
+          summary: normalized.summary,
+        })
+        .returning();
+      return {
+        data: {
+          id: created.id,
+          system: created.system,
+          kind: created.kind,
+          name: created.name,
+          category: created.category,
+          meta_json: created.metaJson,
+          summary: created.summary,
+          is_custom: true,
+        },
+        status: 201,
+      };
+    }
+
     return { data: { error: 'Rota não encontrada' }, status: 404 };
   } catch (error) {
     wrapDbError(`handlePost(${routePath})`, error);
@@ -4453,6 +4509,41 @@ export async function handlePut(routePath: string, body: unknown, user: DbUser) 
       return { data: { ok: true, layer: nextLayer, light_json: nextLightJson }, status: 200 };
     }
 
+    if (table === 'library_entries') {
+      const [existing] = await db.select().from(libraryEntries).where(eq(libraryEntries.id, recordId)).limit(1);
+      if (!existing) return { data: { error: 'Registro não encontrado.' }, status: 404 };
+      if (existing.userId !== user.id) {
+        throw new HttpError(403, 'Você só pode editar suas próprias entradas da biblioteca.');
+      }
+      const nextName =
+        updates.name !== undefined
+          ? (typeof updates.name === 'string' && updates.name.trim()
+              ? updates.name.trim().slice(0, 140)
+              : (() => {
+                  throw new HttpError(400, 'Informe o nome do item ou magia.');
+                })())
+          : existing.name;
+      const nextSystem = updates.system !== undefined ? normalizeLibrarySystem(updates.system) : normalizeLibrarySystem(existing.system);
+      const nextKind = updates.kind !== undefined ? normalizeLibraryKind(updates.kind) : normalizeLibraryKind(existing.kind);
+      const nextCategory = updates.category !== undefined ? String(updates.category || '').trim().slice(0, 80) : existing.category;
+      const nextSummary = updates.summary !== undefined ? String(updates.summary || '').trim().slice(0, 4000) : existing.summary;
+      const nextMetaJson = updates.meta_json !== undefined ? normalizeLibraryMetaJson(updates.meta_json) : existing.metaJson;
+
+      await db
+        .update(libraryEntries)
+        .set({
+          system: nextSystem,
+          kind: nextKind,
+          name: nextName,
+          category: nextCategory,
+          metaJson: nextMetaJson,
+          summary: nextSummary,
+          updatedAt: new Date(),
+        })
+        .where(eq(libraryEntries.id, recordId));
+      return { data: { ok: true }, status: 200 };
+    }
+
     return { data: { error: 'Tabela inválida' }, status: 400 };
   } catch (error) {
     wrapDbError(`handlePut(${routePath})`, error);
@@ -4676,6 +4767,16 @@ export async function handleDelete(routePath: string, user: DbUser) {
       if (!existing) return { data: { ok: true }, status: 200 };
       await requireCampaignOwner(existing.campaignId, user);
       await db.delete(campaignCombats).where(eq(campaignCombats.id, recordId));
+      return { data: { ok: true }, status: 200 };
+    }
+
+    if (table === 'library_entries') {
+      const [existing] = await db.select().from(libraryEntries).where(eq(libraryEntries.id, recordId)).limit(1);
+      if (!existing) return { data: { ok: true }, status: 200 };
+      if (existing.userId !== user.id) {
+        throw new HttpError(403, 'Você só pode excluir suas próprias entradas da biblioteca.');
+      }
+      await db.delete(libraryEntries).where(eq(libraryEntries.id, recordId));
       return { data: { ok: true }, status: 200 };
     }
 
