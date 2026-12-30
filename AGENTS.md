@@ -24,13 +24,13 @@
 - Itens podem ser revelados por vários testes do mesmo ponto; excluir um teste remove apenas a associação (`item_tests`), sem apagar o item.
 - NPCs sem etapas vinculadas pertencem à cena inteira; quando vinculados a etapas, mantenha a distinção explícita mesmo após remoção de etapas.
 - Tokens de agentes devem pertencer à campanha do mapa; tokens de NPCs e marcadores de pontos/itens devem pertencer à cena; marcadores de transição de cena só podem apontar para outra cena da mesma campanha. Preserve visibilidade (`is_hidden`), travamento (`locked`), enquadramento (`image_position`), grade com metrificação (`grid_meters`), **Imagens de impacto**, **Desenho**, **Névoa com Lanterna (raio/cone)**, **Régua**, **Ping temporário**, **Maquete 2.5D** e **Modo jogo isolado em `/jogo/:sceneId`** (controle exclusivo do token do agente do jogador, régua, ping e dados coloridos).
-- Não use `alert()` bloqueante na interface; use `notifyUser()` / `showAppToast()`.
+- Não use `alert()`, `confirm()` ou `prompt()` bloqueantes na interface; use `notifyUser()` / `showAppToast()`, `confirmAction()` e `askText()`.
 - Preserve mapas, grade, posições de tokens/marcadores, transições e mídia suportada na exportação/importação JSON completa da campanha; não reatribua silenciosamente conteúdo importado sem vínculo — mantenha-o visível para associação manual.
 - Mantenha todos os textos da interface e da documentação em **português brasileiro**, sem jargão técnico ou menções internas de backend expostas ao usuário final.
 
 ## Verificação
 
-- Testes automatizados: `npm test && node --test tests/test_workspace_helpers.cjs`
+- Testes automatizados: `npm test && node --test tests/test_workspace_helpers.cjs` (inclui `tests/test_ui_experience.cjs`, `tests/test_board_overview.cjs`, `tests/test_board_presentation.cjs` e `tests/test_backend.ts`)
 - Checagem de tipos TypeScript: `npm run lint`
 - Build completo (`web/js/auth.js` + `tsc --noEmit`): `npm run build`
 - Sintaxe JavaScript do cliente: `node --check web/js/<arquivo>.js`

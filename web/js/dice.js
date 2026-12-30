@@ -307,8 +307,8 @@ function renderDicePanel() {
             ${r.pavorVal !== null ? `<span class="die-chip pavor mono" title="Dado de Pavor (d${r.pavorDie})">Pavor: ${r.pavorVal}</span>` : ""}
           </div>
           <div style="display:flex; justify-content:center; gap:8px; font-size:13px;" class="mono">
-            <span class="badge">RA: ${r.ra}</span>
-            <span class="badge">RB: ${r.rb}</span>
+            <span class="badge" title="Rolagem Alta (soma dos dois maiores dados)">RA: ${r.ra}</span>
+            <span class="badge" title="Rolagem Baixa (soma dos dois menores dados)">RB: ${r.rb}</span>
           </div>
           ${r.isCrit ? `<div style="margin-top:6px;"><span class="badge success">SUCESSO CRÍTICO!</span></div>` : ""}
           ${r.isFumble ? `<div style="margin-top:6px;"><span class="badge danger">FALHA CRÍTICA!</span></div>` : ""}
@@ -426,7 +426,7 @@ function renderDicePanel() {
       </div>
 
       ${renderDiceColorPickerHtml(true)}
-      <button class="primary" style="width:100%; padding:9px;" onclick="executeSingleRoll()">Rolar Individual</button>
+      <button class="primary" style="width:100%; padding:9px;" onclick="executeSingleRoll()">Rolar dados</button>
 
       ${resultHtml}
 

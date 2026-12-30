@@ -530,7 +530,7 @@ async function deleteCatalogNpc(npcId) {
   if (isPlayerView()) return;
   const npc = state.npcs.find((n) => n.id === npcId);
   if (!npc) return;
-  if (!confirm(`Excluir "${npc.name}" da campanha?`)) return;
+  if (!(await confirmAction(`Excluir "${npc.name}" da campanha?`))) return;
   await api(`/api/npcs/${npcId}`, "DELETE");
   if (state.npcCatalogSelectedId === npcId) {
     state.npcCatalogEditorMode = null;
@@ -1182,8 +1182,8 @@ function renderNpcsCatalogWorkspace() {
   if (!state.activeCampaignId) {
     main.innerHTML = `
       <div class="empty-state">
-        <h2>NENHUMA CAMPANHA ATIVA</h2>
-        <p>Crie ou selecione uma campanha na barra lateral para gerenciar NPCs e criaturas.</p>
+        <h2>Nenhuma campanha ativa</h2>
+        <p>Abra uma campanha na aba Campanhas para gerenciar NPCs e criaturas.</p>
         ${!isPlayerView() ? `<button class="primary" onclick="createCampaign()">+ Criar Primeira Campanha</button>` : ""}
       </div>
     `;
@@ -1282,7 +1282,7 @@ function renderNpcsCatalogWorkspace() {
             ? `<div class="npc-catalog-grid">${filteredNpcs.map((n) => renderCatalogNpcCardHtml(n, playerView)).join("")}</div>`
             : `
               <div class="empty-state" style="min-height: 280px;">
-                <h2>${campNpcs.length ? "NENHUM RESULTADO NO FILTRO" : "BESTIÁRIO DA CAMPANHA VAZIO"}</h2>
+                <h2>${campNpcs.length ? "Nenhum resultado no filtro" : "Nenhum NPC ou criatura ainda"}</h2>
                 <p>
                   ${campNpcs.length
                     ? "Limpe a busca ou ajuste os filtros de categoria e cena para ver os registros."

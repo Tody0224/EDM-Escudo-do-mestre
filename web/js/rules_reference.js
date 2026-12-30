@@ -96,8 +96,8 @@ function getRulesCompendiumForSystem(sys) {
 function getRulesCategoriesForSystem(sys) {
   const compendium = getRulesCompendiumForSystem(sys);
   const cats = ["Todas", ...new Set(compendium.map((sec) => sec.category))];
-  if (sys === "dnd_2024" && !cats.includes("Magias (SRD)")) {
-    cats.push("Magias (SRD)");
+  if (sys === "dnd_2024" && !cats.includes("Magias")) {
+    cats.push("Magias");
   }
   return cats;
 }
@@ -108,7 +108,7 @@ function getFilteredRuleEntries(sys = getEffectiveRulesSystem()) {
   const expandedMap = state.rulesExpandedSections || {};
   const activeCat = state.rulesCategoryFilter || "Todas";
 
-  if (activeCat === "Magias (SRD)") return [];
+  if (activeCat === "Magias") return [];
 
   return compendium.map((sec) => {
     const matchCat = activeCat === "Todas" || sec.category === activeCat;
@@ -203,15 +203,15 @@ function renderDndSpellFilterBar() {
   const levelOpts = [
     { value: "all", label: "Todos os círculos" },
     { value: "0", label: "Truques (0)" },
-    { value: "1", label: "1º círculo" },
-    { value: "2", label: "2º círculo" },
-    { value: "3", label: "3º círculo" },
-    { value: "4", label: "4º círculo" },
-    { value: "5", label: "5º círculo" },
-    { value: "6", label: "6º círculo" },
-    { value: "7", label: "7º círculo" },
-    { value: "8", label: "8º círculo" },
-    { value: "9", label: "9º círculo" }
+    { value: "1", label: "1º nível" },
+    { value: "2", label: "2º nível" },
+    { value: "3", label: "3º nível" },
+    { value: "4", label: "4º nível" },
+    { value: "5", label: "5º nível" },
+    { value: "6", label: "6º nível" },
+    { value: "7", label: "7º nível" },
+    { value: "8", label: "8º nível" },
+    { value: "9", label: "9º nível" }
   ];
 
   return `
@@ -376,7 +376,7 @@ function renderRuleSectionCard(entry, tokens) {
 
 function getRulesResultsCountLabel(sys, entries, spells, showSpells) {
   const activeCat = state.rulesCategoryFilter || "Todas";
-  if (activeCat === "Magias (SRD)") {
+  if (activeCat === "Magias") {
     return `${spells.length} ${spells.length === 1 ? "magia" : "magias"}`;
   }
   const topicText = `${entries.length} ${entries.length === 1 ? "tópico" : "tópicos"}`;
@@ -391,12 +391,12 @@ function renderRulesCardsHtml(sys = getEffectiveRulesSystem()) {
   const tokens = getRuleSearchTokens(state.rulesSearchQuery);
   const activeCat = state.rulesCategoryFilter || "Todas";
   const showSpells = sys === "dnd_2024" && (
-    activeCat === "Magias (SRD)" ||
+    activeCat === "Magias" ||
     (activeCat === "Todas" && (tokens.length > 0 || hasActiveSpellFacets()))
   );
   const spells = showSpells ? getFilteredRulesSpells(sys) : [];
 
-  if (activeCat === "Magias (SRD)") {
+  if (activeCat === "Magias") {
     return renderDndSpellsSectionHtml(spells, tokens);
   }
 
@@ -438,7 +438,7 @@ function renderRulesReferenceWorkspace() {
   const entries = getFilteredRuleEntries(sys);
   const tokens = getRuleSearchTokens(state.rulesSearchQuery);
   const showSpells = sys === "dnd_2024" && (
-    state.rulesCategoryFilter === "Magias (SRD)" ||
+    state.rulesCategoryFilter === "Magias" ||
     (state.rulesCategoryFilter === "Todas" && (tokens.length > 0 || hasActiveSpellFacets()))
   );
   const spells = showSpells ? getFilteredRulesSpells(sys) : [];
@@ -449,7 +449,7 @@ function renderRulesReferenceWorkspace() {
     if (cat === "Todas") {
       return compendium.length + (sys === "dnd_2024" && typeof DND_SPELLS !== "undefined" ? 1 : 0);
     }
-    if (cat === "Magias (SRD)") {
+    if (cat === "Magias") {
       return typeof DND_SPELLS !== "undefined" ? DND_SPELLS.length : 0;
     }
     return compendium.filter((sec) => sec.category === cat).length;
@@ -474,7 +474,7 @@ function renderRulesReferenceWorkspace() {
                 aria-selected="${sys === "dnd_2024"}"
                 class="rules-sys-btn ${sys === "dnd_2024" ? "active" : ""}"
                 onclick="setRulesSystem('dnd_2024')"
-              >D&amp;D 2024 (SRD 5.2)</button>
+              >D&amp;D 2024</button>
             </div>
             <span id="rulesMatchCounter" class="rules-match-count mono tabular">${esc(countLabel)}</span>
           </div>
@@ -590,7 +590,7 @@ function updateRulesSearch(val) {
   }
   const entries = getFilteredRuleEntries(sys);
   const showSpells = sys === "dnd_2024" && (
-    state.rulesCategoryFilter === "Magias (SRD)" ||
+    state.rulesCategoryFilter === "Magias" ||
     (state.rulesCategoryFilter === "Todas" && (Boolean(val.trim()) || hasActiveSpellFacets()))
   );
   const spells = showSpells ? getFilteredRulesSpells(sys) : [];

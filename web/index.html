@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="assets/logo-mark.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
   <link rel="stylesheet" href="css/themes.css" />
   <link rel="stylesheet" href="css/layout.css" />
   <link rel="stylesheet" href="css/scene.css" />
@@ -191,8 +191,8 @@
             <button id="toggleJoinCampaignBtn" type="button" class="sidebar-sub-btn" onclick="toggleSidebarDrawer('playerJoinDrawer', this)" title="Entrar em uma campanha por código de convite">+ Código</button>
             <button id="renameCampaignBtn" class="sidebar-sub-btn" title="Renomear campanha atual">Renomear</button>
             <button id="toggleCampaignFilterBtn" class="sidebar-sub-btn" onclick="toggleSidebarDrawer('campaignFilterDrawer', this)" title="Filtrar ou ordenar campanhas">Filtrar</button>
-            <button id="toggleCampaignJsonBtn" class="sidebar-sub-btn" onclick="toggleSidebarDrawer('campaignJsonDrawer', this)" title="Salvar ou carregar arquivo da campanha">Arquivo</button>
-            <button id="deleteCampaignBtn" class="sidebar-sub-btn danger" title="Arquivar/excluir campanha atual">Excluir</button>
+            <button id="toggleCampaignJsonBtn" class="sidebar-sub-btn" onclick="toggleSidebarDrawer('campaignJsonDrawer', this)" title="Exportar ou importar cópia da campanha">Backup</button>
+            <button id="deleteCampaignBtn" class="sidebar-sub-btn danger" title="Excluir campanha atual">Excluir</button>
           </div>
 
           <!-- Gaveta: Entrar por Código -->
@@ -289,7 +289,7 @@
   <main>
     <nav class="top-toolbar" aria-label="Navegação Principal">
       <div class="topbar-left-group">
-        <button id="toggleLeftSidebarBtn" class="icon-btn" onclick="toggleLeftSidebar()" title="Mostrar ou ocultar arquivo de cenas">&laquo; Arquivo</button>
+        <button id="toggleLeftSidebarBtn" class="icon-btn" onclick="toggleLeftSidebar()" title="Mostrar ou ocultar painel de cenas">&laquo; Cenas</button>
         <div id="topBreadcrumb" class="top-context-breadcrumb mono">
           Escudo do Mestre
         </div>
@@ -303,6 +303,33 @@
       <div class="topbar-utility">
         <span class="topbar-divider" aria-hidden="true"></span>
         <button id="toggleDiceBtn" class="icon-btn">Dados</button>
+        <div id="topAccountMenu" class="top-account-menu hidden">
+          <button
+            id="topAccountBtn"
+            type="button"
+            class="icon-btn top-account-btn"
+            onclick="toggleTopAccountMenu(event)"
+            aria-expanded="false"
+            aria-haspopup="menu"
+            aria-controls="topAccountPopover"
+            title="Conta, tema e sair"
+          >
+            <span id="topAccountName" class="top-account-name">Conta</span>
+            <span class="top-account-caret" aria-hidden="true">▾</span>
+          </button>
+          <div id="topAccountPopover" class="top-account-popover hidden" role="menu">
+            <div class="top-account-popover-head">
+              <strong id="topAccountPopoverName">Conta</strong>
+              <span id="topAccountRole" class="account-role-label">Conta</span>
+            </div>
+            <button id="topThemeToggleBtn" type="button" class="top-account-item" role="menuitem" onclick="toggleSiteThemeFromMenu()">
+              Tema: Escuro
+            </button>
+            <button id="topLogoutBtn" type="button" class="top-account-item danger" role="menuitem" onclick="logoutPortal()">
+              Sair da conta
+            </button>
+          </div>
+        </div>
       </div>
     </nav>
 

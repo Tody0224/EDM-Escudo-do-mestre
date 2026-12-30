@@ -476,6 +476,43 @@ function dndPointBuyCost(scores) {
   return total;
 }
 
+const DND_STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
+
+function assignDndStandardArrayScore(currentScores, targetKey, newValue) {
+  const keys = ["FOR", "DES", "CON", "INT", "SAB", "CAR"];
+  const val = Number(newValue);
+  const next = {};
+  keys.forEach((k, idx) => {
+    next[k] = Number(currentScores?.[k]) || DND_STANDARD_ARRAY[idx];
+  });
+  if (!keys.includes(targetKey) || !DND_STANDARD_ARRAY.includes(val)) return next;
+  const prevVal = next[targetKey];
+  const donorKey = keys.find((k) => k !== targetKey && next[k] === val);
+  next[targetKey] = val;
+  if (donorKey) {
+    next[donorKey] = prevVal;
+  }
+  return next;
+}
+
+function adjustDndPointBuyScore(currentScores, targetKey, delta) {
+  const keys = ["FOR", "DES", "CON", "INT", "SAB", "CAR"];
+  const next = {};
+  keys.forEach((k) => {
+    const raw = Math.trunc(Number(currentScores?.[k]) || 8);
+    next[k] = Math.max(8, Math.min(15, raw));
+  });
+  if (!keys.includes(targetKey)) return { scores: next, spent: dndPointBuyCost(next), changed: false };
+  const candidateVal = Math.max(8, Math.min(15, next[targetKey] + Math.trunc(Number(delta) || 0)));
+  if (candidateVal === next[targetKey]) return { scores: next, spent: dndPointBuyCost(next), changed: false };
+  const candidate = { ...next, [targetKey]: candidateVal };
+  const spent = dndPointBuyCost(candidate);
+  if (spent > 27) {
+    return { scores: next, spent: dndPointBuyCost(next), changed: false };
+  }
+  return { scores: candidate, spent, changed: true };
+}
+
 function computeDndSheetDerived(data, catalog = {}) {
   const level = Math.max(1, Math.min(20, Math.trunc(Number(data?.level) || 1)));
   const profBonus = dndProficiencyBonus(level);
@@ -495,7 +532,12 @@ function computeDndSheetDerived(data, catalog = {}) {
   const hitDie = cls ? Number(cls.hitDie) || 8 : Math.max(6, Math.min(12, Number(data?.hitDie) || 8));
   const avgGain = Math.floor(hitDie / 2) + 1;
   const hasTough = data?.originFeatId === "robusto";
-  const suggestedMaxHp = Math.max(1, hitDie + mods.CON + (level - 1) * Math.max(1, avgGain + mods.CON) + (hasTough ? level * 2 : 0));
+  const isDwarf = data?.speciesId === "anao";
+  const bonusHpPerLevel = (hasTough ? 2 : 0) + (isDwarf ? 1 : 0);
+  const suggestedMaxHp = Math.max(
+    1,
+    hitDie + mods.CON + (level - 1) * Math.max(1, avgGain + mods.CON) + level * bonusHpPerLevel
+  );
 
   let ac = 10 + mods.DES;
   if (data?.classId === "barbaro") ac = Math.max(ac, 10 + mods.DES + mods.CON);
@@ -506,12 +548,15 @@ function computeDndSheetDerived(data, catalog = {}) {
   const initiative = mods.DES + (data?.originFeatId === "alerta" ? profBonus : 0);
   const saveProfs = Array.isArray(data?.savingThrowProfs) ? data.savingThrowProfs : (cls ? cls.saves : []);
   const skillProfs = Array.isArray(data?.skillProfs) ? data.skillProfs : [];
+  const skillExpertise = Array.isArray(data?.skillExpertise) ? data.skillExpertise : [];
   const skillsMeta = Array.isArray(catalog.skills) ? catalog.skills : [];
   const skillBonuses = {};
   for (const sk of skillsMeta) {
     const isProf = skillProfs.includes(sk.key);
-    skillBonuses[sk.key] = (mods[sk.attr] || 0) + (isProf ? profBonus : 0);
+    const isExp = isProf && skillExpertise.includes(sk.key);
+    skillBonuses[sk.key] = (mods[sk.attr] || 0) + (isExp ? profBonus * 2 : isProf ? profBonus : 0);
   }
+  const passivePerception = 10 + (skillBonuses["Percepção"] !== undefined ? skillBonuses["Percepção"] : (mods.SAB || 0));
   const spellAbility = cls?.spellcaster?.ability || null;
   const spellSaveDc = spellAbility ? 8 + profBonus + (mods[spellAbility] || 0) : null;
   const spellAttackBonus = spellAbility ? profBonus + (mods[spellAbility] || 0) : null;
@@ -525,6 +570,7 @@ function computeDndSheetDerived(data, catalog = {}) {
     suggestedMaxHp,
     suggestedAc: ac,
     initiative,
+    passivePerception,
     saveProfs,
     skillBonuses,
     spellAbility,
@@ -538,12 +584,26 @@ function ordemDieMaxValue(dieStr) {
   return m ? Math.max(4, Number(m[1])) : 4;
 }
 
+function parseOrdemLevelFromNivelNex(rawNivelNex) {
+  const raw = String(rawNivelNex || "1").trim();
+  const slashMatch = raw.match(/(\d+)\s*\//);
+  if (slashMatch) {
+    return Math.max(1, Math.min(20, Number(slashMatch[1]) || 1));
+  }
+  const pctOnlyMatch = raw.match(/^(\d+)\s*%$/);
+  if (pctOnlyMatch) {
+    const nex = Number(pctOnlyMatch[1]) || 5;
+    return Math.max(1, Math.min(20, Math.round(nex / 5) || 1));
+  }
+  const firstNum = raw.match(/\d+/);
+  return Math.max(1, Math.min(20, firstNum ? Number(firstNum[0]) : 1));
+}
+
 function computeOrdemSheetDerived(data) {
   const fisicoMax = ordemDieMaxValue(data?.attrFisico);
   const menteMax = ordemDieMaxValue(data?.attrMente);
   const emocaoMax = ordemDieMaxValue(data?.attrEmocao);
-  const nivelMatch = String(data?.nivelNex || "1").match(/\d+/);
-  const level = Math.max(1, Math.min(20, nivelMatch ? Number(nivelMatch[0]) : 1));
+  const level = parseOrdemLevelFromNivelNex(data?.nivelNex);
   return {
     level,
     fisicoMax,
@@ -557,6 +617,21 @@ function computeOrdemSheetDerived(data) {
 function parseSheetRouteHash(rawHash) {
   const clean = String(rawHash || "").replace(/^#/, "").trim();
   if (!clean) return null;
+  const personalWizardMatch = clean.match(/^meus-personagens\/nova(?:\/([a-z0-9_-]+))?$/i);
+  if (personalWizardMatch) {
+    return { mode: "wizard", agentId: null, step: (personalWizardMatch[1] || "conceito").toLowerCase(), context: "personal" };
+  }
+  const personalPrintMatch = clean.match(/^meus-personagens\/(\d+)\/imprimir$/i);
+  if (personalPrintMatch) {
+    return { mode: "print", agentId: Number(personalPrintMatch[1]), step: null, context: "personal" };
+  }
+  const personalEditMatch = clean.match(/^meus-personagens\/(\d+)$/i);
+  if (personalEditMatch) {
+    return { mode: "edit", agentId: Number(personalEditMatch[1]), step: null, context: "personal" };
+  }
+  if (/^meus-personagens$/i.test(clean)) {
+    return { mode: "list", agentId: null, step: null, context: "personal" };
+  }
   const wizardMatch = clean.match(/^ficha\/nova(?:\/([a-z0-9_-]+))?$/i);
   if (wizardMatch) {
     return { mode: "wizard", agentId: null, step: (wizardMatch[1] || "conceito").toLowerCase() };
@@ -573,6 +648,23 @@ function parseSheetRouteHash(rawHash) {
     return { mode: "list", agentId: null, step: null };
   }
   return null;
+}
+
+function planA4PrintPages(data, isDnd = false) {
+  const d = data && typeof data === "object" ? data : {};
+  const spells = isDnd
+    ? (Array.isArray(d.spells) ? d.spells : [])
+    : (typeof getSheetRitualsOrSpells === "function" ? getSheetRitualsOrSpells(d, "ordem_v2") : (Array.isArray(d.rituals) ? d.rituals : []));
+  const items = typeof getSheetEquipmentItems === "function"
+    ? getSheetEquipmentItems(d, isDnd ? "dnd_2024" : "ordem_v2")
+    : (Array.isArray(isDnd ? d.equipmentItems : d.inventoryItems) ? (isDnd ? d.equipmentItems : d.inventoryItems) : []);
+  const needsCompendiumPage = spells.length > 5 || items.length > 6 || items.some((it) => String(it?.summary || "").length > 90);
+  return {
+    totalPages: needsCompendiumPage ? 3 : 2,
+    needsCompendiumPage,
+    spellsCount: spells.length,
+    itemsCount: items.length
+  };
 }
 
 function filterDndSpells(spells, filters = {}) {
@@ -1733,6 +1825,13 @@ function resolveBoardStagePercentCoords(eventOrPoint, stageEl) {
         "0";
       const tiltDeg = clampBoardTilt(parseFloat(tiltRaw) || 54);
       const yawDeg = parseFloat(yawRaw) || 0;
+      const scaleRaw =
+        canvas.style?.getPropertyValue?.("--board-diorama-scale") ||
+        csCanvas?.getPropertyValue?.("--board-diorama-scale") ||
+        stageEl.style?.getPropertyValue?.("--board-diorama-scale") ||
+        csStage?.getPropertyValue?.("--board-diorama-scale") ||
+        "0.86";
+      const dioramaScale = parseFloat(scaleRaw) || 0.86;
       const unprojected = unprojectDioramaClientPoint({
         mx,
         my,
@@ -1743,7 +1842,7 @@ function resolveBoardStagePercentCoords(eventOrPoint, stageEl) {
         perspectivePx,
         perspOriginX,
         perspOriginY,
-        dioramaScale: 0.86,
+        dioramaScale,
         tiltDeg,
         yawDeg
       });

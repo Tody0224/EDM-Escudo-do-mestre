@@ -31,7 +31,10 @@ function createBoardContext() {
     },
     boardSyncChannel: { postMessage(message) { messages.push(message); } },
     $: () => status,
-    alert(message) { alerts.push(message); }
+    alert(message) { alerts.push(message); },
+    notifyUser(message) { alerts.push(message); },
+    confirmAction: async () => true,
+    askText: async (_msg, def) => def || ""
   });
   vm.runInContext(
     fs.readFileSync(path.join(__dirname, "..", "web", "js", "board.js"), "utf8"),

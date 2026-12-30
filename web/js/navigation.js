@@ -14,7 +14,44 @@ function updateLeftSidebarToggleButton() {
   const btn = $("toggleLeftSidebarBtn");
   if (!sb || !btn) return;
   const isCollapsed = sb.classList.contains("collapsed");
-  btn.innerHTML = isCollapsed ? "&raquo; Arquivo" : "&laquo; Arquivo";
+  btn.innerHTML = isCollapsed ? "&raquo; Cenas" : "&laquo; Cenas";
+}
+
+function closeTopAccountMenu() {
+  const pop = $("topAccountPopover");
+  const btn = $("topAccountBtn");
+  if (pop) pop.classList.add("hidden");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function toggleTopAccountMenu(event) {
+  if (event) event.stopPropagation();
+  const pop = $("topAccountPopover");
+  const btn = $("topAccountBtn");
+  if (!pop || !btn) return;
+  const willOpen = pop.classList.contains("hidden");
+  pop.classList.toggle("hidden", !willOpen);
+  btn.setAttribute("aria-expanded", String(willOpen));
+}
+
+function syncTopThemeToggleLabel() {
+  const btn = $("topThemeToggleBtn");
+  if (!btn) return;
+  const isLight = typeof document !== "undefined" && document.body.classList.contains("theme-medo");
+  btn.textContent = isLight ? "Tema: Claro (trocar para Escuro)" : "Tema: Escuro (trocar para Claro)";
+}
+
+function toggleSiteThemeFromMenu() {
+  const isLight = typeof document !== "undefined" && document.body.classList.contains("theme-medo");
+  const nextTheme = isLight ? "theme-morte" : "theme-medo";
+  if (typeof applySiteTheme === "function") {
+    applySiteTheme(nextTheme);
+  } else if (typeof document !== "undefined") {
+    document.body.classList.remove("theme-morte", "theme-medo");
+    document.body.classList.add(nextTheme);
+  }
+  syncTopThemeToggleLabel();
+  closeTopAccountMenu();
 }
 
 function syncMobileDrawerBackdrop() {
@@ -47,6 +84,11 @@ function navigateSheetHash(hash) {
   const parsed = typeof parseSheetRouteHash === "function" ? parseSheetRouteHash(cleanHash) : null;
   if (parsed) {
     state.sheetRoute = parsed;
+    if (parsed.context === "personal") {
+      state.sheetContextMode = "personal";
+    } else if (parsed.context === "campaign") {
+      state.sheetContextMode = "campaign";
+    }
     if (parsed.mode === "wizard" && !state.sheetWizardDraft) {
       if (typeof resetSheetWizardDraft === "function") {
         resetSheetWizardDraft(
@@ -76,6 +118,16 @@ function syncSheetRouteFromHash(shouldRender = true) {
   const parsed = parseSheetRouteHash(window.location.hash);
   if (!parsed) return false;
   state.sheetRoute = parsed;
+  if (parsed.context === "personal") {
+    state.sheetContextMode = "personal";
+  } else if (parsed.context === "campaign") {
+    state.sheetContextMode = "campaign";
+  } else if (parsed.agentId && Array.isArray(state.agents) && state.agents.length) {
+    const found = state.agents.find((a) => a.id === parsed.agentId);
+    if (found && !found.campaign_id && found.is_mine) {
+      state.sheetContextMode = "personal";
+    }
+  }
   if (parsed.mode === "wizard" && !state.sheetWizardDraft && typeof resetSheetWizardDraft === "function") {
     resetSheetWizardDraft(
       state.sheetContextMode === "personal" ? state.newCharacterSystem : getActiveCampaignSystem(),
@@ -95,6 +147,7 @@ function syncSheetRouteFromHash(shouldRender = true) {
 }
 
 function setMainView(mode) {
+  closeTopAccountMenu();
   if (isPlayerView() && (mode === "combat" || mode === "mechanics")) {
     mode = "scene";
   }
@@ -104,17 +157,17 @@ function setMainView(mode) {
   }
   if (mode === "characters") {
     state.sheetContextMode = "personal";
-    state.sheetRoute = { mode: "list", agentId: null, step: null };
-    if (typeof window !== "undefined" && window.location.hash !== "#fichas") {
-      try { window.history.replaceState(null, "", "#fichas"); } catch {}
+    state.sheetRoute = { mode: "list", agentId: null, step: null, context: "personal" };
+    if (typeof window !== "undefined" && window.location.hash !== "#meus-personagens") {
+      try { window.history.replaceState(null, "", "#meus-personagens"); } catch {}
     }
   } else if (mode === "sheets") {
     state.sheetContextMode = "campaign";
-    state.sheetRoute = { mode: "list", agentId: null, step: null };
+    state.sheetRoute = { mode: "list", agentId: null, step: null, context: "campaign" };
     if (typeof window !== "undefined" && window.location.hash !== "#fichas") {
       try { window.history.replaceState(null, "", "#fichas"); } catch {}
     }
-  } else if (typeof window !== "undefined" && /^#fichas?(\/|$)/i.test(window.location.hash)) {
+  } else if (typeof window !== "undefined" && /^#(fichas?|meus-personagens)(\/|$)/i.test(window.location.hash)) {
     try {
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
     } catch {
@@ -134,6 +187,10 @@ function renderAccountStrip() {
   const nameEl = $("accountNameLabel");
   const badgeEl = $("accountRoleBadge");
   const logoutBtn = $("logoutBtn");
+  const topMenu = $("topAccountMenu");
+  const topName = $("topAccountName");
+  const topPopName = $("topAccountPopoverName");
+  const topRole = $("topAccountRole");
   const user = state.authUser;
 
   if (!user) {
@@ -143,25 +200,38 @@ function renderAccountStrip() {
       badgeEl.className = "account-role-label";
     }
     if (logoutBtn) logoutBtn.classList.add("hidden");
+    if (topMenu) topMenu.classList.add("hidden");
+    closeTopAccountMenu();
     return;
   }
 
-  if (nameEl) nameEl.textContent = user.displayName || user.username || user.email;
+  const displayName = user.displayName || user.username || user.email;
+  const activeCamp = getActiveCampaign();
+  const isPlayer = isPlayerView();
+  const label = !activeCamp
+    ? "Conta"
+    : state.viewAsPlayer
+      ? "Visão Jogador"
+      : activeCamp.is_owner
+        ? "Mestre"
+        : "Jogador";
+  const badgeTone = !activeCamp ? "" : isPlayer ? "info" : "primary";
+
+  if (nameEl) nameEl.textContent = displayName;
   if (badgeEl) {
-    const activeCamp = getActiveCampaign();
-    const isPlayer = isPlayerView();
-    const label = !activeCamp
-      ? "Conta"
-      : state.viewAsPlayer
-        ? "Visão Jogador"
-        : activeCamp.is_owner
-          ? "Mestre"
-          : "Jogador";
-    const badgeTone = !activeCamp ? "" : isPlayer ? "info" : "primary";
     badgeEl.textContent = label;
     badgeEl.className = `account-role-label ${badgeTone}`.trim();
   }
   if (logoutBtn) logoutBtn.classList.remove("hidden");
+
+  if (topMenu) topMenu.classList.remove("hidden");
+  if (topName) topName.textContent = displayName;
+  if (topPopName) topPopName.textContent = displayName;
+  if (topRole) {
+    topRole.textContent = label;
+    topRole.className = `account-role-label ${badgeTone}`.trim();
+  }
+  syncTopThemeToggleLabel();
 }
 
 function renderAll() {
@@ -211,7 +281,7 @@ function updateTopNavButtons() {
   const inCampaign = isCampaignViewMode(state.viewMode) && Boolean(camp);
 
   if ($("navCampaignsBtn")) {
-    $("navCampaignsBtn").classList.toggle("primary", state.viewMode === "campaigns" || inCampaign);
+    $("navCampaignsBtn").classList.toggle("primary", state.viewMode === "campaigns");
   }
   if ($("navCharactersBtn")) {
     $("navCharactersBtn").classList.toggle("primary", state.viewMode === "characters");
@@ -471,7 +541,7 @@ function renderSidebar() {
       $("renameCampaignBtn").disabled = !canManageCamp;
     }
     if ($("toggleCampaignJsonBtn")) {
-      $("toggleCampaignJsonBtn").classList.toggle("hidden", !canCreateCampaign);
+      $("toggleCampaignJsonBtn").classList.toggle("hidden", !canManageCamp);
     }
     if ($("exportCampaignJsonBtn")) {
       $("exportCampaignJsonBtn").disabled = !canManageCamp;
@@ -533,6 +603,8 @@ function renderSidebar() {
     scenes.forEach((s, index) => {
       const div = document.createElement("div");
       div.className = `scene-item ${s.id === state.activeSceneId ? "active" : ""}`;
+      div.setAttribute("role", "button");
+      div.setAttribute("tabindex", "0");
       const numLabel = String(index + 1).padStart(2, "0");
       div.innerHTML = `
         <span class="scene-index-badge mono">${numLabel}</span>
@@ -547,10 +619,14 @@ function renderSidebar() {
           </div>
         ` : ""}
       `;
-      div.onclick = () => {
+      const selectScene = () => {
         state.activeSceneId = s.id;
         state.activeStepId = null;
-        state.viewMode = "scene";
+        if (state.viewMode !== "board") {
+          state.viewMode = "scene";
+        } else {
+          state.boardSceneId = s.id;
+        }
         cancelAllInlineForms(true);
         if (isCompactViewport()) {
           $("leftSidebar")?.classList.add("collapsed");
@@ -558,6 +634,13 @@ function renderSidebar() {
         }
         renderAll();
         syncMobileDrawerBackdrop();
+      };
+      div.onclick = selectScene;
+      div.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          selectScene();
+        }
       };
       list.appendChild(div);
     });
@@ -584,6 +667,15 @@ if (typeof window !== "undefined") {
   syncSheetRouteFromHash(false);
   window.addEventListener("hashchange", () => {
     syncSheetRouteFromHash(true);
+  });
+  document.addEventListener("click", (ev) => {
+    const menu = $("topAccountMenu");
+    if (menu && !menu.contains(ev.target)) {
+      closeTopAccountMenu();
+    }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") closeTopAccountMenu();
   });
   let wasCompactViewport = isCompactViewport();
   window.addEventListener("resize", () => {

@@ -248,6 +248,150 @@ function notifyUser(message, tone = "info", durationMs = 3600) {
   }
 }
 
+function confirmAction(messageOrOpts) {
+  const opts = typeof messageOrOpts === "string"
+    ? { message: messageOrOpts }
+    : (messageOrOpts || {});
+  const title = String(opts.title || "Confirmar ação");
+  const message = String(opts.message || "Deseja continuar?");
+  const confirmLabel = String(opts.confirmLabel || "Confirmar");
+  const cancelLabel = String(opts.cancelLabel || "Cancelar");
+  const isDanger = opts.danger !== false;
+
+  if (typeof document === "undefined" || !document.body) {
+    return Promise.resolve(true);
+  }
+
+  return new Promise((resolve) => {
+    const existing = document.getElementById("appConfirmModal");
+    if (existing) existing.remove();
+
+    const overlay = document.createElement("div");
+    overlay.id = "appConfirmModal";
+    overlay.className = "app-modal-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.innerHTML = `
+      <div class="app-modal-card" style="max-width:440px;">
+        <div class="app-modal-header">
+          <div>
+            <h3>${esc(title)}</h3>
+          </div>
+          <button type="button" class="icon-btn" data-confirm-cancel aria-label="Fechar">✕</button>
+        </div>
+        <p class="app-modal-sub" style="color:var(--text);font-size:13.5px;line-height:1.5;margin:4px 0 8px;">${esc(message)}</p>
+        <div class="app-modal-actions">
+          <button type="button" class="icon-btn" data-confirm-cancel>${esc(cancelLabel)}</button>
+          <button type="button" class="${isDanger ? "danger" : "primary"}" data-confirm-ok>${esc(confirmLabel)}</button>
+        </div>
+      </div>
+    `;
+
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener("keydown", onKey);
+      overlay.remove();
+      resolve(Boolean(val));
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") finish(false);
+    };
+
+    overlay.addEventListener("click", (ev) => {
+      if (ev.target === overlay) finish(false);
+    });
+    overlay.querySelectorAll("[data-confirm-cancel]").forEach((btn) => {
+      btn.addEventListener("click", () => finish(false));
+    });
+    const okBtn = overlay.querySelector("[data-confirm-ok]");
+    okBtn?.addEventListener("click", () => finish(true));
+
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(overlay);
+    okBtn?.focus();
+  });
+}
+
+function askText(messageOrOpts, defaultValue = "") {
+  const opts = typeof messageOrOpts === "string"
+    ? { title: messageOrOpts, defaultValue }
+    : (messageOrOpts || {});
+  const title = String(opts.title || "Informar texto");
+  const message = String(opts.message || "");
+  const placeholder = String(opts.placeholder || "");
+  const initial = String(opts.defaultValue !== undefined ? opts.defaultValue : defaultValue || "");
+  const confirmLabel = String(opts.confirmLabel || "Salvar");
+
+  if (typeof document === "undefined" || !document.body) {
+    return Promise.resolve(initial || null);
+  }
+
+  return new Promise((resolve) => {
+    const existing = document.getElementById("appPromptModal");
+    if (existing) existing.remove();
+
+    const overlay = document.createElement("div");
+    overlay.id = "appPromptModal";
+    overlay.className = "app-modal-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.innerHTML = `
+      <div class="app-modal-card" style="max-width:440px;">
+        <div class="app-modal-header">
+          <div>
+            <h3>${esc(title)}</h3>
+            ${message ? `<p class="app-modal-sub">${esc(message)}</p>` : ""}
+          </div>
+          <button type="button" class="icon-btn" data-prompt-cancel aria-label="Fechar">✕</button>
+        </div>
+        <form id="appPromptForm" class="app-modal-form">
+          <div class="app-modal-field">
+            <input id="appPromptInput" type="text" value="${esc(initial)}" placeholder="${esc(placeholder)}" maxlength="200" />
+          </div>
+          <div class="app-modal-actions">
+            <button type="button" class="icon-btn" data-prompt-cancel>Cancelar</button>
+            <button type="submit" class="primary">${esc(confirmLabel)}</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener("keydown", onKey);
+      overlay.remove();
+      resolve(val);
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") finish(null);
+    };
+
+    overlay.addEventListener("click", (ev) => {
+      if (ev.target === overlay) finish(null);
+    });
+    overlay.querySelectorAll("[data-prompt-cancel]").forEach((btn) => {
+      btn.addEventListener("click", () => finish(null));
+    });
+    const form = overlay.querySelector("#appPromptForm");
+    const input = overlay.querySelector("#appPromptInput");
+    form?.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      finish(input ? input.value : "");
+    });
+
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(overlay);
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  });
+}
+
 function getAuthTokenSync() {
   if (typeof EscudoAuth !== "undefined") {
     return EscudoAuth.getCachedToken?.() || "";
@@ -676,6 +820,9 @@ function createDefaultAgentData() {
     dejavuTitle: "Mecânica Especial",
     dejavuDesc: "",
     dejavuPoints: ["○", "○", "○"],
+    defesa: "",
+    protecaoPa: "",
+    attacks: [],
     inventoryLines: Array(18).fill(""),
     inventoryItems: [],
     rituals: [],
@@ -694,20 +841,25 @@ function createDefaultDndAgentData() {
     subclass: "",
     speciesId: "humano",
     backgroundId: "soldado",
-    originFeatId: "alerta",
+    originFeatId: "atacante_selvagem",
     alignment: "Neutro",
     scoreMethod: "array",
     abilityScores: { FOR: 15, DES: 14, CON: 13, INT: 12, SAB: 10, CAR: 8 },
-    abilityBonuses: { FOR: 0, DES: 0, CON: 0, INT: 0, SAB: 0, CAR: 0 },
+    abilityBonuses: { FOR: 2, DES: 0, CON: 1, INT: 0, SAB: 0, CAR: 0 },
     savingThrowProfs: ["FOR", "CON"],
-    skillProfs: [],
+    skillProfs: ["Atletismo", "Intimidação"],
+    skillExpertise: [],
     hpCurrent: "12",
     hpMax: "12",
     hpTemp: "0",
-    ac: "10",
+    ac: "16",
     speed: "9 m",
+    heroicInspiration: false,
+    deathSaves: { success: 0, failure: 0 },
+    spellSlots: {},
+    languages: "Comum",
     tools: "",
-    attacks: [],
+    attacks: [{ name: "Espada Longa", bonus: "+5", damage: "1d8 + 3 cortante" }],
     equipment: [],
     equipmentItems: [],
     features: [],

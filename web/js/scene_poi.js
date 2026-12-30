@@ -88,14 +88,14 @@ function renderPoiBlock(p) {
                 onclick="toggleAddTestInPoi(${p.id})"
                 title="Adicionar novo teste"
               >
-                ${isAddingTest ? "× Teste" : "+ Teste"}
+                ${isAddingTest ? "Cancelar" : "+ Teste"}
               </button>
               <button
                 class="poi-sub-tab-add-btn ${isAddingItem ? "active" : ""}"
                 onclick="toggleAddItemInPoi(${p.id})"
                 title="Adicionar achado direto"
               >
-                ${isAddingItem ? "× Achado" : "+ Achado"}
+                ${isAddingItem ? "Cancelar" : "+ Achado"}
               </button>
             ` : ""}
           </div>

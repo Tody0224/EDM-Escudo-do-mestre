@@ -119,12 +119,9 @@ function renderWorkspace() {
         <button class="pill-btn scene-mode-tab ${f === "npcs" ? "active" : ""}" onclick="setSceneFilter('npcs')">
           NPCs (${sceneNpcs.length})
         </button>
-        <button class="pill-btn scene-action-pill" onclick="openSceneBoard(${scene.id})" title="Abrir mapa e tokens desta cena">
-          Tabuleiro
-        </button>
         ${!playerView ? `
-          <button class="pill-btn accent scene-action-pill" onclick="loadSceneEncounterIntoCombat(false); setMainView('combat');" title="Enviar agentes e NPCs desta cena ao combate">
-            Combate
+          <button class="pill-btn accent scene-action-pill" onclick="loadSceneEncounterIntoCombat(false); setMainView('combat');" title="Carregar personagens e NPCs desta cena na aba Combate">
+            Iniciar combate
           </button>
         ` : ""}
         ${showEtapas ? `

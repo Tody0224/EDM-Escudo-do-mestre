@@ -450,7 +450,7 @@ function getPreviousBoardScenes(sceneId) {
 
 function advanceBoardScene(sceneId) {
   if (!getNextBoardScenes(state.boardSceneId).some((entry) => entry.scene.id === sceneId)) {
-    alert("A próxima cena não está disponível. Atualize as cenas e tente novamente.");
+    notifyUser("A próxima cena não está disponível. Atualize as cenas e tente novamente.");
     return;
   }
   state.boardSceneHistory.push(state.boardSceneId);
@@ -460,7 +460,7 @@ function advanceBoardScene(sceneId) {
 
 function returnBoardScene(sceneId) {
   if (!getPreviousBoardScenes(state.boardSceneId).some((entry) => entry.scene.id === sceneId)) {
-    alert("A cena anterior não está disponível. Atualize as cenas e tente novamente.");
+    notifyUser("A cena anterior não está disponível. Atualize as cenas e tente novamente.");
     return;
   }
   if (state.boardSceneHistory[state.boardSceneHistory.length - 1] === sceneId) {
@@ -816,7 +816,7 @@ async function saveBoardBranch() {
     cleanedTargets.push({ scene_id: sid, label: String(row.label || "").trim().slice(0, 120) });
   }
   if (!fromSceneId || cleanedTargets.length < 2) {
-    alert("Escolha uma cena de origem e pelo menos duas cenas de destino diferentes.");
+    notifyUser("Escolha uma cena de origem e pelo menos duas cenas de destino diferentes.");
     return;
   }
   const fromScene = scenes.find((s) => s.id === fromSceneId);
@@ -881,7 +881,7 @@ async function saveBoardBranch() {
     state.boardBranchDraft = null;
     await loadAllData();
   } catch (error) {
-    alert(error.message || "Não foi possível salvar o ponto de bifurcação.");
+    notifyUser(error.message || "Não foi possível salvar o ponto de bifurcação.");
   }
 }
 
@@ -1250,7 +1250,7 @@ async function createBoardTransition() {
   const fromSceneId = Number($("boardLinkFrom").value);
   const toSceneId = Number($("boardLinkTo").value);
   if (!fromSceneId || !toSceneId || fromSceneId === toSceneId) {
-    alert("Escolha duas cenas diferentes para criar uma transição.");
+    notifyUser("Escolha duas cenas diferentes para criar uma transição.");
     return;
   }
   await api("/api/scene_links", "POST", {
@@ -1515,14 +1515,16 @@ function renderSceneBoard(scene) {
             </div>
             ${diorama ? `
               <div class="board-zoom-controls board-diorama-controls" role="group" aria-label="Giro e inclinação da maquete">
-                <button type="button" onclick="rotateBoardDiorama(-45)" title="Girar maquete para a esquerda">⟲</button>
-                <span id="boardDioramaYawLabel" title="Ângulo de rotação da maquete">${dioramaYaw}°</span>
-                <button type="button" onclick="rotateBoardDiorama(45)" title="Girar maquete para a direita">⟳</button>
+                <span class="board-diorama-mini-label" aria-hidden="true">Girar</span>
+                <button type="button" onclick="rotateBoardDiorama(-45)" title="Girar maquete para a esquerda (tecla Q)">⟲</button>
+                <span id="boardDioramaYawLabel" title="Rotação atual da maquete">${dioramaYaw}°</span>
+                <button type="button" onclick="rotateBoardDiorama(45)" title="Girar maquete para a direita (tecla E)">⟳</button>
                 <input id="boardDioramaYawSlider" type="range" min="0" max="360" step="1" value="${dioramaYaw}" aria-label="Rotação da maquete" title="Girar maquete (${dioramaYaw}°)" onpointerdown="setBoardDioramaInteracting(true)" onpointerup="setBoardDioramaInteracting(false)" onchange="setBoardDioramaInteracting(false)" oninput="setBoardDioramaYaw(this.value)" />
                 <span class="board-diorama-sep" aria-hidden="true"></span>
-                <span class="board-diorama-mini-label" aria-hidden="true">Ângulo</span>
+                <span class="board-diorama-mini-label" aria-hidden="true">Inclinar</span>
+                <span id="boardDioramaTiltLabel" title="Inclinação atual da câmera">${dioramaTilt}°</span>
                 <input id="boardDioramaTiltSlider" type="range" min="24" max="72" step="1" value="${dioramaTilt}" aria-label="Inclinação da maquete" title="Inclinar câmera (${dioramaTilt}°)" onpointerdown="setBoardDioramaInteracting(true)" onpointerup="setBoardDioramaInteracting(false)" onchange="setBoardDioramaInteracting(false)" oninput="setBoardDioramaTilt(this.value)" />
-                <button type="button" onclick="resetBoardDioramaCamera()" title="Centralizar ângulo da maquete">Resetar</button>
+                <button type="button" onclick="resetBoardDioramaCamera()" title="Voltar para a visão padrão da maquete">Visão padrão</button>
               </div>
             ` : ""}
             ${renderBoardPlayerDrawer(scene)}
@@ -1671,7 +1673,7 @@ async function toggleBoardSound(id) {
     else player.pause();
     publishBoardSoundSync(true);
   } catch (error) {
-    alert(`Não foi possível reproduzir o áudio: ${error.message}`);
+    notifyUser(`Não foi possível reproduzir o áudio: ${error.message}`);
   }
 }
 
@@ -1693,18 +1695,18 @@ function toggleBoardOverviewSound() {
 async function addCampaignSound() {
   const file = $("boardSoundFile").files[0];
   if (!file) {
-    alert("Selecione um áudio MP3, WAV, OGG ou M4A.");
+    notifyUser("Selecione um áudio MP3, WAV, OGG ou M4A.");
     return;
   }
   const title = file.name.trim();
   const extension = title.split(".").pop().toLowerCase();
   const mime = { mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4" }[extension];
   if (!mime || !title || Array.from(title).length > 200) {
-    alert("Selecione um áudio MP3, WAV, OGG ou M4A com nome de até 200 caracteres.");
+    notifyUser("Selecione um áudio MP3, WAV, OGG ou M4A com nome de até 200 caracteres.");
     return;
   }
   if (!file.size || file.size > 4 * 1024 * 1024 * 1024) {
-    alert("O áudio deve ter até 4 GB e não pode estar vazio.");
+    notifyUser("O áudio deve ter até 4 GB e não pode estar vazio.");
     return;
   }
   try {
@@ -1712,12 +1714,12 @@ async function addCampaignSound() {
     await api(`/api/campaign_sounds/audio?${params}`, "POST", file, mime);
     await loadAllData();
   } catch (error) {
-    alert(`Não foi possível adicionar o áudio: ${error.message}`);
+    notifyUser(`Não foi possível adicionar o áudio: ${error.message}`);
   }
 }
 
 async function deleteCampaignSound(id) {
-  if (!confirm("Excluir este áudio da campanha?")) return;
+  if (!(await confirmAction("Excluir este áudio da campanha?"))) return;
   try {
     await api(`/api/campaign_sounds/${id}`, "DELETE");
     const player = boardSoundPlayers.get(id);
@@ -1730,7 +1732,7 @@ async function deleteCampaignSound(id) {
     publishBoardSoundSync(true);
     await loadAllData();
   } catch (error) {
-    alert(`Não foi possível excluir o áudio: ${error.message}`);
+    notifyUser(`Não foi possível excluir o áudio: ${error.message}`);
   }
 }
 
@@ -2985,7 +2987,7 @@ async function stopBoardPropResize(event) {
   } catch (error) {
     prop.scale = prevScale;
     resize.node.style.setProperty("--prop-scale", String(prevScale));
-    alert(error.message || "Não foi possível redimensionar o objeto.");
+    notifyUser(error.message || "Não foi possível redimensionar o objeto.");
   }
 }
 
@@ -3266,7 +3268,7 @@ async function stopBoardElement() {
 async function addBoardToken(sceneId) {
   const value = $("boardEntitySelect").value;
   if (!value) {
-    alert("Selecione uma ficha para colocar no mapa.");
+    notifyUser("Selecione uma ficha para colocar no mapa.");
     return;
   }
   const [entityType, rawId] = value.split(":");
@@ -3294,7 +3296,7 @@ async function addBoardToken(sceneId) {
 async function addBoardMarker(sceneId) {
   const value = $("boardMarkerSelect").value;
   if (!value) {
-    alert("Selecione uma cena, ponto de interesse ou pista.");
+    notifyUser("Selecione uma cena, ponto de interesse ou pista.");
     return;
   }
   const [targetType, rawId] = value.split(":");
@@ -3302,13 +3304,13 @@ async function addBoardMarker(sceneId) {
   if (targetType === "poi") {
     const poi = (state.pois || []).find((entry) => Number(entry.id) === targetId);
     if (!poi || Number(poi.scene_id) !== Number(sceneId)) {
-      alert("Este ponto de interesse não pertence à cena atual.");
+      notifyUser("Este ponto de interesse não pertence à cena atual.");
       return;
     }
   } else if (targetType === "item") {
     const item = (state.items || []).find((entry) => Number(entry.id) === targetId);
     if (!item || Number(item.scene_id) !== Number(sceneId)) {
-      alert("Esta pista não pertence à cena atual.");
+      notifyUser("Esta pista não pertence à cena atual.");
       return;
     }
   }
@@ -3345,7 +3347,7 @@ function sendBoardPresentation(action, extra = {}, { optionalReceiver = false } 
   if (!boardSyncChannel) {
     const message = "A janela de jogo não está disponível neste navegador.";
     setBoardPresentationStatus(message);
-    if (!optionalReceiver) alert(message);
+    if (!optionalReceiver) notifyUser(message);
     return;
   }
   if (action === "scene") {
@@ -3373,7 +3375,7 @@ function sendBoardPresentation(action, extra = {}, { optionalReceiver = false } 
       ? optionalTimeoutLabel
       : "Nenhuma janela de jogo respondeu.");
     if (!optionalReceiver) {
-      alert("Nenhuma janela de jogo desta campanha respondeu. Abra o modo jogo e tente novamente.");
+      notifyUser("Nenhuma janela de jogo desta campanha respondeu. Abra o modo jogo e tente novamente.");
     }
   }, 4000);
   boardPresentationRequests.set(requestId, { timeout, action, optionalReceiver });
@@ -3587,7 +3589,7 @@ function acknowledgeBoardPresentation(message) {
       return;
     }
     setBoardPresentationStatus("Falha ao enviar para a janela de jogo.");
-    alert(`Não foi possível apresentar na janela de jogo: ${message.error}`);
+    notifyUser(`Não foi possível apresentar na janela de jogo: ${message.error}`);
     return;
   }
   if (request.action === "video-control" && state.boardVideoPlayback?.needsUserGesture) return;
@@ -3602,7 +3604,7 @@ function acknowledgeBoardPresentation(message) {
 
 async function addSceneMedia(sceneId, kind) {
   if (kind !== "video" && kind !== "image") {
-    alert("Tipo de mídia inválido.");
+    notifyUser("Tipo de mídia inválido.");
     return;
   }
   const input = $(kind === "video" ? "boardVideoFile" : "boardImageFile");
@@ -3610,7 +3612,7 @@ async function addSceneMedia(sceneId, kind) {
   if (!files.length) {
     const msg = "Selecione uma imagem ou vídeo.";
     setBoardMediaTransferStatus(kind, msg);
-    alert(msg);
+    notifyUser(msg);
     return;
   }
   if (kind === "video") {
@@ -3619,14 +3621,14 @@ async function addSceneMedia(sceneId, kind) {
     if (!title || Array.from(title).length > 200) {
       const msg = "O nome do arquivo deve ter de 1 a 200 caracteres. Renomeie o arquivo e tente novamente.";
       setBoardMediaTransferStatus("video", msg);
-      alert(msg);
+      notifyUser(msg);
       return;
     }
     const videoMime = inferBoardVideoMime(file);
     if (!videoMime) {
       const msg = "Selecione um vídeo MP4 ou WebM.";
       setBoardMediaTransferStatus("video", msg);
-      alert(msg);
+      notifyUser(msg);
       return;
     }
     const maxSizeMb = 4096;
@@ -3634,7 +3636,7 @@ async function addSceneMedia(sceneId, kind) {
     if (file.size > maxBytes || !file.size) {
       const msg = `O arquivo deve ter no máximo ${maxSizeMb} MB e não pode estar vazio.`;
       setBoardMediaTransferStatus("video", msg);
-      alert(msg);
+      notifyUser(msg);
       return;
     }
     setBoardVideoUploadUi(true);
@@ -3648,7 +3650,7 @@ async function addSceneMedia(sceneId, kind) {
     } catch (error) {
       const errMsg = `Não foi possível adicionar a mídia: ${error.message}`;
       setBoardMediaTransferStatus("video", errMsg);
-      alert(errMsg);
+      notifyUser(errMsg);
     } finally {
       setBoardVideoUploadUi(false);
     }
@@ -3666,19 +3668,19 @@ async function addSceneMedia(sceneId, kind) {
       if (!title || Array.from(title).length > 200) {
         const msg = "O nome do arquivo deve ter de 1 a 200 caracteres. Renomeie o arquivo e tente novamente.";
         setBoardMediaTransferStatus("image", msg);
-        alert(msg);
+        notifyUser(msg);
         return;
       }
       if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
         const msg = "Selecione uma imagem PNG, JPEG ou WebP.";
         setBoardMediaTransferStatus("image", msg);
-        alert(msg);
+        notifyUser(msg);
         return;
       }
       if (file.size > BOARD_MAX_IMAGE_BYTES || !file.size) {
         const msg = `O arquivo deve ter no máximo ${BOARD_MAX_IMAGE_MB} MB e não pode estar vazio.`;
         setBoardMediaTransferStatus("image", msg);
-        alert(msg);
+        notifyUser(msg);
         return;
       }
       const dataUrl = await readBoardImage(file);
@@ -3712,17 +3714,17 @@ async function addSceneMedia(sceneId, kind) {
   } catch (error) {
     const errMsg = `Não foi possível adicionar a mídia: ${error.message}`;
     setBoardMediaTransferStatus("image", errMsg);
-    alert(errMsg);
+    notifyUser(errMsg);
   }
 }
 
 async function deleteSceneMedia(mediaId) {
-  if (!confirm("Excluir esta mídia da cena?")) return;
+  if (!(await confirmAction("Excluir esta mídia da cena?"))) return;
   try {
     await api(`/api/scene_media/${mediaId}`, "DELETE");
     await loadAllData();
   } catch (error) {
-    alert(`Não foi possível excluir a mídia: ${error.message}`);
+    notifyUser(`Não foi possível excluir a mídia: ${error.message}`);
   }
 }
 
@@ -3821,7 +3823,7 @@ async function downloadSceneMedia(mediaId) {
   } catch (error) {
     const errMsg = `Não foi possível baixar a mídia: ${error.message}`;
     setBoardMediaTransferStatus(transferKind, errMsg);
-    alert(errMsg);
+    notifyUser(errMsg);
   } finally {
     setBoardMediaDownloadUi(mediaId, false);
   }
@@ -4217,7 +4219,7 @@ async function handleBoardPresentation(message) {
     }
   } catch (error) {
     acknowledge(error.message);
-    alert(`Não foi possível apresentar a mídia: ${error.message}`);
+    notifyUser(`Não foi possível apresentar a mídia: ${error.message}`);
   }
 }
 
@@ -4277,7 +4279,7 @@ async function updateBoardSettings(sceneId, field, value) {
     scene.snap_to_grid = prevSnap;
     syncBoardGridDom(scene);
     publishBoardGridSync(scene);
-    alert(error.message || "Não foi possível atualizar as configurações da grade.");
+    notifyUser(error.message || "Não foi possível atualizar as configurações da grade.");
   }
 }
 
@@ -4305,7 +4307,7 @@ async function setBoardGridToTokenSize(sceneId) {
     scene.grid_size = prevGridSize;
     syncBoardGridDom(scene);
     publishBoardGridSync(scene);
-    alert(error.message || "Não foi possível ajustar a grade ao tamanho do token.");
+    notifyUser(error.message || "Não foi possível ajustar a grade ao tamanho do token.");
   }
 }
 
@@ -4313,12 +4315,12 @@ async function uploadBoardMap(event, sceneId) {
   const file = event.target.files?.[0];
   if (!file) return;
   if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-    alert("Escolha um mapa no formato PNG, JPEG ou WebP.");
+    notifyUser("Escolha um mapa no formato PNG, JPEG ou WebP.");
     event.target.value = "";
     return;
   }
   if (file.size > BOARD_MAX_IMAGE_BYTES) {
-    alert(`O mapa deve ter no máximo ${BOARD_MAX_IMAGE_MB} MB.`);
+    notifyUser(`O mapa deve ter no máximo ${BOARD_MAX_IMAGE_MB} MB.`);
     event.target.value = "";
     return;
   }
@@ -4326,7 +4328,7 @@ async function uploadBoardMap(event, sceneId) {
   try {
     dataUrl = await readBoardImage(file);
   } catch (error) {
-    alert(error.message);
+    notifyUser(error.message);
     return;
   }
   await api(`/api/scenes/${sceneId}`, "PUT", { map_image_data: dataUrl });
@@ -4356,12 +4358,12 @@ async function uploadBoardTokenImage(event, tokenId) {
   const file = event.target.files?.[0];
   if (!file) return;
   if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-    alert("Escolha uma imagem no formato PNG, JPEG ou WebP.");
+    notifyUser("Escolha uma imagem no formato PNG, JPEG ou WebP.");
     event.target.value = "";
     return;
   }
   if (file.size > BOARD_MAX_IMAGE_BYTES) {
-    alert(`A imagem do token deve ter no máximo ${BOARD_MAX_IMAGE_MB} MB.`);
+    notifyUser(`A imagem do token deve ter no máximo ${BOARD_MAX_IMAGE_MB} MB.`);
     event.target.value = "";
     return;
   }
@@ -4369,7 +4371,7 @@ async function uploadBoardTokenImage(event, tokenId) {
   try {
     dataUrl = await readBoardImage(file);
   } catch (error) {
-    alert(error.message);
+    notifyUser(error.message);
     return;
   }
   await api(`/api/board_tokens/${tokenId}`, "PUT", { image_data: dataUrl });
@@ -4832,19 +4834,27 @@ function handleBoardTokenArrowKeys(event) {
     return;
   }
 
-  const activeTarget = resolveActiveKeyboardBoardElement(target);
-  if (!activeTarget) return;
-
   const lowerKey = String(event.key || "").toLowerCase();
-  if ((lowerKey === "q" || lowerKey === "e") && typeof applyQuickTokenLight === "function" && typeof parseTokenLightConfig === "function") {
-    const cfg = parseTokenLightConfig(activeTarget.item.light_json);
-    if (cfg.enabled && cfg.mode === "cone") {
+  const activeTarget = resolveActiveKeyboardBoardElement(target);
+
+  if (lowerKey === "q" || lowerKey === "e") {
+    if (activeTarget && typeof applyQuickTokenLight === "function" && typeof parseTokenLightConfig === "function") {
+      const cfg = parseTokenLightConfig(activeTarget.item.light_json);
+      if (cfg.enabled && cfg.mode === "cone") {
+        event.preventDefault();
+        const delta = lowerKey === "q" ? -15 : 15;
+        applyQuickTokenLight(`${activeTarget.kind}:${activeTarget.item.id}`, { directionDeg: (cfg.directionDeg + delta + 360) % 360 });
+        return;
+      }
+    }
+    if (state.boardDioramaMode && typeof rotateBoardDiorama === "function") {
       event.preventDefault();
-      const delta = lowerKey === "q" ? -15 : 15;
-      applyQuickTokenLight(`${activeTarget.kind}:${activeTarget.item.id}`, { directionDeg: (cfg.directionDeg + delta + 360) % 360 });
+      rotateBoardDiorama(lowerKey === "q" ? -15 : 15);
       return;
     }
   }
+
+  if (!activeTarget) return;
 
   const resolved = typeof resolveKeyboardTokenMoveDirection === "function"
     ? resolveKeyboardTokenMoveDirection(event.key, Boolean(state.boardDioramaMode), state.boardDioramaYaw || 0)
@@ -5174,7 +5184,7 @@ async function placePlayerAgentToken(sceneId, agentId) {
     });
     await loadAllData();
   } catch (error) {
-    alert(error.message || "Não foi possível colocar o token no mapa.");
+    notifyUser(error.message || "Não foi possível colocar o token no mapa.");
   }
 }
 
@@ -5186,7 +5196,7 @@ async function setTokenImagePosition(tokenId, pos) {
     state.boardContextMenu = null;
     renderBoardWorkspace();
   } catch (error) {
-    alert(error.message || "Não foi possível atualizar o enquadramento.");
+    notifyUser(error.message || "Não foi possível atualizar o enquadramento.");
   }
 }
 
@@ -5440,6 +5450,8 @@ function applyBoardDioramaVars() {
   if (yawLabel) yawLabel.textContent = `${yaw}°`;
   const yawSlider = typeof document !== "undefined" ? document.getElementById?.("boardDioramaYawSlider") : null;
   if (yawSlider) yawSlider.value = String(yaw);
+  const tiltLabel = typeof document !== "undefined" ? document.getElementById?.("boardDioramaTiltLabel") : null;
+  if (tiltLabel) tiltLabel.textContent = `${tilt}°`;
   const tiltSlider = typeof document !== "undefined" ? document.getElementById?.("boardDioramaTiltSlider") : null;
   if (tiltSlider) {
     tiltSlider.value = String(tilt);
@@ -5965,7 +5977,7 @@ async function renameSceneMediaTitle(mediaId) {
   const currentBase = String(item.title || "").replace(/\.[^.]+$/, "");
   const extMatch = String(item.title || "").match(/(\.[^.]+)$/);
   const ext = extMatch ? extMatch[1] : "";
-  const nextName = prompt("Novo nome da imagem:", currentBase);
+  const nextName = await askText("Novo nome da imagem:", currentBase);
   if (!nextName || !nextName.trim()) return;
   const nextTitle = `${nextName.trim()}${ext}`.slice(0, 200);
   if (nextTitle === item.title) return;
@@ -5977,7 +5989,7 @@ async function renameSceneMediaTitle(mediaId) {
       refreshBoardDockDom();
     }
   } catch (error) {
-    alert(error.message || "Não foi possível renomear a imagem.");
+    notifyUser(error.message || "Não foi possível renomear a imagem.");
   }
 }
 
@@ -5985,7 +5997,7 @@ async function createBoardMediaFolder(sceneId) {
   const input = $("boardNewFolderName");
   const name = String(input?.value || "").trim();
   if (!name) {
-    alert("Digite o nome da pasta.");
+    notifyUser("Digite o nome da pasta.");
     return;
   }
   const layer = getBoardActiveLayer();
@@ -5998,14 +6010,14 @@ async function createBoardMediaFolder(sceneId) {
       refreshBoardDockDom();
     }
   } catch (error) {
-    alert(error.message || "Não foi possível criar a pasta.");
+    notifyUser(error.message || "Não foi possível criar a pasta.");
   }
 }
 
 async function renameBoardMediaFolder(folderId) {
   const folder = (state.media_folders || []).find((entry) => entry.id === folderId);
   if (!folder) return;
-  const nextName = prompt("Novo nome da pasta:", folder.name);
+  const nextName = await askText("Novo nome da pasta:", folder.name);
   if (!nextName || nextName.trim() === folder.name) return;
   const folderLayer = getBoardLayerInfo(folder.layer).key;
   try {
@@ -6023,14 +6035,14 @@ async function renameBoardMediaFolder(folderId) {
       refreshBoardDockDom();
     }
   } catch (error) {
-    alert(error.message || "Não foi possível renomear a pasta.");
+    notifyUser(error.message || "Não foi possível renomear a pasta.");
   }
 }
 
 async function deleteBoardMediaFolder(folderId) {
   const folder = (state.media_folders || []).find((entry) => entry.id === folderId);
   if (!folder) return;
-  if (!confirm(`Excluir a pasta “${folder.name}”? As imagens voltarão para a raiz da camada.`)) return;
+  if (!(await confirmAction(`Excluir a pasta “${folder.name}”? As imagens voltarão para a raiz da camada.`))) return;
   const folderLayer = getBoardLayerInfo(folder.layer).key;
   try {
     await api(`/api/media_folders/${folderId}`, "DELETE");
@@ -6046,7 +6058,7 @@ async function deleteBoardMediaFolder(folderId) {
       refreshBoardDockDom();
     }
   } catch (error) {
-    alert(error.message || "Não foi possível excluir a pasta.");
+    notifyUser(error.message || "Não foi possível excluir a pasta.");
   }
 }
 
@@ -6060,7 +6072,7 @@ async function moveSceneMediaToFolder(mediaId, folderName) {
       refreshBoardDockDom();
     }
   } catch (error) {
-    alert(error.message || "Não foi possível mover a imagem.");
+    notifyUser(error.message || "Não foi possível mover a imagem.");
   }
 }
 
@@ -6078,7 +6090,7 @@ async function moveSceneMediaToLayer(mediaId, nextLayerKey) {
       refreshBoardDockDom();
     }
   } catch (error) {
-    alert(error.message || "Não foi possível mover a imagem de camada.");
+    notifyUser(error.message || "Não foi possível mover a imagem de camada.");
   }
 }
 
@@ -6099,7 +6111,7 @@ async function setSceneMapFromMedia(sceneId, mediaId) {
     if (state.viewMode === "board") renderBoardWorkspace();
   } catch (error) {
     setBoardMediaTransferStatus("image", "");
-    alert(error.message || "Não foi possível definir a imagem como mapa.");
+    notifyUser(error.message || "Não foi possível definir a imagem como mapa.");
   }
 }
 
@@ -6191,7 +6203,7 @@ async function placeMediaAsBoardProp(sceneId, mediaId, x = 50, y = 50) {
     if (state.boardSelection?.type === "prop" && state.boardSelection.id === tempId) {
       state.boardSelection = null;
     }
-    alert(error.message || "Não foi possível colocar a imagem no tabuleiro.");
+    notifyUser(error.message || "Não foi possível colocar a imagem no tabuleiro.");
   }
 }
 
@@ -6220,7 +6232,7 @@ async function updateBoardPropOption(propId, updates) {
       renderBoardWorkspace();
     }
   } catch (error) {
-    alert(error.message || "Não foi possível atualizar o objeto.");
+    notifyUser(error.message || "Não foi possível atualizar o objeto.");
   }
 }
 
@@ -6276,7 +6288,7 @@ async function openBoardImageCropperForMedia(sceneId, mediaId) {
   }
   const media = (state.scene_media || []).find((entry) => entry.id === mediaId);
   if (!dataUrl) {
-    alert("Não foi possível carregar esta imagem para corte.");
+    notifyUser("Não foi possível carregar esta imagem para corte.");
     return;
   }
   openBoardImageCropper({
@@ -6293,7 +6305,7 @@ function openBoardImageCropperForProp(sceneId, propId) {
   const prop = (state.board_props || []).find((entry) => entry.id === propId);
   const dataUrl = state.boardSceneAssets?.[sceneId]?.prop_images?.[String(propId)] || "";
   if (!prop || !dataUrl) {
-    alert("Imagem do objeto indisponível para edição.");
+    notifyUser("Imagem do objeto indisponível para edição.");
     return;
   }
   state.boardContextMenu = null;
@@ -6320,7 +6332,7 @@ function openBoardImageCropperForToken(sceneId, tokenId) {
     ""
   );
   if (!dataUrl) {
-    alert("Este personagem ainda não possui imagem. Importe uma imagem pela aba Imagens.");
+    notifyUser("Este personagem ainda não possui imagem. Importe uma imagem pela aba Imagens.");
     return;
   }
   state.boardContextMenu = null;
@@ -6522,7 +6534,7 @@ async function saveBoardCropAsMedia() {
     }
     closeBoardCropModal();
   } catch (error) {
-    alert(error.message || "Não foi possível salvar a imagem recortada.");
+    notifyUser(error.message || "Não foi possível salvar a imagem recortada.");
   }
 }
 
@@ -6621,7 +6633,7 @@ async function saveBoardCropToMap() {
     state.boardSelection = { type: "prop", id: created.id };
     closeBoardCropModal();
   } catch (error) {
-    alert(error.message || "Não foi possível colocar o recorte no tabuleiro.");
+    notifyUser(error.message || "Não foi possível colocar o recorte no tabuleiro.");
   }
 }
 

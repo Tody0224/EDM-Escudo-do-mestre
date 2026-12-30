@@ -11,7 +11,7 @@
     "build": "esbuild src/client/auth.ts --bundle --format=iife --global-name=EscudoAuth --outfile=web/js/auth.js && tsc --noEmit",
     "lint": "tsc --noEmit",
     "db:push": "drizzle-kit push --config=src/db/drizzle.config.ts",
-    "test": "node --test tests/test_board_overview.cjs tests/test_board_presentation.cjs && tsx --test tests/test_backend.ts"
+    "test": "node --test tests/test_board_overview.cjs tests/test_board_presentation.cjs tests/test_ui_experience.cjs && tsx --test tests/test_backend.ts"
   },
   "dependencies": {
     "@types/express": "^5.0.6",

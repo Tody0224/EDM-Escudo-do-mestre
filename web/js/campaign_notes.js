@@ -179,7 +179,7 @@ function renderCampaignMechanicsWorkspace() {
     main.innerHTML = `
       <div class="empty-state">
         <h2>Nenhuma campanha ativa</h2>
-        <p>Crie ou selecione uma campanha na barra lateral para organizar as notas do caso e mecânicas da temporada.</p>
+        <p>Abra uma campanha na aba Campanhas para organizar as notas do caso e mecânicas da temporada.</p>
         <button type="button" class="primary" onclick="createCampaign()">+ Criar campanha</button>
       </div>
     `;
@@ -237,7 +237,7 @@ function renderCampaignMechanicsWorkspace() {
                 aria-selected="${activeSubTab === "panels"}"
                 class="case-notes-tab-btn ${activeSubTab === "panels" ? "active" : ""}"
                 onclick="setCaseNotesSubTab('panels')"
-              >Painéis (4)</button>
+              >Quadro</button>
               <button
                 type="button"
                 role="tab"
@@ -278,8 +278,8 @@ function renderCampaignMechanicsWorkspace() {
               <section class="campaign-note-pane">
                 <div class="campaign-note-pane-header">
                   <div>
-                    <div class="campaign-note-pane-title">Anotações livres anteriores</div>
-                    <div class="campaign-note-pane-sub">Texto corrido preservado para consulta ou migração</div>
+                    <div class="campaign-note-pane-title">Anotações anteriores</div>
+                    <div class="campaign-note-pane-sub">Texto corrido preservado para consulta</div>
                   </div>
                   <div class="case-legacy-actions">
                     ${legacyGeneral ? `
@@ -412,7 +412,7 @@ async function moveCaseNoteTimelineItem(itemId, dir) {
 
 async function deleteCaseNoteItem(itemId) {
   const item = (state.campaign_note_items || []).find((n) => n.id === itemId);
-  if (!item || !confirm(`Excluir a nota "${item.title}"?`)) return;
+  if (!item || !(await confirmAction(`Excluir a nota "${item.title}"?`))) return;
   await api(`/api/campaign_note_items/${itemId}`, "DELETE");
   await loadAllData();
 }
@@ -425,7 +425,7 @@ async function importLegacyNotesToIdeas(campaignId) {
     campaign_id: campaignId,
     category: "idea",
     title: "Anotações gerais importadas",
-    meta_label: "Legado",
+    meta_label: "Importado",
     body: text,
     status: "open"
   });

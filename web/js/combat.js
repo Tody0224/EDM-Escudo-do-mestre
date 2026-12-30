@@ -313,7 +313,7 @@ async function duplicateActiveCombat() {
 async function deleteActiveCombat() {
   const combat = getActiveCampaignCombat();
   if (!combat || isPlayerView()) return;
-  if (!confirm(`Excluir o combate "${combat.name}" da campanha?`)) return;
+  if (!(await confirmAction(`Excluir o combate "${combat.name}" da campanha?`))) return;
   await api(`/api/campaign_combats/${combat.id}`, "DELETE");
   delete state.activeCombatIdByCampaign[combat.campaign_id];
   await loadAllData();
@@ -1230,7 +1230,7 @@ function renderCombatantRowHtml(p, idx, isTurnActive) {
               type="number"
               min="1"
               class="combat-delta-input mono"
-              placeholder="Δ"
+              placeholder="Valor"
               aria-label="Valor de dano ou cura de PV"
               onkeydown="if(event.key==='Enter'){event.preventDefault();applyCustomCombatantDelta('${esc(p.uid)}','hp',-1);}"
             />
@@ -1255,11 +1255,11 @@ function renderCombatantRowHtml(p, idx, isTurnActive) {
                 type="number"
                 min="1"
                 class="combat-delta-input mono"
-                placeholder="Δ"
+                placeholder="Valor"
                 aria-label="Valor de ajuste de PD"
                 onkeydown="if(event.key==='Enter'){event.preventDefault();applyCustomCombatantDelta('${esc(p.uid)}','pd',-1);}"
               />
-              <button type="button" class="icon-btn danger" onclick="applyCustomCombatantDelta('${esc(p.uid)}', 'pd', -1)" title="Subtrair PD digitado">-Δ</button>
+              <button type="button" class="icon-btn danger" onclick="applyCustomCombatantDelta('${esc(p.uid)}', 'pd', -1)" title="Subtrair PD digitado">-PD</button>
               <button type="button" class="icon-btn" onclick="adjustCombatantStat('${esc(p.uid)}', 'pd', 1)">+1</button>
               <button type="button" class="icon-btn" onclick="adjustCombatantStat('${esc(p.uid)}', 'pd', 5)">+5</button>
             </div>
@@ -1372,12 +1372,12 @@ function renderCombatRosterPanelHtml(combat, campAgents, campNpcs) {
                 </div>
                 ${added
                   ? `<span class="combat-roster-in mono">No combate</span>`
-                  : `<button type="button" class="icon-btn primary" onclick="addAgentToActiveCombat(${a.id})">+ Add</button>`}
+                  : `<button type="button" class="icon-btn primary" onclick="addAgentToActiveCombat(${a.id})">+ Adicionar</button>`}
               </div>
             `;
           }).join("") : `
             <div class="combat-roster-empty">
-              ${campAgents.length ? "Nenhum agente encontrado." : "Nenhum agente criado na aba Fichas."}
+              ${campAgents.length ? "Nenhum agente encontrado." : "Nenhum personagem criado em Personagens da Mesa."}
             </div>
           `}
         ` : `
@@ -1410,7 +1410,7 @@ function renderCombatRosterPanelHtml(combat, campAgents, campNpcs) {
                   class="icon-btn ${count > 0 ? "" : "primary"}"
                   onclick="addNpcToActiveCombat(${n.id})"
                   title="${count > 0 ? "Adicionar outra cópia numerada" : "Adicionar ao combate"}"
-                >${count > 0 ? `+1 (${count})` : "+ Add"}</button>
+                >${count > 0 ? `+1 (${count})` : "+ Adicionar"}</button>
               </div>
             `;
           }).join("") : `
@@ -1458,7 +1458,7 @@ function renderCombatWorkspace() {
   if (!state.activeCampaignId) {
     main.innerHTML = `
       <div class="empty-state">
-        <h2>NENHUMA CAMPANHA ATIVA</h2>
+        <h2>Nenhuma campanha ativa</h2>
         <p>Crie ou selecione uma campanha na barra lateral para criar e conduzir combates.</p>
         <button class="primary" onclick="createCampaign()">+ Criar Primeira Campanha</button>
       </div>
@@ -1594,7 +1594,7 @@ function renderCombatWorkspace() {
       <div class="scene-scroll-body combat-scroll-body">
         ${!combat ? `
           <div class="empty-state" style="min-height: 320px;">
-            <h2>COMBATES DA CAMPANHA</h2>
+            <h2>Combates da campanha</h2>
             <p>Crie combates salvos diretamente na campanha e monte encontros combinando qualquer agente ou criatura do seu bestiário.</p>
             <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center;">
               <button type="button" class="primary" style="padding:10px 18px;" onclick="createQuickDefaultCombat([]).then(() => renderCombatWorkspace())">
@@ -1616,7 +1616,7 @@ function renderCombatWorkspace() {
                     <span class="mono combat-spotlight-kicker">TURNO ATUAL · RODADA ${combat.round}</span>
                     <strong>${esc(activeCombatant.name)}</strong>
                     <span class="mono combat-spotlight-stats">
-                      Init ${activeCombatant.initiative} · PV ${activeCombatant.hpCurrent}/${activeCombatant.hpMax}${activeCombatant.pdMax > 0 ? ` · PD ${activeCombatant.pdCurrent}/${activeCombatant.pdMax}` : ""}
+                      Inic. ${activeCombatant.initiative} · PV ${activeCombatant.hpCurrent}/${activeCombatant.hpMax}${activeCombatant.pdMax > 0 ? ` · PD ${activeCombatant.pdCurrent}/${activeCombatant.pdMax}` : ""}
                     </span>
                   </div>
                   <button type="button" class="primary icon-btn" onclick="nextCombatTurn()">Encerrar turno &raquo;</button>

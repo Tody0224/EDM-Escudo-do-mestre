@@ -15,11 +15,11 @@ const WIZARD_STEPS_ORDEM = [
   { id: "atributos", label: "Atributos" },
   { id: "pericias", label: "Perícias" },
   { id: "habilidades", label: "Habilidades" },
+  { id: "equipamento", label: "Equip. & Rituais" },
   { id: "revisao", label: "Revisão" }
 ];
 
 const ORDEM_DIE_OPTIONS = ["d4", "d6", "d8", "d10", "d12", "d20"];
-const DND_STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
 function getWizardStepsForSystem(sys) {
   return sys === "dnd_2024" ? WIZARD_STEPS_DND : WIZARD_STEPS_ORDEM;
@@ -143,7 +143,7 @@ function renderSheetsWorkspace() {
       ` : `
         <div class="empty-state">
           <h2>Nenhuma campanha ativa</h2>
-          <p>Crie ou selecione uma campanha na barra lateral para montar e editar as fichas da mesa.</p>
+          <p>Abra uma campanha na aba Campanhas para montar e editar as fichas da mesa.</p>
           <button type="button" class="primary" onclick="createCampaign()">+ Criar primeira campanha</button>
         </div>
       `;
@@ -160,7 +160,8 @@ function renderSheetsWorkspace() {
       return;
     }
     if (route.mode === "print") {
-      const agent = getCampaignAgents().find((a) => a.id === route.agentId);
+      const agent = getCampaignAgents().find((a) => a.id === route.agentId)
+        || (state.agents || []).find((a) => a.id === route.agentId && a.is_mine);
       if (!agent) {
         renderSheetNotFound(main);
         return;
@@ -169,7 +170,8 @@ function renderSheetsWorkspace() {
       return;
     }
     if (route.mode === "edit") {
-      const agent = getCampaignAgents().find((a) => a.id === route.agentId);
+      const agent = getCampaignAgents().find((a) => a.id === route.agentId)
+        || (state.agents || []).find((a) => a.id === route.agentId && a.is_mine);
       if (!agent) {
         renderSheetNotFound(main);
         return;
@@ -183,11 +185,12 @@ function renderSheetsWorkspace() {
 }
 
 function renderSheetNotFound(main) {
+  const backHash = state.sheetContextMode === "personal" ? "#meus-personagens" : "#fichas";
   main.innerHTML = `
     <div class="empty-state">
       <h2>Ficha não encontrada</h2>
       <p>Esta ficha não pertence à campanha ativa ou foi removida.</p>
-      <button type="button" class="primary" onclick="navigateSheetHash('#fichas')">Voltar para fichas</button>
+      <button type="button" class="primary" onclick="navigateSheetHash('${backHash}')">Voltar para personagens</button>
     </div>
   `;
 }
@@ -200,32 +203,46 @@ function renderSheetsListView(main) {
   const campAgents = getCampaignAgents();
   const sys = getActiveCampaignSystem();
   const sysLabel = getCampaignSystemLabel(sys);
+  const detachedCompatible = playerView
+    ? (state.agents || []).filter((a) => a && a.is_mine && !a.campaign_id && getAgentSystem(a) === sys)
+    : [];
 
   main.innerHTML = `
     <div class="sheets-shell">
       <header class="sheets-topbar">
         <div class="sheets-title-group">
-          <h2 class="sheets-heading">Fichas da Campanha</h2>
+          <h2 class="sheets-heading">Personagens da Mesa</h2>
           <span class="sheets-sys-meta mono">${esc(sysLabel)} · <span class="tabular">${campAgents.length}</span></span>
         </div>
 
         <div class="sheets-top-actions">
           ${!playerView ? `
             <button type="button" class="icon-btn" onclick="createQuickBlankSheet()">+ Ficha em branco</button>
-            <button type="button" class="primary" onclick="startGuidedSheetWizard()">+ Nova ficha assistida</button>
-          ` : ""}
+            <button type="button" class="primary" onclick="startGuidedSheetWizard()">+ Novo personagem assistido</button>
+          ` : `
+            <button type="button" class="primary" onclick="startPersonalCharacterWizard('${esc(sys)}')">+ Criar meu personagem</button>
+          `}
         </div>
       </header>
 
       <div class="sheets-scroll-body">
         ${campAgents.length === 0 ? `
           <div class="empty-state sheets-empty-state">
-            <h2>Nenhuma ficha nesta campanha</h2>
+            <h2>Nenhum personagem nesta mesa</h2>
             ${playerView
-              ? `<p>O Mestre ainda não vinculou fichas para esta campanha.</p>`
+              ? `<p>Você ainda não tem um personagem vinculado a esta campanha de <strong>${esc(sysLabel)}</strong>.</p>
+                 <div class="sheets-empty-actions">
+                   ${detachedCompatible.length ? `
+                     <select class="char-link-select" aria-label="Vincular personagem existente" onchange="if (this.value) linkCharacterToCampaign(Number(this.value), ${state.activeCampaignId})">
+                       <option value="">Vincular um dos meus personagens...</option>
+                       ${detachedCompatible.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}
+                     </select>
+                   ` : ""}
+                   <button type="button" class="primary" onclick="startPersonalCharacterWizard('${esc(sys)}')">+ Criar meu personagem (${esc(sysLabel)})</button>
+                 </div>`
               : `<p>Use a criação assistida passo a passo para montar uma ficha de <strong>${esc(sysLabel)}</strong> ou comece com uma ficha em branco.</p>
                  <div class="sheets-empty-actions">
-                   <button type="button" class="primary" onclick="startGuidedSheetWizard()">+ Nova ficha assistida</button>
+                   <button type="button" class="primary" onclick="startGuidedSheetWizard()">+ Novo personagem assistido</button>
                    <button type="button" class="icon-btn" onclick="createQuickBlankSheet()">+ Ficha em branco</button>
                  </div>`}
           </div>
@@ -357,6 +374,7 @@ function renderSheetWizardView(main, rawStep) {
     else if (step.id === "atributos") bodyHtml = renderOrdemWizardAtributos(draft);
     else if (step.id === "pericias") bodyHtml = renderOrdemWizardPericias(draft);
     else if (step.id === "habilidades") bodyHtml = renderOrdemWizardHabilidades(draft);
+    else if (step.id === "equipamento") bodyHtml = renderOrdemWizardEquipamento(draft);
     else bodyHtml = renderOrdemWizardRevisao(draft);
   }
 
@@ -589,17 +607,40 @@ function renderDndWizardAtributos(draft) {
         const bonus = Number(d.abilityBonuses[ab.key]) || 0;
         const total = derived.finalScores[ab.key];
         const mod = derived.mods[ab.key];
-        return `
-          <div class="wizard-ability-card">
-            <label for="wizAttr_${ab.key}">${esc(ab.label)} <span class="mono">${ab.key}</span></label>
+        let controlHtml = "";
+        if (method === "array") {
+          controlHtml = `
+            <select id="wizAttr_${ab.key}" aria-label="${esc(ab.label)}" onchange="setWizardDndStandardArray('${ab.key}', this.value)">
+              ${DND_STANDARD_ARRAY.map((val) => `<option value="${val}" ${base === val ? "selected" : ""}>${val}</option>`).join("")}
+            </select>
+          `;
+        } else if (method === "pointbuy") {
+          const canMinus = base > 8;
+          const nextCost = base < 15 ? dndPointBuyCost({ ...d.abilityScores, [ab.key]: base + 1 }) : 99;
+          const canPlus = base < 15 && nextCost <= 27;
+          controlHtml = `
+            <div style="display:flex;align-items:center;gap:4px;">
+              <button type="button" class="icon-btn" ${canMinus ? "" : "disabled"} onclick="stepWizardDndPointBuy('${ab.key}', -1)" aria-label="Diminuir ${esc(ab.label)}">−</button>
+              <strong id="wizAttr_${ab.key}" class="mono" style="flex:1;text-align:center;font-size:15px;">${base}</strong>
+              <button type="button" class="icon-btn" ${canPlus ? "" : "disabled"} onclick="stepWizardDndPointBuy('${ab.key}', 1)" aria-label="Aumentar ${esc(ab.label)}">+</button>
+            </div>
+          `;
+        } else {
+          controlHtml = `
             <input
               id="wizAttr_${ab.key}"
               type="number"
-              min="${method === "pointbuy" ? 8 : 3}"
-              max="${method === "pointbuy" ? 15 : 20}"
+              min="3"
+              max="20"
               value="${base}"
               onchange="setWizardDndBaseScore('${ab.key}', this.value)"
             />
+          `;
+        }
+        return `
+          <div class="wizard-ability-card">
+            <label for="wizAttr_${ab.key}">${esc(ab.label)} <span class="mono">${ab.key}</span></label>
+            ${controlHtml}
             <div class="wizard-ability-derived mono">
               <span>${bonus ? `${base} + ${bonus} = ` : ""}<strong>${total}</strong></span>
               <span class="wizard-mod">${formatSignedMod(mod)}</span>
@@ -810,20 +851,37 @@ function renderOrdemWizardAtributos(draft) {
   `;
 }
 
+function getOrdemSkillAttrTag(skillName) {
+  if (typeof ORDEM_SKILLS_META !== "undefined" && Array.isArray(ORDEM_SKILLS_META)) {
+    const found = ORDEM_SKILLS_META.find((m) => m.name === skillName);
+    if (found && found.attr) {
+      if (found.attr.startsWith("F")) return "FÍS";
+      if (found.attr.startsWith("M")) return "MEN";
+      if (found.attr.startsWith("E")) return "EMO";
+      return found.attr.slice(0, 3).toUpperCase();
+    }
+  }
+  return "";
+}
+
 function renderOrdemWizardPericias(draft) {
   const d = draft.data;
+  const trainedCount = SHEET_SKILLS_LIST.filter((sk) => d.skills[sk] && d.skills[sk] !== "d4").length;
   return `
     <h3 class="wizard-section-title">Perícias iniciais</h3>
-    <p class="wizard-section-desc">Todas as 20 perícias iniciam em d4. Ajuste os dados treinados do agente.</p>
+    <p class="wizard-section-desc">Todas as 20 perícias iniciam em d4. Ajuste os dados treinados do personagem. <strong class="mono">Treinadas: ${trainedCount}</strong></p>
     <div class="wizard-skills-grid">
-      ${SHEET_SKILLS_LIST.map((sk) => `
-        <div class="wizard-skill-row">
-          <label for="wizOrdemSk_${sk}">${esc(sk)}</label>
-          <select id="wizOrdemSk_${sk}" onchange="state.sheetWizardDraft.data.skills['${sk}'] = this.value">
-            ${ORDEM_DIE_OPTIONS.map((die) => `<option value="${die}" ${(d.skills[sk] || "d4") === die ? "selected" : ""}>${die}</option>`).join("")}
-          </select>
-        </div>
-      `).join("")}
+      ${SHEET_SKILLS_LIST.map((sk) => {
+        const attrTag = getOrdemSkillAttrTag(sk);
+        return `
+          <div class="wizard-skill-row">
+            <label for="wizOrdemSk_${sk}">${esc(sk)}${attrTag ? ` <small class="mono" style="opacity:0.7;">(${attrTag})</small>` : ""}</label>
+            <select id="wizOrdemSk_${sk}" onchange="state.sheetWizardDraft.data.skills['${sk}'] = this.value; renderSheetsWorkspace();">
+              ${ORDEM_DIE_OPTIONS.map((die) => `<option value="${die}" ${(d.skills[sk] || "d4") === die ? "selected" : ""}>${die}</option>`).join("")}
+            </select>
+          </div>
+        `;
+      }).join("")}
     </div>
     <div class="wizard-field" style="margin-top:14px;">
       <label for="wizOrdemApt">Aptidão especializada</label>
@@ -856,6 +914,51 @@ function renderOrdemWizardHabilidades(draft) {
       <div class="wizard-field wizard-field-wide">
         <label for="wizOrdemMechDesc">Descrição da mecânica</label>
         <textarea id="wizOrdemMechDesc" rows="2" oninput="state.sheetWizardDraft.data.dejavuDesc = this.value">${esc(d.dejavuDesc)}</textarea>
+      </div>
+    </div>
+  `;
+}
+
+function renderOrdemWizardEquipamento(draft) {
+  const d = draft.data;
+  const catalogItems = typeof ORDEM_ITEMS !== "undefined" && Array.isArray(ORDEM_ITEMS) ? ORDEM_ITEMS.slice(0, 16) : [];
+  const catalogRituals = typeof ORDEM_RITUALS !== "undefined" && Array.isArray(ORDEM_RITUALS) ? ORDEM_RITUALS.filter((r) => r.circle === 1).slice(0, 12) : [];
+  const pickedItems = Array.isArray(d.inventoryItems) ? d.inventoryItems : [];
+  const pickedRituals = Array.isArray(d.rituals) ? d.rituals : [];
+
+  return `
+    <h3 class="wizard-section-title">Equipamento e rituais iniciais</h3>
+    <p class="wizard-section-desc">Escolha armas, proteções, kits ou rituais de 1º círculo para começar a sessão pronto. Você pode editar tudo depois na ficha.</p>
+
+    <div class="wizard-sub-panel">
+      <div class="wizard-sub-head">
+        <strong>Equipamentos (${pickedItems.length} selecionados)</strong>
+      </div>
+      <div class="wizard-chip-list">
+        ${catalogItems.map((it) => {
+          const active = pickedItems.some((x) => x.name === it.name);
+          return `
+            <button type="button" class="wizard-chip ${active ? "active" : ""}" onclick="toggleWizardOrdemCatalogItem('${esc(it.name)}')" title="${esc(it.summary || "")}">
+              ${esc(it.name)}${it.meta ? ` <small>(${esc(it.meta)})</small>` : ""}
+            </button>
+          `;
+        }).join("")}
+      </div>
+    </div>
+
+    <div class="wizard-sub-panel" style="margin-top:12px;">
+      <div class="wizard-sub-head">
+        <strong>Rituais de 1º círculo (${pickedRituals.length} selecionados)</strong>
+      </div>
+      <div class="wizard-chip-list">
+        ${catalogRituals.map((rt) => {
+          const active = pickedRituals.some((x) => x.name === rt.name);
+          return `
+            <button type="button" class="wizard-chip ${active ? "active" : ""}" onclick="toggleWizardOrdemCatalogRitual('${esc(rt.name)}')" title="${esc(rt.summary || "")}">
+              ${esc(rt.name)} <small>(${esc(rt.element || "")})</small>
+            </button>
+          `;
+        }).join("")}
       </div>
     </div>
   `;
@@ -997,6 +1100,67 @@ function setWizardDndBaseScore(attrKey, rawVal) {
   const min = draft.data.scoreMethod === "pointbuy" ? 8 : 3;
   const max = draft.data.scoreMethod === "pointbuy" ? 15 : 20;
   draft.data.abilityScores[attrKey] = Math.max(min, Math.min(max, Math.trunc(Number(rawVal) || 10)));
+  renderSheetsWorkspace();
+}
+
+function setWizardDndStandardArray(attrKey, rawVal) {
+  const draft = ensureSheetWizardDraft();
+  if (typeof assignDndStandardArrayScore === "function") {
+    draft.data.abilityScores = assignDndStandardArrayScore(draft.data.abilityScores, attrKey, rawVal);
+  } else {
+    draft.data.abilityScores[attrKey] = Number(rawVal) || 10;
+  }
+  renderSheetsWorkspace();
+}
+
+function stepWizardDndPointBuy(attrKey, delta) {
+  const draft = ensureSheetWizardDraft();
+  if (typeof adjustDndPointBuyScore === "function") {
+    const res = adjustDndPointBuyScore(draft.data.abilityScores, attrKey, delta);
+    if (res.changed) {
+      draft.data.abilityScores = res.scores;
+    }
+  }
+  renderSheetsWorkspace();
+}
+
+function toggleWizardOrdemCatalogItem(itemName) {
+  const draft = ensureSheetWizardDraft();
+  const d = draft.data;
+  const list = Array.isArray(d.inventoryItems) ? [...d.inventoryItems] : [];
+  const idx = list.findIndex((x) => x.name === itemName);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    d.inventoryItems = list;
+  } else if (typeof ORDEM_ITEMS !== "undefined") {
+    const catItem = ORDEM_ITEMS.find((x) => x.name === itemName);
+    if (catItem && typeof addLibraryEntryToSheetData === "function") {
+      draft.data = addLibraryEntryToSheetData(d, { ...catItem, system: "ordem_v2", kind: "item" }, "ordem_v2");
+    } else if (catItem) {
+      list.push({ name: catItem.name, qty: 1, meta: catItem.meta || "", summary: catItem.summary || "" });
+      d.inventoryItems = list;
+    }
+  }
+  renderSheetsWorkspace();
+}
+
+function toggleWizardOrdemCatalogRitual(ritualName) {
+  const draft = ensureSheetWizardDraft();
+  const d = draft.data;
+  const list = Array.isArray(d.rituals) ? [...d.rituals] : [];
+  const idx = list.findIndex((x) => x.name === ritualName);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    d.rituals = list;
+  } else if (typeof ORDEM_RITUALS !== "undefined") {
+    const catRitual = ORDEM_RITUALS.find((x) => x.name === ritualName);
+    if (catRitual && typeof addLibraryEntryToSheetData === "function") {
+      draft.data = addLibraryEntryToSheetData(d, { ...catRitual, system: "ordem_v2", kind: "spell" }, "ordem_v2");
+    } else if (catRitual) {
+      list.push({ ...catRitual });
+      d.rituals = list;
+    }
+  }
   renderSheetsWorkspace();
 }
 
@@ -1275,7 +1439,7 @@ function renderDndOnlineEditorBody(agent, d, canEdit) {
         <input type="text" value="${esc(d.hpCurrent)}" ${dis} onblur="saveAgentDataKey(${agent.id}, 'hpCurrent', this.value)" />
       </div>
       <div class="editor-vital-box">
-        <label>PV Máx.</label>
+        <label>PV Máx. ${canEdit && String(d.hpMax || "") !== String(derived.suggestedMaxHp) ? `<button type="button" class="link-mini-btn" style="margin-left:4px;font-size:10px;border:0;background:transparent;color:var(--primary);cursor:pointer;text-decoration:underline;" onclick="saveAgentDataKey(${agent.id}, 'hpMax', '${derived.suggestedMaxHp}', true)" title="Aplicar PV máximo sugerido (${derived.suggestedMaxHp})">Sug. ${derived.suggestedMaxHp}</button>` : ""}</label>
         <input type="text" value="${esc(d.hpMax || derived.suggestedMaxHp)}" ${dis} onblur="saveAgentDataKey(${agent.id}, 'hpMax', this.value)" />
       </div>
       <div class="editor-vital-box">
@@ -1283,7 +1447,7 @@ function renderDndOnlineEditorBody(agent, d, canEdit) {
         <input type="text" value="${esc(d.hpTemp)}" ${dis} onblur="saveAgentDataKey(${agent.id}, 'hpTemp', this.value)" />
       </div>
       <div class="editor-vital-box">
-        <label>CA</label>
+        <label>CA ${canEdit && String(d.ac || "") !== String(derived.suggestedAc) ? `<button type="button" class="link-mini-btn" style="margin-left:4px;font-size:10px;border:0;background:transparent;color:var(--primary);cursor:pointer;text-decoration:underline;" onclick="saveAgentDataKey(${agent.id}, 'ac', '${derived.suggestedAc}', true)" title="Aplicar CA sugerida (${derived.suggestedAc})">Sug. ${derived.suggestedAc}</button>` : ""}</label>
         <input type="text" value="${esc(d.ac || derived.suggestedAc)}" ${dis} onblur="saveAgentDataKey(${agent.id}, 'ac', this.value)" />
       </div>
       <div class="editor-vital-box">
@@ -1298,6 +1462,10 @@ function renderDndOnlineEditorBody(agent, d, canEdit) {
         <label>Proficiência</label>
         <strong class="mono">${formatSignedMod(derived.profBonus)}</strong>
       </div>
+      <div class="editor-vital-box is-computed" title="10 + Percepção">
+        <label>Perc. Passiva</label>
+        <strong class="mono">${derived.passivePerception}</strong>
+      </div>
       <div class="editor-vital-box">
         <label>Nível</label>
         <input type="number" min="1" max="20" value="${derived.level}" ${dis} onchange="saveAgentDataKey(${agent.id}, 'level', Math.max(1, Math.min(20, Number(this.value)||1)), true)" />
@@ -1305,7 +1473,16 @@ function renderDndOnlineEditorBody(agent, d, canEdit) {
     </section>
 
     <section class="editor-section">
-      <div class="editor-section-head"><h3>Classe, Espécie e Antecedente</h3></div>
+      <div class="editor-section-head">
+        <h3>Classe, Espécie e Antecedente</h3>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12.5px;">
+          <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;">
+            <input type="checkbox" ${d.heroicInspiration ? "checked" : ""} ${dis} onchange="saveAgentDataKey(${agent.id}, 'heroicInspiration', this.checked, true)" />
+            <span>Inspiração Heroica</span>
+          </label>
+          <span class="mono" style="color:var(--text-muted);">Morte: Sucessos ${Number(d.deathSaves?.success) || 0}/3 · Falhas ${Number(d.deathSaves?.failure) || 0}/3</span>
+        </div>
+      </div>
       <div class="wizard-form-grid three-cols">
         <div class="wizard-field">
           <label>Classe</label>
@@ -1336,19 +1513,20 @@ function renderDndOnlineEditorBody(agent, d, canEdit) {
           </select>
         </div>
         <div class="wizard-field">
-          <label>Alinhamento</label>
-          <input type="text" value="${esc(d.alignment || "")}" ${dis} onblur="saveAgentDataKey(${agent.id}, 'alignment', this.value)" />
+          <label>Idiomas &amp; Proficiências</label>
+          <input type="text" value="${esc(d.languages || "Comum")}" ${dis} placeholder="Ex: Comum, Élfico" onblur="saveAgentDataKey(${agent.id}, 'languages', this.value)" />
         </div>
       </div>
       ${feat ? `<div class="wizard-callout-line"><strong>${esc(feat.name)}:</strong> ${esc(feat.summary)}</div>` : ""}
     </section>
 
     <section class="editor-section">
-      <div class="editor-section-head"><h3>Atributos e Salvaguardas</h3></div>
+      <div class="editor-section-head"><h3>Atributos, Bônus e Salvaguardas</h3></div>
       <div class="editor-dnd-abilities-grid tabular">
         ${cat.abilities.map((ab) => {
           const score = derived.finalScores[ab.key];
           const mod = derived.mods[ab.key];
+          const bonusVal = Number(d.abilityBonuses?.[ab.key]) || 0;
           const isProf = derived.saveProfs.includes(ab.key);
           const saveVal = mod + (isProf ? derived.profBonus : 0);
           return `
@@ -1356,9 +1534,18 @@ function renderDndOnlineEditorBody(agent, d, canEdit) {
               <div class="editor-ability-head">${esc(ab.key)}</div>
               <input
                 type="number" min="1" max="20" value="${Number(d.abilityScores[ab.key]) || 10}" ${dis}
-                title="Valor base (bônus atual: ${formatSignedMod(d.abilityBonuses[ab.key] || 0)})"
+                title="Valor base de ${esc(ab.label)}"
                 onchange="saveAgentDndAbilityBase(${agent.id}, '${ab.key}', this.value)"
               />
+              <label style="display:flex;align-items:center;justify-content:center;gap:4px;margin:2px 0;font-size:11px;">
+                <span>Bônus</span>
+                <input
+                  type="number" min="-4" max="6" value="${bonusVal}" ${dis}
+                  style="width:46px;padding:2px 4px;text-align:center;font-size:11.5px;"
+                  title="Bônus de antecedente ou evolução em ${esc(ab.label)}"
+                  onchange="saveAgentDndAbilityBonus(${agent.id}, '${ab.key}', this.value)"
+                />
+              </label>
               <div class="editor-ability-mod mono">${formatSignedMod(mod)} <small>(tot. ${score})</small></div>
               <label class="editor-save-toggle">
                 <input type="checkbox" ${isProf ? "checked" : ""} ${dis} onchange="toggleAgentDndSaveProf(${agent.id}, '${ab.key}')" />
@@ -1477,6 +1664,10 @@ function renderOrdemOnlineEditorBody(agent, d, canEdit) {
         <label>PD Máx.</label>
         <input type="text" value="${esc(d.pdMax)}" ${dis} onblur="saveAgentDataKey(${agent.id}, 'pdMax', this.value)" />
       </div>
+      <div class="editor-vital-box">
+        <label>Defesa / PA</label>
+        <input type="text" value="${esc(d.protecaoPa || d.defesa || "")}" ${dis} placeholder="Ex: 2 PA" onblur="saveAgentDataKey(${agent.id}, 'protecaoPa', this.value)" />
+      </div>
       ${[
         { key: "attrFisico", label: "Físico" },
         { key: "attrMente", label: "Mente" },
@@ -1512,14 +1703,17 @@ function renderOrdemOnlineEditorBody(agent, d, canEdit) {
       <div class="editor-section">
         <div class="editor-section-head"><h3>Perícias (20)</h3></div>
         <div class="editor-ordem-skills-grid">
-          ${SHEET_SKILLS_LIST.map((sk) => `
-            <div class="wizard-skill-row">
-              <label>${esc(sk)}</label>
-              <select ${dis} onchange="saveAgentOrdemSkill(${agent.id}, '${sk}', this.value)">
-                ${ORDEM_DIE_OPTIONS.map((die) => `<option value="${die}" ${(d.skills[sk] || "d4") === die ? "selected" : ""}>${die}</option>`).join("")}
-              </select>
-            </div>
-          `).join("")}
+          ${SHEET_SKILLS_LIST.map((sk) => {
+            const attrTag = getOrdemSkillAttrTag(sk);
+            return `
+              <div class="wizard-skill-row">
+                <label>${esc(sk)}${attrTag ? ` <small class="mono" style="opacity:0.7;">(${attrTag})</small>` : ""}</label>
+                <select ${dis} onchange="saveAgentOrdemSkill(${agent.id}, '${sk}', this.value)">
+                  ${ORDEM_DIE_OPTIONS.map((die) => `<option value="${die}" ${(d.skills[sk] || "d4") === die ? "selected" : ""}>${die}</option>`).join("")}
+                </select>
+              </div>
+            `;
+          }).join("")}
         </div>
         <div class="wizard-field" style="margin-top:12px;">
           <label>Aptidão especializada</label>
@@ -1528,6 +1722,22 @@ function renderOrdemOnlineEditorBody(agent, d, canEdit) {
       </div>
 
       <div class="editor-right-stack">
+        <div class="editor-section">
+          <div class="editor-section-head">
+            <h3>Ataques &amp; Armas (${(d.attacks || []).length})</h3>
+            ${canEdit ? `<button type="button" class="icon-btn" onclick="addAgentDndAttack(${agent.id})">+ Ataque</button>` : ""}
+          </div>
+          ${(d.attacks || []).length === 0 ? `<div class="editor-empty-hint">Nenhum ataque cadastrado.</div>` : ""}
+          ${(d.attacks || []).map((atk, idx) => `
+            <div class="editor-attack-row">
+              <input type="text" value="${esc(atk.name)}" placeholder="Arma / ataque" ${dis} onblur="saveAgentDndAttack(${agent.id}, ${idx}, 'name', this.value)" />
+              <input type="text" value="${esc(atk.bonus)}" placeholder="Teste (ex: Luta)" ${dis} onblur="saveAgentDndAttack(${agent.id}, ${idx}, 'bonus', this.value)" />
+              <input type="text" value="${esc(atk.damage)}" placeholder="Dano / crítico" ${dis} onblur="saveAgentDndAttack(${agent.id}, ${idx}, 'damage', this.value)" />
+              ${canEdit ? `<button type="button" class="icon-btn danger" onclick="removeAgentDndAttack(${agent.id}, ${idx})">×</button>` : ""}
+            </div>
+          `).join("")}
+        </div>
+
         <div class="editor-section">
           <div class="editor-section-head">
             <h3>Habilidades (${d.abilities.length})</h3>
@@ -1629,7 +1839,7 @@ async function duplicateAgentSheet(agentId) {
 
 async function deleteAgentSheet(agentId) {
   const ag = state.agents.find((a) => a.id === agentId);
-  if (!ag || !confirm(`Excluir a ficha de "${ag.name}"?`)) return;
+  if (!ag || !(await confirmAction(`Excluir a ficha de "${ag.name}"?`))) return;
   await api(`/api/agents/${agentId}`, "DELETE");
   state.sheetRoute = { mode: "list", agentId: null, step: null };
   try { window.history.replaceState(null, "", "#fichas"); } catch {}
@@ -1674,6 +1884,17 @@ async function saveAgentDndAbilityBase(agentId, attrKey, rawVal) {
   if (!ag) return;
   const d = parseAgentData(ag.data_json);
   d.abilityScores[attrKey] = Math.max(1, Math.min(20, Math.trunc(Number(rawVal) || 10)));
+  ag.data_json = JSON.stringify(d);
+  await api(`/api/agents/${agentId}`, "PUT", { data_json: d });
+  renderSheetsWorkspace();
+}
+
+async function saveAgentDndAbilityBonus(agentId, attrKey, rawVal) {
+  const ag = state.agents.find((a) => a.id === agentId);
+  if (!ag) return;
+  const d = parseAgentData(ag.data_json);
+  if (!d.abilityBonuses || typeof d.abilityBonuses !== "object") d.abilityBonuses = {};
+  d.abilityBonuses[attrKey] = Math.max(-4, Math.min(6, Math.trunc(Number(rawVal) || 0)));
   ag.data_json = JSON.stringify(d);
   await api(`/api/agents/${agentId}`, "PUT", { data_json: d });
   renderSheetsWorkspace();

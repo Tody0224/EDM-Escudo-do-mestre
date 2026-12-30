@@ -88,6 +88,27 @@ function openCampaignWorkspace(campaignId, subView = "scene") {
   setMainView(subView);
 }
 
+function renameCampaignFromHub(campaignId) {
+  state.activeCampaignId = Number(campaignId);
+  if ($("renameCampaignBtn")) {
+    $("renameCampaignBtn").click();
+  }
+}
+
+function exportCampaignFromHub(campaignId) {
+  state.activeCampaignId = Number(campaignId);
+  if (typeof exportCampaignJson === "function") {
+    exportCampaignJson();
+  }
+}
+
+function deleteCampaignFromHub(campaignId) {
+  state.activeCampaignId = Number(campaignId);
+  if ($("deleteCampaignBtn")) {
+    $("deleteCampaignBtn").click();
+  }
+}
+
 function showHubMessage(message, tone = "info") {
   const el = $("hubJoinFeedback");
   if (!el) return;
@@ -141,10 +162,13 @@ function renderCampaignsHubWorkspace() {
             ` : ""}
           </div>
           <div class="hub-camp-actions">
-            <button type="button" class="primary" onclick="openCampaignWorkspace(${camp.id}, 'scene')">Abrir mesa</button>
+            <button type="button" class="primary" onclick="openCampaignWorkspace(${camp.id}, 'scene')">Abrir campanha</button>
             <button type="button" class="icon-btn" onclick="openCampaignWorkspace(${camp.id}, 'board')">Tabuleiro</button>
             ${camp.is_owner ? `
               <button type="button" class="icon-btn" onclick="openCampaignWorkspace(${camp.id}, 'npcs')">NPCs</button>
+              <button type="button" class="icon-btn" title="Renomear campanha" onclick="event.stopPropagation(); renameCampaignFromHub(${camp.id})">Renomear</button>
+              <button type="button" class="icon-btn" title="Exportar cópia da campanha" onclick="event.stopPropagation(); exportCampaignFromHub(${camp.id})">Exportar</button>
+              <button type="button" class="icon-btn danger" title="Excluir campanha" onclick="event.stopPropagation(); deleteCampaignFromHub(${camp.id})">Excluir</button>
             ` : ""}
           </div>
         </article>
@@ -158,7 +182,7 @@ function renderCampaignsHubWorkspace() {
       const sysLabel = sys === "dnd_2024" ? "D&D 2024" : "Ordem II";
       const campName = ag.campaign_id ? (campNameById.get(ag.campaign_id) || "Campanha") : "Sem campanha";
       return `
-        <div class="hub-char-row" onclick="openPersonalCharacterSheet(${ag.id})">
+        <div class="hub-char-row" role="button" tabindex="0" onclick="openPersonalCharacterSheet(${ag.id})" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openPersonalCharacterSheet(${ag.id}); }">
           <div class="hub-char-avatar" style="border-color:${esc(ag.accent_color || "var(--primary)")}">
             ${ag.portrait_data
               ? `<img src="${esc(ag.portrait_data)}" alt="${esc(ag.name)}" />`
@@ -181,7 +205,7 @@ function renderCampaignsHubWorkspace() {
             <p class="hub-subheading">Escolha uma mesa, entre com código ou link de convite ou prepare seus personagens.</p>
           </div>
           <div class="hub-top-actions">
-            <button type="button" class="icon-btn" onclick="openImportCampaignModal()">↓ Importar JSON</button>
+            <button type="button" class="icon-btn" onclick="openImportCampaignModal()">↓ Importar campanha</button>
             <button type="button" class="primary" onclick="createCampaign()">+ Nova campanha</button>
           </div>
         </header>
@@ -523,13 +547,13 @@ async function copyCampaignInviteLink(campaignId) {
   const link = typeof buildCampaignInviteUrl === "function"
     ? buildCampaignInviteUrl(window.location.origin, camp.invite_code)
     : `${window.location.origin}/?convite=${camp.invite_code}`;
-  await copyTextWithButtonFeedback(link, "copyInviteLinkBtn", "Copiar link");
+  await copyTextWithButtonFeedback(link, "copyInviteLinkBtn", "Link");
 }
 
 async function rotateShareModalInvite(campaignId) {
   const camp = (state.campaigns || []).find((c) => c.id === Number(campaignId));
   if (!camp) return;
-  if (!confirm("Gerar um novo código invalidará o link e o código anteriores para novos acessos. Continuar?")) {
+  if (!(await confirmAction("Gerar um novo código invalidará o link e o código anteriores para novos acessos. Continuar?"))) {
     return;
   }
   const res = await api(`/api/campaigns/${camp.id}/rotate_invite`, "POST", {});
@@ -554,7 +578,7 @@ async function linkCharacterToCampaign(agentId, campaignId) {
 async function unlinkCharacterFromCampaign(agentId) {
   const ag = (state.agents || []).find((a) => a.id === agentId);
   if (!ag) return;
-  if (!confirm(`Desvincular "${ag.name}" da campanha atual? A ficha continuará salva em Meus Personagens e o token desta cena será removido.`)) {
+  if (!(await confirmAction(`Desvincular "${ag.name}" da campanha atual? A ficha continuará salva em Meus Personagens e o token desta cena será removido.`))) {
     return;
   }
   try {
@@ -568,7 +592,7 @@ async function unlinkCharacterFromCampaign(agentId) {
 function openPersonalCharacterSheet(agentId) {
   state.sheetContextMode = "personal";
   state.viewMode = "characters";
-  navigateSheetHash(`#ficha/${agentId}`);
+  navigateSheetHash(`#meus-personagens/${agentId}`);
 }
 
 function startPersonalCharacterWizard(system) {
@@ -576,7 +600,80 @@ function startPersonalCharacterWizard(system) {
   state.newCharacterSystem = system === "dnd_2024" ? "dnd_2024" : "ordem_v2";
   state.viewMode = "characters";
   resetSheetWizardDraft(state.newCharacterSystem, true);
-  navigateSheetHash("#ficha/nova/conceito");
+  navigateSheetHash("#meus-personagens/nova/conceito");
+}
+
+function openNewCharacterModal(defaultSystem = null) {
+  if (typeof document === "undefined" || !document.body) return;
+  const existing = document.getElementById("newCharacterModalOverlay");
+  if (existing) existing.remove();
+  const sys = defaultSystem === "dnd_2024" ? "dnd_2024" : "ordem_v2";
+
+  const overlay = document.createElement("div");
+  overlay.id = "newCharacterModalOverlay";
+  overlay.className = "app-modal-overlay";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.innerHTML = `
+    <div class="app-modal-card" style="max-width:480px;">
+      <div class="app-modal-header">
+        <div>
+          <h3>Novo personagem</h3>
+          <p class="app-modal-sub">Escolha o sistema e como deseja começar a ficha.</p>
+        </div>
+        <button type="button" class="icon-btn" id="closeNewCharModalBtn" aria-label="Fechar">✕</button>
+      </div>
+      <div class="app-modal-form">
+        <div class="app-modal-field">
+          <label>Sistema</label>
+          <div class="system-option-grid">
+            <button type="button" class="system-option-card ${sys === "ordem_v2" ? "is-selected" : ""}" data-char-sys="ordem_v2">
+              <strong>Ordem Paranormal II</strong>
+              <span>Atributos em dados (d4–d20), 20 perícias, PV/PD e rituais.</span>
+            </button>
+            <button type="button" class="system-option-card ${sys === "dnd_2024" ? "is-selected" : ""}" data-char-sys="dnd_2024">
+              <strong>D&amp;D 2024</strong>
+              <span>Classes, espécies, antecedentes, talentos de origem e magias.</span>
+            </button>
+          </div>
+        </div>
+        <div class="app-modal-actions" style="justify-content:space-between;flex-wrap:wrap;">
+          <button type="button" class="icon-btn" id="createCharBlankBtn">Criar ficha em branco</button>
+          <button type="button" class="primary" id="createCharWizardBtn">Criar com assistente guiado</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  let selectedSystem = sys;
+  const close = () => {
+    document.removeEventListener("keydown", onKey);
+    overlay.remove();
+  };
+  const onKey = (ev) => { if (ev.key === "Escape") close(); };
+
+  overlay.addEventListener("click", (ev) => { if (ev.target === overlay) close(); });
+  overlay.querySelector("#closeNewCharModalBtn")?.addEventListener("click", close);
+  overlay.querySelectorAll("[data-char-sys]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedSystem = btn.getAttribute("data-char-sys") || "ordem_v2";
+      overlay.querySelectorAll("[data-char-sys]").forEach((b) => {
+        b.classList.toggle("is-selected", b === btn);
+      });
+    });
+  });
+  overlay.querySelector("#createCharBlankBtn")?.addEventListener("click", () => {
+    close();
+    createQuickPersonalBlankSheet(selectedSystem);
+  });
+  overlay.querySelector("#createCharWizardBtn")?.addEventListener("click", () => {
+    close();
+    startPersonalCharacterWizard(selectedSystem);
+  });
+
+  document.addEventListener("keydown", onKey);
+  document.body.appendChild(overlay);
+  overlay.querySelector("#createCharWizardBtn")?.focus();
 }
 
 function renderPersonalCharactersWorkspace() {
@@ -619,13 +716,10 @@ function renderPersonalCharactersWorkspace() {
         <header class="sheets-topbar">
           <div class="sheets-title-group">
             <h2 class="sheets-heading">Meus Personagens</h2>
-            <span class="sheets-sys-meta mono"><span class="tabular">${myChars.length}</span> ${myChars.length === 1 ? "ficha" : "fichas"}</span>
+            <span class="sheets-sys-meta mono"><span class="tabular">${myChars.length}</span> ${myChars.length === 1 ? "personagem" : "personagens"}</span>
           </div>
           <div class="sheets-top-actions">
-            <button type="button" class="icon-btn" onclick="createQuickPersonalBlankSheet('ordem_v2')">+ Rápido Ordem II</button>
-            <button type="button" class="icon-btn" onclick="createQuickPersonalBlankSheet('dnd_2024')">+ Rápido D&amp;D 2024</button>
-            <button type="button" class="primary" onclick="startPersonalCharacterWizard('ordem_v2')">+ Assistente Ordem II</button>
-            <button type="button" class="primary" onclick="startPersonalCharacterWizard('dnd_2024')">+ Assistente D&amp;D 2024</button>
+            <button type="button" class="primary" onclick="openNewCharacterModal()">+ Novo personagem</button>
           </div>
         </header>
 
@@ -635,8 +729,7 @@ function renderPersonalCharactersWorkspace() {
               <h2>Nenhum personagem ainda</h2>
               <p>Crie fichas desassociadas de campanha para preparar seus personagens antes de aceitar um convite. Você pode vinculá-los a uma mesa por vez.</p>
               <div class="sheets-empty-actions">
-                <button type="button" class="primary" onclick="startPersonalCharacterWizard('ordem_v2')">+ Criar de Ordem II</button>
-                <button type="button" class="primary" onclick="startPersonalCharacterWizard('dnd_2024')">+ Criar de D&amp;D 2024</button>
+                <button type="button" class="primary" onclick="openNewCharacterModal()">+ Novo personagem</button>
               </div>
             </div>
           ` : `
@@ -713,7 +806,7 @@ function renderPersonalCharactersWorkspace() {
 
                     <div class="sheet-roster-actions">
                       <button type="button" class="primary" onclick="openPersonalCharacterSheet(${agent.id})">Editar</button>
-                      <button type="button" class="icon-btn" onclick="state.sheetContextMode='personal'; navigateSheetHash('#ficha/${agent.id}/imprimir')">PDF A4</button>
+                      <button type="button" class="icon-btn" onclick="state.sheetContextMode='personal'; navigateSheetHash('#meus-personagens/${agent.id}/imprimir')">PDF A4</button>
                       <button type="button" class="icon-btn danger" onclick="deleteAgentSheet(${agent.id})">Excluir</button>
                     </div>
                   </article>

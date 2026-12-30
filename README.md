@@ -18,9 +18,9 @@ O acesso é feito por **usuário e senha** em uma conta única:
 - **Combate**: rastreador de iniciativa por cena com edição rápida de PV, PE, SAN, condições e ordem de turnos.
 - **Regras**: guia pesquisável de perícias, ações, condições e mecânicas do sistema.
 - **Notas do Caso**: caderno limpo para resumo, segredos, hipóteses e anotações de sessão.
-- **Agentes**: fichas completas de personagens com impressão em formato A4 e atribuição para jogadores.
-- **Central de Dados e Temas**: gaveta de rolagem dupla/única com modificadores e 5 paletas visuais (*Morte*, *Sangue*, *Conhecimento*, *Energia* e *Medo*).
-- **Interface responsiva (Desktop e Mobile)**: no celular, o arquivo lateral de cenas e a central de dados funcionam como gavetas sobrepostas retráteis, as barras de abas rolam horizontalmente sem cortes e as fichas se ajustam automaticamente à largura da tela.
+- **Personagens e PDF A4**: criação guiada passo a passo (para **Ordem Paranormal II** com equipamento/rituais e **D&D 2024** com arranjo padrão, compra de pontos e sugestões automáticas de PV/CA/Percepção Passiva), fichas pessoais independentes de campanha (`#meus-personagens`), atribuição para jogadores e impressão/PDF A4 em 2 páginas (ou 3 páginas com Compêndio automático quando houver muitas magias, rituais ou itens) e opção de retrato colorido ou P&B.
+- **Central de Dados, Conta e Temas**: gaveta de rolagem dupla/única com modificadores, menu global de conta na barra superior (acessível em qualquer tela) e 2 paletas visuais (**Escuro** e **Claro**).
+- **Interface responsiva (Desktop e Mobile)**: no celular, o painel lateral de cenas e a central de dados funcionam como gavetas sobrepostas retráteis, diálogos de confirmação e edição são não bloqueantes, as barras de abas rolam horizontalmente sem cortes e as fichas se ajustam automaticamente à largura da tela.
 
 ## Requisitos
 

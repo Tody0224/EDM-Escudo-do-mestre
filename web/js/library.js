@@ -968,7 +968,7 @@ async function submitLibraryCreateForm(event) {
 async function deleteCustomLibraryEntry(customId) {
   const entry = getAllLibraryEntries("all").find((e) => e.isCustom && e.customId === Number(customId));
   if (!entry) return;
-  if (!confirm(`Excluir "${entry.name}" da sua biblioteca?`)) return;
+  if (!(await confirmAction(`Excluir "${entry.name}" da sua biblioteca?`))) return;
   try {
     await api(`/api/library_entries/${customId}`, "DELETE");
     state.library_entries = (state.library_entries || []).filter((r) => r.id !== Number(customId));

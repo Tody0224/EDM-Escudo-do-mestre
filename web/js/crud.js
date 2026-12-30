@@ -113,7 +113,7 @@ function createCampaign() {
           </label>
           <label class="system-option-card">
             <input type="radio" name="newCampaignSystem" value="dnd_2024" onchange="syncCampaignSystemCards()" />
-            <strong>D&amp;D 2024 (SRD 5.2)</strong>
+            <strong>D&amp;D 2024</strong>
             <span>12 classes · Espécies e Antecedentes com Talento de Origem · Magias e Maestrias</span>
           </label>
         </div>
@@ -175,7 +175,7 @@ async function submitCreateCampaignModal(event) {
 async function renameCampaign() {
   const camp = state.campaigns.find((c) => c.id === state.activeCampaignId);
   if (!camp) return;
-  const name = prompt("Novo nome da campanha:", camp.name);
+  const name = await askText("Novo nome da campanha:", camp.name);
   if (!name || !name.trim()) return;
   await api(`/api/campaigns/${camp.id}`, "PUT", { name: name.trim() });
   await loadAllData();
@@ -183,7 +183,7 @@ async function renameCampaign() {
 
 async function deleteCampaign() {
   const camp = state.campaigns.find((c) => c.id === state.activeCampaignId);
-  if (!camp || !confirm(`Excluir a campanha "${camp.name}" e todas as suas cenas?`)) return;
+  if (!camp || !(await confirmAction(`Excluir a campanha "${camp.name}" e todas as suas cenas?`))) return;
   await api(`/api/campaigns/${camp.id}`, "DELETE");
   await loadAllData();
 }
@@ -191,7 +191,7 @@ async function deleteCampaign() {
 async function createScene() {
   if (!state.activeCampaignId) return;
   const count = state.scenes.filter((s) => s.campaign_id === state.activeCampaignId).length;
-  const title = prompt("Título da nova cena:", `Cena ${count + 1}`);
+  const title = await askText("Título da nova cena:", `Cena ${count + 1}`);
   if (!title || !title.trim()) return;
   const res = await api("/api/scenes", "POST", {
     campaign_id: state.activeCampaignId,
@@ -220,7 +220,7 @@ async function moveScene(sceneId, dir) {
 }
 
 async function deleteScene(sceneId) {
-  if (!confirm("Excluir esta cena e todo o seu conteúdo?")) return;
+  if (!(await confirmAction("Excluir esta cena e todo o seu conteúdo?"))) return;
   await api(`/api/scenes/${sceneId}`, "DELETE");
   await loadAllData();
 }
@@ -657,6 +657,17 @@ async function saveNpcSkills(id) {
 }
 
 async function deleteEntity(table, id) {
+  const labels = {
+    steps: "esta etapa",
+    pois: "este ponto de interesse",
+    tests: "este teste",
+    items: "este item ou pista",
+    npcs: "este NPC"
+  };
+  const targetLabel = labels[table] || "este item";
+  if (!(await confirmAction({ title: "Confirmar exclusão", message: `Deseja excluir ${targetLabel}?`, confirmLabel: "Excluir", danger: true }))) {
+    return;
+  }
   await api(`/api/${table}/${id}`, "DELETE");
   await loadAllData();
 }
@@ -869,7 +880,7 @@ function buildCampaignJsonObject(campaignId) {
 
 async function downloadCampaignJsonFile() {
   if (!state.activeCampaignId) {
-    alert("Selecione uma campanha ativa para exportar.");
+    notifyUser("Selecione uma campanha ativa para exportar.");
     return null;
   }
   const exportObj = buildCampaignJsonObject(state.activeCampaignId);
@@ -943,7 +954,7 @@ function showCampaignJsonModal(mode, initialText) {
       <div style="padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;">
         <p style="font-size: 13px; color: var(--text-muted); line-height: 1.45;">
           ${isExport
-            ? "O arquivo JSON completo da campanha (cenas, etapas, pontos, testes, pistas, fichas de agentes, NPCs e criaturas, combates, notas e estrutura do tabuleiro — sem dados binários de imagens, vídeos ou áudios) já foi baixado."
+            ? "A cópia completa da campanha (cenas, etapas, pontos, testes, pistas, personagens, NPCs, combates, notas e tabuleiro) já foi baixada."
             : "Selecione um arquivo JSON de campanha salvo no seu computador ou cole o conteúdo abaixo para importar tudo na sua mesa."}
         </p>
 
@@ -969,7 +980,7 @@ function showCampaignJsonModal(mode, initialText) {
       ">
         ${isExport ? `
           <button onclick="downloadCampaignJsonFile()">↓ Baixar novamente</button>
-          <button class="primary" onclick="copyExportedCampaignJson()">Copiar JSON</button>
+          <button class="primary" onclick="copyExportedCampaignJson()">Copiar conteúdo</button>
           <button onclick="$('campaignJsonModal').remove()">Fechar</button>
         ` : `
           <button onclick="$('campaignJsonModal').remove()">Cancelar</button>
@@ -1116,7 +1127,7 @@ function remapImportedTermoGames(termoGames, testIdMap) {
 async function submitImportCampaignJson() {
   const ta = $("campaignJsonTextarea");
   if (!ta || !ta.value.trim()) {
-    alert("Selecione um arquivo ou cole o conteúdo da campanha antes de importar.");
+    notifyUser("Selecione um arquivo ou cole o conteúdo da campanha antes de importar.");
     return;
   }
 
@@ -1124,12 +1135,12 @@ async function submitImportCampaignJson() {
   try {
     parsed = JSON.parse(ta.value.trim());
   } catch {
-    alert("Não foi possível ler este arquivo. Verifique se o conteúdo está completo e no formato correto.");
+    notifyUser("Não foi possível ler este arquivo. Verifique se o conteúdo está completo e no formato correto.");
     return;
   }
 
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    alert("O arquivo da campanha parece incompleto ou em formato inválido.");
+    notifyUser("O arquivo da campanha parece incompleto ou em formato inválido.");
     return;
   }
   const importCampaign =
@@ -1137,19 +1148,19 @@ async function submitImportCampaignJson() {
       ? parsed.campaign
       : parsed;
   if (Array.isArray(importCampaign)) {
-    alert("Os dados da campanha precisam estar em um formato válido.");
+    notifyUser("Os dados da campanha precisam estar em um formato válido.");
     return;
   }
   try {
     validateImportedRuntimeState(importCampaign);
   } catch (error) {
-    alert("Não foi possível importar os dados de sessão: " + error.message);
+    notifyUser("Não foi possível restaurar o andamento da campanha: " + error.message);
     return;
   }
 
   const res = await api("/api/campaigns/import", "POST", parsed);
   if (res && res.error) {
-    alert("Erro ao importar: " + res.error);
+    notifyUser("Erro ao importar: " + res.error);
     return;
   }
 
@@ -1187,9 +1198,9 @@ async function submitImportCampaignJson() {
     }
   }
   await loadAllData();
-  alert(
+  notifyUser(
     runtimeRestoreError
-      ? `Campanha importada, mas o estado de sessão não foi restaurado: ${runtimeRestoreError.message}`
+      ? `Campanha importada, mas parte do andamento não pôde ser restaurada: ${runtimeRestoreError.message}`
       : "Campanha importada com sucesso!"
   );
 }
@@ -1402,7 +1413,7 @@ async function joinCampaignByCode(inputId = "joinCampaignCodeInput") {
   }
   const code = String(raw || "").trim().toUpperCase();
   if (!code) {
-    alert("Informe o código de convite da campanha.");
+    notifyUser("Informe o código de convite da campanha.");
     return;
   }
   try {
@@ -1413,7 +1424,7 @@ async function joinCampaignByCode(inputId = "joinCampaignCodeInput") {
     }
     await loadAllData();
   } catch (error) {
-    alert(error.message || "Não foi possível entrar na campanha.");
+    notifyUser(error.message || "Não foi possível entrar na campanha.");
   }
 }
 
@@ -1430,14 +1441,14 @@ async function copyCampaignInviteCode() {
       }, 1500);
     }
   } catch {
-    alert(`Código de convite: ${camp.invite_code}`);
+    notifyUser(`Código de convite: ${camp.invite_code}`);
   }
 }
 
 async function rotateCampaignInviteCode() {
   const camp = getActiveCampaign();
   if (!camp) return;
-  if (!confirm("Gerar um novo código de convite invalidará o código anterior para novos acessos. Continuar?")) {
+  if (!(await confirmAction("Gerar um novo código de convite invalidará o código anterior para novos acessos. Continuar?"))) {
     return;
   }
   const res = await api(`/api/campaigns/${camp.id}/rotate_invite`, "POST", {});

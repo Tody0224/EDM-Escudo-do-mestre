@@ -978,7 +978,9 @@ body.theme-medo .board-branch-target-btn em {
 }
 
 .board-map-canvas.is-diorama {
-  perspective: 1180px;
+  --board-diorama-perspective: 1180px;
+  --board-diorama-scale: 0.86;
+  perspective: var(--board-diorama-perspective);
   perspective-origin: 50% 42%;
   background:
     radial-gradient(ellipse at 50% 48%, rgba(45, 53, 72, 0.42) 0%, #090b10 74%);
@@ -1018,7 +1020,7 @@ body.theme-medo .board-map-canvas.is-diorama {
   border-radius: 8px;
   transform-origin: 50% 50%;
   transform:
-    scale(0.86)
+    scale(var(--board-diorama-scale, 0.86))
     rotateX(var(--board-diorama-tilt, 54deg))
     rotateZ(var(--board-diorama-yaw, 0deg));
   box-shadow:
@@ -1033,7 +1035,7 @@ body.theme-medo .board-map-canvas.is-diorama {
   transform-style: preserve-3d;
   transform-origin: 50% 50%;
   transform:
-    scale(0.86)
+    scale(var(--board-diorama-scale, 0.86))
     rotateX(var(--board-diorama-tilt, 54deg))
     rotateZ(var(--board-diorama-yaw, 0deg));
   box-shadow: none;
@@ -1054,7 +1056,7 @@ body.theme-medo .board-map-canvas.is-diorama {
   border-radius: 8px;
   transform-origin: 50% 50%;
   transform:
-    scale(0.86)
+    scale(var(--board-diorama-scale, 0.86))
     rotateX(var(--board-diorama-tilt, 54deg))
     rotateZ(var(--board-diorama-yaw, 0deg));
 }
